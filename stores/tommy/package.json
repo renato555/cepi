@@ -1,0 +1,12 @@
+{
+  "name": "tommy-mcp-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy --secrets-file .env"
+  },
+  "devDependencies": {
+    "wrangler": "^4.174.0"
+  }
+}

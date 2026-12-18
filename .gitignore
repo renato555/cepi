@@ -1,0 +1,26 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# IDE
+.idea/
+
+# Secrets / env
+.env
+
+# Generated recipe exports (embed the photo, large)
+recipes/*/recipe.html
+
+# Personal lists
+pantry/
+
+# Your own recipes live on the `recipes` branch; only the format is on master
+recipes/*
+!recipes/recipe.schema.json

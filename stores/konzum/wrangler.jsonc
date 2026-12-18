@@ -1,0 +1,22 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "konzum-mcp",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "preview_urls": false,
+  // Request logs are off, so nothing about your requests is kept.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  // Deploying fails if one of these is missing.
+  "secrets": { "required": ["KONZUM_TOKEN", "KONZUM_MCP_KEY"] },
+  "containers": [
+    {
+      "class_name": "KonzumContainer",
+      "scheduling_policy": "durable_object",
+      "images": { "base": { "dockerfile": "./Dockerfile" } }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "KONZUM", "class_name": "KonzumContainer" }]
+  },
+  "exports": { "KonzumContainer": { "type": "durable-object", "storage": "sqlite" } }
+}

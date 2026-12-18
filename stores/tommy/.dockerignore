@@ -1,0 +1,6 @@
+# Only what the server needs; above all, never .env.
+*
+!pyproject.toml
+!uv.lock
+!server.py
+!tommy_client.py

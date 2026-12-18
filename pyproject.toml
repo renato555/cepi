@@ -1,0 +1,10 @@
+[project]
+name = "cepi"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "google-genai>=2.9.0",
+    "pillow>=12.2.0",
+]
