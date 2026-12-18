@@ -1,0 +1,72 @@
+---
+name: plan-epic
+description: Start an epic-level feature with spec-driven development. Together with the user, iteratively write a plan in docs/plans/<slug>.md that describes how the solution should look at the system level, question the user on everything unclear that matters, then break the plan into tasks in the same file and commit it. Use this when the user runs /plan-epic or wants to plan a large feature before building it.
+allowed-tools: Read Glob Grep Write Edit Bash(git status:*) Bash(git add:*) Bash(git commit:*) Bash(git log:*) Bash(git diff:*)
+---
+
+# Skill: /plan-epic — Write the spec for an epic
+
+An epic is built in two steps: first a spec (this skill), then the tasks are built one by one in
+separate sessions (`/build-epic`). The spec is the only thing those sessions share, so it must be
+complete enough that someone who never saw this conversation can build each task from it.
+
+The plan lives in `docs/plans/<slug>.md` and follows `template.md` in this folder.
+
+## Phase 1 — Requirements
+
+1. **Name the epic.** Get a short title from the user's request (ask if there is none) and derive the
+   slug: lowercase, hyphenated, e.g. `cepi-mcp`. If `docs/plans/<slug>.md` already exists, read it and
+   continue from its `Status` instead of starting over.
+2. **Read the context** before writing anything: `PLAN.md`, `CLAUDE.md`, other plans in `docs/plans/`,
+   and the code and docs the epic touches. Note existing decisions the epic must respect.
+3. **Write a first draft** from the template with what you already know. Mark every gap in
+   `Open questions` instead of guessing. Save the file after every round, so nothing lives only in
+   the conversation.
+4. **Question the user.** Use `AskUserQuestion`, at most 4 questions per round, each with your
+   recommended option first. Ask only what changes the solution:
+   - scope: what is in, what is explicitly out
+   - who uses it and the main scenarios, end to end
+   - the parts of the system, what each is responsible for, where data lives and who owns it
+   - interfaces between parts (MCP tools, API, screens, at a coarse level)
+   - sign-in, permissions, privacy, cost, limits, what happens when something fails
+   - conflicts with `PLAN.md`, earlier decisions or other plans; say so plainly
+   Challenge vague answers and point out trade-offs. Don't ask about details that the implementer can
+   decide later (names, styling, file layout).
+5. **Record every answer** in `Decisions` (one line, with the date) and fold it into the sections
+   above. Move questions to `Decisions` once answered, or to `Deferred` if the user postpones them.
+6. **Repeat** until `Open questions` is empty. Then show the user a short summary of the solution and
+   ask whether the requirements are complete. On yes, set `Status: tasks`.
+
+Keep it at the system level: what the solution is and how its parts fit, not how each function is
+written. A reader should understand the whole design in a few minutes.
+
+## Phase 2 — Tasks
+
+1. **Break the plan into tasks** under `## Tasks`, using the task block from the template.
+   - Each task fits one session and ends in one reviewable commit.
+   - Prefer thin end-to-end slices over layers ("save a recipe through the MCP" rather than "all
+     database tables").
+   - Order them so each builds only on earlier ones; fill `Depends on`.
+   - `Done when` must be checkable: a test that passes, a command that works, a screen that shows X.
+   - Every acceptance criterion of the epic is covered by at least one task.
+2. **Review the tasks with the user** (`AskUserQuestion`: approve, or what to change). Iterate.
+3. On approval set `Status: ready` and `Branch: epic/<slug>`.
+
+## Phase 3 — Commit
+
+Commit only the plan file, on the current branch (usually `master`), with the repository's own git
+author (never the user's personal name or email):
+
+```bash
+git add docs/plans/<slug>.md
+git commit -m "Plan epic: <title>"
+```
+
+Don't stage anything else, even if other files are changed. Then tell the user the plan is ready and
+that `/build-epic <slug>` starts the build.
+
+## Notes
+
+- The plan is written in English, short and plain. No code beyond an interface sketch where it
+  really helps.
+- If during the build the plan turns out wrong, the plan is updated first, then the code.

@@ -72,9 +72,14 @@ cepi/
 │       ├── create-image/SKILL.md   # /create-image — generate food photo
 │       ├── from-memory/SKILL.md    # /from-memory — reconstruct recipe from memory
 │       ├── show-recipes/SKILL.md   # /show-recipes — open the local recipe viewer
+│       ├── plan-epic/              # /plan-epic — write the spec for an epic, then its tasks
+│       │   ├── SKILL.md
+│       │   └── template.md
+│       ├── build-epic/SKILL.md     # /build-epic — build an epic, one session per task
 │       └── recipe-to-html/         # /recipe-to-html — export recipe to HTML
 │           ├── SKILL.md
 │           └── recipe_to_html.py
+├── docs/plans/                     # Epic plans (specs + tasks), one file per epic
 ├── recipes/                        # Recipe data
 ├── stores/                         # Store MCP servers (Konzum, Tommy)
 ├── recipe_viewer.py                # Local recipe gallery
@@ -93,6 +98,16 @@ Use what you know about the user, and ask when it is not clear.
 ## Project Conventions
 
 Skills always live in their own folder under `.claude/skills/<name>/`, even if the folder contains only a single `SKILL.md` file. Never create a flat skill file directly in `.claude/skills/`.
+
+---
+
+## Epics (spec-driven development)
+
+Epic-level work starts with a plan, not code. `/plan-epic` writes `docs/plans/<slug>.md` with the user:
+the solution at the system level first, then tasks. `/build-epic <slug>` builds the tasks one by one,
+each in its own session and worktree, on branch `epic/<slug>`. The plan is the source of truth: when
+it turns out wrong, change the plan first, then the code. Only the user merges an epic into `master`.
+See `docs/plans/README.md`.
 
 ---
 
