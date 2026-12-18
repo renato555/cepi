@@ -1,9 +1,10 @@
 # Epic: <title>
 
 Status: draft
-Branch: —
+Branch: epic/<slug>
 
-<!-- Status: draft → tasks → ready → building → review → done -->
+<!-- Status: draft → tasks → ready → building → review → done (set when the user approves,
+     right before they fast-forward master to this branch) -->
 
 ## Goal
 

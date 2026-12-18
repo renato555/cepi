@@ -27,3 +27,8 @@ recipes/*
 
 # Worktrees made by Claude sessions
 .claude/worktrees/
+
+# Dev environments (.claude/skills/dev-start/cepi_env.py): per-worktree settings, PIDs and logs, the registry,
+# and the environment worktrees themselves
+.dev/
+.worktrees/

@@ -1,7 +1,7 @@
 ---
 name: plan-epic
-description: Start an epic-level feature with spec-driven development. Together with the user, iteratively write a plan in docs/plans/<slug>.md that describes how the solution should look at the system level, question the user on everything unclear that matters, then break the plan into tasks in the same file and commit it. Use this when the user runs /plan-epic or wants to plan a large feature before building it.
-allowed-tools: Read Glob Grep Write Edit Bash(git status:*) Bash(git add:*) Bash(git commit:*) Bash(git log:*) Bash(git diff:*)
+description: Start an epic-level feature with spec-driven development, inside the epic's own dev environment (worktree on branch epic/<slug>). Together with the user, iteratively write a plan in docs/plans/<slug>.md that describes how the solution should look at the system level, question the user on everything unclear that matters, then break the plan into tasks in the same file and commit it on the epic branch. Use this when the user runs /plan-epic or wants to plan a large feature before building it.
+allowed-tools: Read Glob Grep Write Edit Bash(git status:*) Bash(git add:*) Bash(git commit:*) Bash(git log:*) Bash(git diff:*) Bash(git branch --show-current:*)
 ---
 
 # Skill: /plan-epic — Write the spec for an epic
@@ -12,11 +12,23 @@ complete enough that someone who never saw this conversation can build each task
 
 The plan lives in `docs/plans/<slug>.md` and follows `template.md` in this folder.
 
+Every epic has its own dev environment: a worktree in `.worktrees/<slug>` on branch `epic/<slug>`,
+with its own running app and databases (see `/dev-start`). The plan is written and committed there, and
+reaches `master` only when the user fast-forwards `master` to the finished epic.
+
+## Phase 0 — Check where you are
+
+Run `git branch --show-current`.
+- `epic/<slug>`: good; the slug is the part after `epic/`.
+- Anything else (e.g. `master` in the main checkout): stop. Tell the user an epic is planned in its
+  own environment: from their environments session, `/dev-start create <slug>` creates it, then run
+  `/plan-epic <slug>` in a session in `.worktrees/<slug>`. Don't write the plan here.
+
 ## Phase 1 — Requirements
 
-1. **Name the epic.** Get a short title from the user's request (ask if there is none) and derive the
-   slug: lowercase, hyphenated, e.g. `cepi-mcp`. If `docs/plans/<slug>.md` already exists, read it and
-   continue from its `Status` instead of starting over.
+1. **Name the epic.** Get a short title from the user's request (ask if there is none). The slug is
+   the branch's. If `docs/plans/<slug>.md` already exists, read it and continue from its `Status`
+   instead of starting over.
 2. **Read the context** before writing anything: `CLAUDE.md`, other plans in `docs/plans/`,
    and the code and docs the epic touches. Note existing decisions the epic must respect.
 3. **Write a first draft** from the template with what you already know. Mark every gap in
@@ -50,20 +62,20 @@ written. A reader should understand the whole design in a few minutes.
    - `Done when` must be checkable: a test that passes, a command that works, a screen that shows X.
    - Every acceptance criterion of the epic is covered by at least one task.
 2. **Review the tasks with the user** (`AskUserQuestion`: approve, or what to change). Iterate.
-3. On approval set `Status: ready` and `Branch: epic/<slug>`.
+3. On approval set `Status: ready`.
 
 ## Phase 3 — Commit
 
-Commit only the plan file, on the current branch (usually `master`), with the repository's own git
-author (never the user's personal name or email):
+Commit only the plan file, on `epic/<slug>` (check again that it is the current branch), with the
+repository's own git author (never the user's personal name or email):
 
 ```bash
 git add docs/plans/<slug>.md
 git commit -m "Plan epic: <title>"
 ```
 
-Don't stage anything else, even if other files are changed. Then tell the user the plan is ready and
-that `/build-epic <slug>` starts the build.
+Don't stage anything else, even if other files are changed, and don't push or merge. Then tell the
+user the plan is ready and that `/build-epic <slug>`, run in this same worktree, starts the build.
 
 ## Notes
 

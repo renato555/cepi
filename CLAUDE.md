@@ -11,7 +11,8 @@ Core goals:
 - **Minimize time in the market** with shopping lists matched to real store products and prices
 - Store recipes in a consistent, searchable format on disk
 
-A CEPI web app and a CEPI MCP for recipes, pantry and shopping list are being built.
+A hosted CEPI web app and a CEPI MCP for recipes, pantry and shopping list are being built in `app/`
+(see **App** below); their features come as epics.
 
 ---
 
@@ -73,6 +74,9 @@ cepi/
 │       ├── nanobanana/             # /nanobanana — Gemini image generation (needs GEMINI_API_KEY)
 │       ├── from-memory/SKILL.md    # /from-memory — reconstruct recipe from memory
 │       ├── show-recipes/SKILL.md   # /show-recipes — open the local recipe viewer
+│       ├── dev-start/              # /dev-start — run the app; create, list, stop, delete environments
+│       │   ├── SKILL.md
+│       │   └── cepi_env.py         # Does the work: worktrees, ports, databases, processes
 │       ├── plan-epic/              # /plan-epic — write the spec for an epic, then its tasks
 │       │   ├── SKILL.md
 │       │   └── template.md
@@ -80,12 +84,43 @@ cepi/
 │       └── recipe-to-html/         # /recipe-to-html — export recipe to HTML
 │           ├── SKILL.md
 │           └── recipe_to_html.py
+├── app/
+│   ├── backend/                    # FastAPI + SQLAlchemy + Alembic (uv project, package cepi_api)
+│   └── frontend/                   # Vite + React + TypeScript (npm)
 ├── docs/plans/                     # Epic plans (specs + tasks), one file per epic
 ├── recipes/                        # Recipe data
 ├── store-mcps/                     # Store MCP servers (Konzum, Tommy)
 ├── recipe_viewer.py                # Local recipe gallery
 └── CLAUDE.md
 ```
+
+---
+
+## App
+
+| Part | Stack | Tests |
+|---|---|---|
+| `app/backend` | Python 3.13+, FastAPI, SQLAlchemy 2 (sync) + psycopg 3, Alembic, uv, Ruff | `uv run pytest` |
+| `app/frontend` | React, TypeScript, Vite, oxlint, npm | `npm test` (Vitest + Testing Library) |
+| Database | PostgreSQL 17 in Docker (`cepi-postgres`, port 5433) | own `_test` database per environment |
+
+- The frontend calls the backend under `/api`; in development Vite proxies it.
+- Settings come from environment variables; in development from the generated `.dev/env`.
+- Models go in (or are imported from) `cepi_api/models.py`. Schema changes are Alembic migrations in
+  `app/backend/migrations/versions/` (`uv run alembic revision --autogenerate -m "..."`).
+
+## Dev environments
+
+Every worktree is a dev environment with its own branch, running backend and frontend on its own
+ports (backend `8100+slot`, frontend `5200+slot`) and its own databases (`cepi_<env>`,
+`cepi_<env>_test`). The main checkout is `main` (slot 0); others live in `.worktrees/<env>`, usually
+one per epic on branch `epic/<slug>`. The `/dev-start` skill runs and manages them; its `cepi_env.py`
+does the work and keeps a git-ignored registry in `.dev/environments.json`.
+
+- `/dev-start` starts the stack in the current worktree (also applies new dependencies and migrations).
+- `/dev-start create|list|start|stop|logs|delete <name>` manages environments, usually from one
+  long-running "environments" session in the main checkout. `delete` always shows a dry run and asks
+  first.
 
 ---
 
@@ -104,11 +139,13 @@ Skills always live in their own folder under `.claude/skills/<name>/`, even if t
 
 ## Epics (spec-driven development)
 
-Epic-level work starts with a plan, not code. `/plan-epic` writes `docs/plans/<slug>.md` with the user:
-the solution at the system level first, then tasks. `/build-epic <slug>` builds the tasks one by one,
-each in its own session and worktree, on branch `epic/<slug>`. The plan is the source of truth: when
-it turns out wrong, change the plan first, then the code. Only the user merges an epic into `master`.
-See `docs/plans/README.md`.
+Epic-level work starts with a plan, not code, in the epic's own dev environment: `/dev-start create <slug>`
+makes it, then in its worktree `/plan-epic` writes `docs/plans/<slug>.md` with the user (the solution
+at the system level first, then tasks) and commits it on `epic/<slug>`. `/build-epic <slug>` builds
+the tasks one by one, each in its own fresh session in that same worktree, and the user tests the
+result there. The plan is the source of truth: when it turns out wrong, change the plan first, then
+the code. Only the user moves `master`, by fast-forwarding it to the approved epic; then
+`/dev-start delete <slug>`. See `docs/plans/README.md`.
 
 ---
 

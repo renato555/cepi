@@ -1,0 +1,36 @@
+"""Point the app at the environment's test database and migrate it before any test runs."""
+
+import os
+from pathlib import Path
+
+import pytest
+from alembic import command
+from alembic.config import Config
+
+from cepi_api import config, db
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+
+
+def _use_test_database() -> str:
+    settings = config.Settings()
+    url = settings.test_database_url
+    if not url:
+        pytest.exit("TEST_DATABASE_URL is not set. Run /dev-start in this worktree first.", 2)
+    if url == settings.database_url:
+        pytest.exit("TEST_DATABASE_URL must differ from DATABASE_URL.", 2)
+    os.environ["DATABASE_URL"] = url
+    config.get_settings.cache_clear()
+    db.get_engine.cache_clear()
+    db._session_factory.cache_clear()
+    return url
+
+
+TEST_DATABASE_URL = _use_test_database()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def migrated_database() -> None:
+    alembic_cfg = Config(str(BACKEND_DIR / "alembic.ini"))
+    alembic_cfg.set_main_option("sqlalchemy.url", TEST_DATABASE_URL)
+    command.upgrade(alembic_cfg, "head")
