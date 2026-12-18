@@ -46,12 +46,9 @@ Running it again is safe. To restart after a change hot reload doesn't pick up (
 2. Run `cepi_env.py create <name>`. It creates branch `epic/<name>` from `master` (or reuses that
    branch if it exists), the worktree, the databases, installs dependencies and starts the stack. For
    work that isn't an epic, pass `--branch <branch>`.
-3. Report the worktree path, branch and web URL in a few lines.
-4. For an epic, the next step is planning it inside that worktree. Propose a session for it with
-   `start_session`: `cwd` = the worktree path, `use_worktree: false`, `context: "fresh"`,
-   title `Plan epic: <name>`, and a prompt that asks it to run `/plan-epic <name>` with what the user
-   said about the epic. If sessions can't be started here, tell the user to open Claude Code in that
-   folder and run `/plan-epic <name>` there.
+3. Report the worktree path, branch and web URL in a few lines, and stop there. The user opens a
+   session in the worktree themselves (e.g. to run `/plan-epic <name>`); don't offer, propose or start
+   one.
 
 ## list
 
