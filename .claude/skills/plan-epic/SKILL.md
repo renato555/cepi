@@ -17,7 +17,7 @@ The plan lives in `docs/plans/<slug>.md` and follows `template.md` in this folde
 1. **Name the epic.** Get a short title from the user's request (ask if there is none) and derive the
    slug: lowercase, hyphenated, e.g. `cepi-mcp`. If `docs/plans/<slug>.md` already exists, read it and
    continue from its `Status` instead of starting over.
-2. **Read the context** before writing anything: `PLAN.md`, `CLAUDE.md`, other plans in `docs/plans/`,
+2. **Read the context** before writing anything: `CLAUDE.md`, other plans in `docs/plans/`,
    and the code and docs the epic touches. Note existing decisions the epic must respect.
 3. **Write a first draft** from the template with what you already know. Mark every gap in
    `Open questions` instead of guessing. Save the file after every round, so nothing lives only in
@@ -29,7 +29,7 @@ The plan lives in `docs/plans/<slug>.md` and follows `template.md` in this folde
    - the parts of the system, what each is responsible for, where data lives and who owns it
    - interfaces between parts (MCP tools, API, screens, at a coarse level)
    - sign-in, permissions, privacy, cost, limits, what happens when something fails
-   - conflicts with `PLAN.md`, earlier decisions or other plans; say so plainly
+   - conflicts with earlier decisions or other plans; say so plainly
    Challenge vague answers and point out trade-offs. Don't ask about details that the implementer can
    decide later (names, styling, file layout).
 5. **Record every answer** in `Decisions` (one line, with the date) and fold it into the sections
