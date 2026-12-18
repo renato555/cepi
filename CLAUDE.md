@@ -42,8 +42,8 @@ When saving a recipe:
 
 ## Stores
 
-Each store MCP lives in `stores/<store>/` and is registered in `.mcp.json`. Each person runs it with
-their own token; see the store's `README.md`.
+Each store MCP lives in `stores/<store>/`. Each person runs it with their own token and connects it to
+Claude themselves; see the store's `README.md`.
 
 | Store | Folder | MCP server name |
 |---|---|---|

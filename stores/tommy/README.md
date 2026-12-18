@@ -46,7 +46,7 @@ pickup, choose your address on tommy.hr once: the server then uses that cart.
 ## Run and test
 
 ```bash
-uv run python server.py   # started for you by .mcp.json in the repo root
+uv run python server.py   # the MCP server, over stdio
 uv run pytest             # offline, never touches the shop
 ```
 

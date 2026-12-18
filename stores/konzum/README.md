@@ -25,7 +25,7 @@ of no way to revoke it. Don't paste it into a chat. Search and sales work withou
 ## Run and test
 
 ```bash
-uv run python server.py   # started for you by .mcp.json in the repo root
+uv run python server.py   # the MCP server, over stdio
 uv run pytest             # offline, never touches the shop
 ```
 
