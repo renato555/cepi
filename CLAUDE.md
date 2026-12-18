@@ -70,6 +70,7 @@ cepi/
 │       ├── shopping-list/SKILL.md  # /shopping-list — generate a shopping list
 │       ├── save-recipe/SKILL.md    # /save-recipe — save recipe to storage
 │       ├── create-image/SKILL.md   # /create-image — generate food photo
+│       ├── nanobanana/             # /nanobanana — Gemini image generation (needs GEMINI_API_KEY)
 │       ├── from-memory/SKILL.md    # /from-memory — reconstruct recipe from memory
 │       ├── show-recipes/SKILL.md   # /show-recipes — open the local recipe viewer
 │       ├── plan-epic/              # /plan-epic — write the spec for an epic, then its tasks
