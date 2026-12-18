@@ -3,7 +3,7 @@
 ## What is CEPI?
 
 CEPI is a meal planning and recipe tool used through **Claude Code**. Project skills cover brainstorming
-meals, planning the week, saving recipes and building shopping lists. Store MCPs in `stores/` let Claude
+meals, planning the week, saving recipes and building shopping lists. Store MCPs in `store-mcps/` let Claude
 search a grocery shop and fill its cart.
 
 Core goals:
@@ -42,13 +42,13 @@ When saving a recipe:
 
 ## Stores
 
-Each store MCP lives in `stores/<store>/`. Each person runs it with their own token and connects it to
+Each store MCP lives in `store-mcps/<store>/`. Each person runs it with their own token and connects it to
 Claude themselves; see the store's `README.md`.
 
 | Store | Folder | MCP server name |
 |---|---|---|
-| Konzum | `stores/konzum/` | `konzum` |
-| Tommy | `stores/tommy/` | `tommy` |
+| Konzum | `store-mcps/konzum/` | `konzum` |
+| Tommy | `store-mcps/tommy/` | `tommy` |
 
 When working with store data:
 - Product names are Croatian. Translate ingredient names before searching
@@ -82,7 +82,7 @@ cepi/
 │           └── recipe_to_html.py
 ├── docs/plans/                     # Epic plans (specs + tasks), one file per epic
 ├── recipes/                        # Recipe data
-├── stores/                         # Store MCP servers (Konzum, Tommy)
+├── store-mcps/                     # Store MCP servers (Konzum, Tommy)
 ├── recipe_viewer.py                # Local recipe gallery
 └── CLAUDE.md
 ```

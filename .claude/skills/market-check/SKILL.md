@@ -31,6 +31,6 @@ The user provides a recipe — either by name (e.g. "cold pasta salad") or file 
 
 ## Notes
 
-- If the `konzum` MCP is not connected, say so and point the user to `stores/konzum/README.md`.
+- If the `konzum` MCP is not connected, say so and point the user to `store-mcps/konzum/README.md`.
 - If multiple market products match one ingredient, pick the most likely one (closest match, reasonable size/quantity).
 - Note the package size or unit price when quoting prices.
