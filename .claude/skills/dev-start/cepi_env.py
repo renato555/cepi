@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import signal
 import socket
@@ -187,19 +188,65 @@ def dev_dir(env: dict) -> Path:
     return Path(env["path"]) / ".dev"
 
 
-def write_env_file(name: str, env: dict) -> Path:
+def secrets_path() -> Path:
+    """Git-ignored secrets shared by all environments (Google OAuth client, ALLOWED_EMAILS)."""
+    return main_root() / ".dev" / "secrets.env"
+
+
+def read_env_file(path: Path) -> dict[str, str]:
+    """KEY=VALUE lines; comments, blanks and an `export ` prefix are skipped, quotes stripped."""
+    values = {}
+    if not path.exists():
+        return values
+    for line in path.read_text().splitlines():
+        line = line.strip().removeprefix("export ").strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = (part.strip() for part in line.split("=", 1))
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        values[key] = value
+    return values
+
+
+def write_env_file(name: str, env: dict) -> bool:
+    """Write `.dev/env`; True if its content changed."""
     dev_db, test_db = db_names(name)
     path = dev_dir(env) / "env"
     path.parent.mkdir(exist_ok=True)
-    path.write_text(
-        f"# Written by cepi_env.py (/dev-start) for environment `{name}`. Don't edit; run /dev-start.\n"
-        f"CEPI_ENV={name}\n"
-        f"CEPI_API_PORT={api_port(env)}\n"
-        f"CEPI_WEB_PORT={web_port(env)}\n"
-        f"DATABASE_URL={db_url(dev_db)}\n"
-        f"TEST_DATABASE_URL={db_url(test_db)}\n"
+    generated = {
+        "CEPI_ENV": name,
+        "CEPI_API_PORT": str(api_port(env)),
+        "CEPI_WEB_PORT": str(web_port(env)),
+        # The origin the browser uses; Google's redirect URI is built from it.
+        "CEPI_PUBLIC_URL": f"http://localhost:{web_port(env)}",
+        "DATABASE_URL": db_url(dev_db),
+        "TEST_DATABASE_URL": db_url(test_db),
+    }
+    shared = {k: v for k, v in read_env_file(secrets_path()).items() if k not in generated}
+    if "GOOGLE_CLIENT_ID" not in shared:
+        print(
+            f"Note: no GOOGLE_CLIENT_ID in {secrets_path()}, so Google sign-in is off. See "
+            "'Secrets' in .claude/skills/dev-start/SKILL.md."
+        )
+    # Signs the short-lived OAuth state cookie; kept across restarts unless secrets.env sets one.
+    session_secret = (
+        shared.pop("SESSION_SECRET", "")
+        or read_env_file(path).get("SESSION_SECRET")
+        or secrets.token_urlsafe(32)
     )
-    return path
+    lines = [
+        f"# Written by cepi_env.py (/dev-start) for environment `{name}`. Don't edit; run /dev-start.",
+        *(f"{k}={v}" for k, v in generated.items()),
+        f"# Copied from {secrets_path()}; never commit.",
+        *(f"{k}={v}" for k, v in shared.items()),
+        f"SESSION_SECRET={session_secret}",
+    ]
+    content = "\n".join(lines) + "\n"
+    old = path.read_text() if path.exists() else None
+    path.write_text(content)
+    path.chmod(0o600)
+    return content != old
 
 
 # --- postgres ----------------------------------------------------------------------------------
@@ -361,7 +408,10 @@ def bring_up(name: str, env: dict, skip_install: bool = False) -> None:
         raise EnvError(f"{root} has no app/ (its branch predates the CEPI app skeleton).")
     ensure_postgres()
     ensure_databases(name)
-    write_env_file(name, env)
+    if write_env_file(name, env) and running_pid(env, "backend"):
+        # The backend reads its settings once at start; hot reload doesn't notice new secrets.
+        print("Settings changed; restarting the backend.")
+        stop_service(env, "backend")
     if not skip_install:
         install(env)
     print("Running migrations…")

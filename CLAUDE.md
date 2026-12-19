@@ -118,6 +118,9 @@ one per epic on branch `epic/<slug>`. The `/dev-start` skill runs and manages th
 does the work and keeps a git-ignored registry in `.dev/environments.json`.
 
 - `/dev-start` starts the stack in the current worktree (also applies new dependencies and migrations).
+- Secrets (Google OAuth client, `ALLOWED_EMAILS`) go in the git-ignored `.dev/secrets.env` of the main
+  checkout; `/dev-start` copies them into each environment's `.dev/env`. Never commit them. Tests
+  fake Google and don't need them.
 - `/dev-start create|list|start|stop|logs|delete <name>` manages environments, usually from one
   long-running "environments" session in the main checkout. `delete` always shows a dry run and asks
   first.

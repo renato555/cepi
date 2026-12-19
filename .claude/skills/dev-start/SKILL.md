@@ -83,8 +83,9 @@ start, and explain what it shows.
 
 ## Working in an environment
 
-- Settings: `.dev/env` (`CEPI_ENV`, ports, `DATABASE_URL`, `TEST_DATABASE_URL`). Generated; don't
-  edit. Backend and frontend read it, so plain commands work in any worktree.
+- Settings: `.dev/env` (`CEPI_ENV`, ports, `CEPI_PUBLIC_URL`, `DATABASE_URL`, `TEST_DATABASE_URL`,
+  plus the secrets below). Generated; don't edit. Backend and frontend read it, so plain commands
+  work in any worktree.
 - Backend tests: `cd app/backend && uv run pytest` (uses the environment's `_test` database, migrated
   automatically). Lint: `uv run ruff check . && uv run ruff format --check .`
 - Frontend tests: `cd app/frontend && npm test`. Lint: `npm run lint`. Build: `npm run build`.
@@ -93,6 +94,29 @@ start, and explain what it shows.
 - Database shell: `docker exec -it cepi-postgres psql -U cepi cepi_<env>` (hyphens in the
   environment name become underscores).
 - Logs: `.dev/backend.log` and `.dev/frontend.log`, or `cepi_env.py logs`.
+
+## Secrets
+
+Secrets shared by all environments live in one git-ignored file in the **main checkout**,
+`.dev/secrets.env` (`KEY=value` lines). The user writes it once; never commit it, and never print
+its values:
+
+```
+GOOGLE_CLIENT_ID=….apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=…
+ALLOWED_EMAILS=you@gmail.com            # comma-separated; only these may sign in
+```
+
+Every `start` copies it into the environment's `.dev/env` and adds `SESSION_SECRET` (random, kept
+across restarts) when the file doesn't set one. If the settings changed, a running backend is
+restarted so it sees them. Without the file the app runs, but **Sign in with Google** answers "not
+set up in this environment"; backend tests never need it (they fake Google).
+
+Getting the Google client: Google Cloud Console → Google Auth Platform, an External app in
+Testing with your account as test user, scopes `openid email profile`, and a **Web application**
+client whose authorized redirect URIs are `http://localhost:<web port>/api/auth/google/callback`
+for each dev web port (5200–5205). Step by step: `docs/plans/recipe-gallery.md`, Solution → Google
+setup.
 
 ## Notes
 

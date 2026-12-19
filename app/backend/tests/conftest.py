@@ -1,15 +1,29 @@
-"""Point the app at the environment's test database and migrate it before any test runs."""
+"""Point the app at the environment's test database and migrate it before any test runs.
+
+Tests also get fixed, fake Google settings (environment variables win over `.dev/env`), so they
+never depend on, or use, the real Google client secret.
+"""
 
 import os
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
+from sqlalchemy import text
 
 from cepi_api import config, db
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
+
+TEST_SETTINGS = {
+    "CEPI_PUBLIC_URL": "http://testserver",
+    "GOOGLE_CLIENT_ID": "test-client-id.apps.googleusercontent.com",
+    "GOOGLE_CLIENT_SECRET": "test-client-secret",
+    "SESSION_SECRET": "test-session-secret",
+    "ALLOWED_EMAILS": "Ana@Example.com, ben@example.com",
+}
 
 
 def _use_test_database() -> str:
@@ -20,6 +34,7 @@ def _use_test_database() -> str:
     if url == settings.database_url:
         pytest.exit("TEST_DATABASE_URL must differ from DATABASE_URL.", 2)
     os.environ["DATABASE_URL"] = url
+    os.environ.update(TEST_SETTINGS)
     config.get_settings.cache_clear()
     db.get_engine.cache_clear()
     db._session_factory.cache_clear()
@@ -34,3 +49,11 @@ def migrated_database() -> None:
     alembic_cfg = Config(str(BACKEND_DIR / "alembic.ini"))
     alembic_cfg.set_main_option("sqlalchemy.url", TEST_DATABASE_URL)
     command.upgrade(alembic_cfg, "head")
+
+
+@pytest.fixture(autouse=True)
+def clean_tables() -> Iterator[None]:
+    """Each test starts from empty tables."""
+    yield
+    with db.get_engine().begin() as connection:
+        connection.execute(text("TRUNCATE users, sessions CASCADE"))

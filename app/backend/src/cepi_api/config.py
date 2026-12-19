@@ -1,11 +1,13 @@
 """Settings, read from environment variables.
 
-In development, `scripts/cepi_env.py` writes them to `<worktree>/.dev/env`, which is read as a
-fallback; real environment variables always win.
+In development, `.claude/skills/dev-start/cepi_env.py` writes them to `<worktree>/.dev/env` (copying
+the Google secrets from the main checkout's `.dev/secrets.env`), which is read as a fallback; real
+environment variables always win.
 """
 
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -20,6 +22,35 @@ class Settings(BaseSettings):
     database_url: str
     # Separate database for pytest; tests never touch the environment's own data.
     test_database_url: str | None = None
+
+    # The origin the browser uses (in development the Vite frontend, which proxies /api). Google's
+    # redirect URI is built from it, so it must match one registered in the Google Cloud Console.
+    cepi_public_url: str = "http://localhost:5200"
+
+    # Google OAuth client ("Web application") from the Google Cloud Console.
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    # Comma-separated emails that may sign in, case-insensitive. Empty means nobody.
+    allowed_emails: str = ""
+    # Signs the short-lived OAuth `state` cookie.
+    session_secret: str = ""
+
+    @property
+    def allowed_email_set(self) -> frozenset[str]:
+        return frozenset(e.strip().lower() for e in self.allowed_emails.split(",") if e.strip())
+
+    @property
+    def google_configured(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret and self.session_secret)
+
+    @property
+    def public_origin(self) -> str:
+        return self.cepi_public_url.rstrip("/")
+
+    @property
+    def cookies_secure(self) -> bool:
+        """`Secure` cookies everywhere but plain-http development on localhost."""
+        return urlsplit(self.cepi_public_url).scheme == "https"
 
 
 @lru_cache

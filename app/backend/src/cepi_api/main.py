@@ -4,10 +4,12 @@ from fastapi import Depends, FastAPI
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from cepi_api import auth
 from cepi_api.config import get_settings
 from cepi_api.db import get_session
 
 app = FastAPI(title="CEPI API")
+app.include_router(auth.router)
 
 
 @app.get("/api/health")

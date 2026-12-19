@@ -2,10 +2,121 @@
   font-family: system-ui, sans-serif;
   line-height: 1.5;
   color-scheme: light dark;
+  --accent: #2f7d4f;
+  --muted: color-mix(in srgb, currentColor 60%, transparent);
+  --line: color-mix(in srgb, currentColor 15%, transparent);
 }
 
 body {
+  margin: 0;
+}
+
+.page {
   margin: 0 auto;
-  max-width: 48rem;
+  max-width: 72rem;
   padding: 2rem 1rem;
+}
+
+button,
+.button {
+  font: inherit;
+  cursor: pointer;
+  border-radius: 0.5rem;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: inherit;
+  padding: 0.35rem 0.9rem;
+}
+
+.button {
+  display: inline-block;
+  text-decoration: none;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+  padding: 0.6rem 1.4rem;
+  font-weight: 600;
+}
+
+/* Signed out */
+
+.landing {
+  max-width: 28rem;
+  margin: 18vh auto 0;
+  padding: 0 1rem;
+  text-align: center;
+}
+
+.landing h1 {
+  font-size: 3rem;
+  margin: 0;
+  letter-spacing: 0.05em;
+}
+
+.tagline {
+  color: var(--muted);
+  margin: 0.25rem 0 2rem;
+}
+
+.notice {
+  border: 1px solid #c0392b;
+  border-radius: 0.5rem;
+  padding: 0.6rem 0.9rem;
+  margin: 0 0 1.5rem;
+}
+
+/* Signed in */
+
+.site-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.6rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.account {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.account-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.avatar {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+}
+
+.avatar-initial {
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: white;
+  font-weight: 600;
+}
+
+.empty {
+  text-align: center;
+  color: var(--muted);
+  padding: 4rem 0;
+}
+
+.empty h2 {
+  color: CanvasText;
+  margin-bottom: 0.25rem;
 }
