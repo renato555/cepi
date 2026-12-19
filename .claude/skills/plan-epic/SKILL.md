@@ -71,10 +71,10 @@ repository's own git author (never the user's personal name or email):
 
 ```bash
 git add docs/plans/<slug>.md
-git commit -m "Plan epic: <title>"
+git commit -m "Plan: <short epic name>"
 ```
 
-Don't stage anything else, even if other files are changed, and don't push or merge. Then tell the
+The message is that one line (no body, no trailer). Don't stage anything else, even if other files are changed, and don't push or merge. Then tell the
 user the plan is ready and that `/build-epic <slug>`, run in this same worktree, starts the build.
 
 ## Notes

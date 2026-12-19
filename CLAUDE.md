@@ -135,6 +135,10 @@ Use what you know about the user, and ask when it is not clear.
 
 Skills always live in their own folder under `.claude/skills/<name>/`, even if the folder contains only a single `SKILL.md` file. Never create a flat skill file directly in `.claude/skills/`.
 
+Commit messages are one short line: at most ~50 characters, imperative, e.g. `T2: Recipe tables and
+import`. No body and no `Co-Authored-By` trailer; the details belong in the code, the plan or the
+conversation. Commits use the repository's git author, never a personal name or email.
+
 ---
 
 ## Epics (spec-driven development)

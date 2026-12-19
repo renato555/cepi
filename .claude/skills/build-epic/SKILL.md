@@ -19,7 +19,8 @@ start the next one. The user tests and approves the whole epic at the end.
   `epic/<slug>`, and makes one commit there. Nothing is pushed and no other branches or worktrees are
   made. The task can check its work against the environment's running app and database.
 - While a task session runs, nobody else edits this worktree (you only wait).
-- Commits use the repository's git author, never the user's name or email.
+- Commits use the repository's git author, never the user's name or email, and a one-line message
+  of at most ~50 characters with no body or trailer (see CLAUDE.md).
 - Only the user moves `master`: they fast-forward it to `epic/<slug>` when the epic is approved.
 
 ## Steps
@@ -61,14 +62,14 @@ start the next one. The user tests and approves the whole epic at the end.
    - Check each acceptance criterion against the running app (its web URL; use the browser pane for
      screens) and database.
    - Add a short `## Review` section to the plan (what was built, test results, any criterion not
-     met), set `Status: review`, commit "Review epic: <title>".
+     met), set `Status: review`, commit "Review: <short epic name>".
 7. **Hand over.** Tell the user, briefly:
    - the list of task commits and the review result
    - where to try it: the environment's web URL; how to read it: `git log master..epic/<slug>`,
      `git diff master...epic/<slug>`
    - that the next step is theirs: test it, then tell you whether it is approved
    - that the finished task sessions can be archived.
-8. **On the user's approval:** set the plan's `Status: done`, commit "Epic done: <title>". Then tell
+8. **On the user's approval:** set the plan's `Status: done`, commit "Done: <short epic name>". Then tell
    the user how to finish:
    - in the main checkout, on `master`: `git merge --ff-only epic/<slug>`
    - then, in their environments session: `/dev-start delete <slug>`.
@@ -94,8 +95,10 @@ earlier tasks already committed. Its app is running: web <web URL>, API <API URL
    `python3 .claude/skills/dev-start/cepi_env.py start` to apply them.
 4. In the plan, set T<n> to `done` and fill its Notes: what was built and what the next task should
    know. If the plan's Status is `ready`, set it to `building`.
-5. Make one commit on `epic/<slug>` with the code and the plan together, message
-   "T<n>: <task title>", using the repository's git author (never a personal name or email).
+5. Make one commit on `epic/<slug>` with the code and the plan together. The message is one line
+   of at most ~50 characters, "T<n>: <short task title>" (e.g. "T2: Recipe tables and import"),
+   with no body and no Co-Authored-By trailer. Use the repository's git author (never a personal
+   name or email).
    Leave the worktree clean. Don't push, don't switch branches, don't create branches or worktrees.
 6. End your reply with `DONE T<n>` and a two-line summary.
 ```
