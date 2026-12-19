@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { BrowserRouter, Link, Route, Routes } from 'react-router'
 import { authErrorMessage, fetchMe, signOut, type User } from './api'
 import Gallery from './Gallery'
 import Header from './Header'
 import Landing from './Landing'
+import RecipeDetail from './RecipeDetail'
 
 type State =
   | { kind: 'loading' }
@@ -35,6 +37,9 @@ export default function App() {
       .catch((error: unknown) => setState({ kind: 'error', message: String(error) }))
   }, [])
 
+  // Stable, because the pages reload their data when it changes.
+  const handleSignedOut = useCallback(() => setState({ kind: 'signed-out' }), [])
+
   async function handleSignOut() {
     try {
       await signOut()
@@ -52,10 +57,14 @@ export default function App() {
       return <Landing error={authError} />
     case 'signed-in':
       return (
-        <>
+        <BrowserRouter>
           <Header user={state.user} onSignOut={handleSignOut} />
-          <Gallery />
-        </>
+          <Routes>
+            <Route path="/" element={<Gallery onSignedOut={handleSignedOut} />} />
+            <Route path="/recipes/:slug" element={<RecipeDetail onSignedOut={handleSignedOut} />} />
+            <Route path="*" element={<PageNotFound />} />
+          </Routes>
+        </BrowserRouter>
       )
     case 'error':
       return (
@@ -65,4 +74,17 @@ export default function App() {
         </main>
       )
   }
+}
+
+function PageNotFound() {
+  return (
+    <main className="page">
+      <section className="empty">
+        <h2>Page not found</h2>
+        <p>
+          <Link to="/">Go to your recipes</Link>
+        </p>
+      </section>
+    </main>
+  )
 }

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
-import type { User } from './api'
+import type { RecipeCard, RecipeDetail, User } from './api'
 
 const ana: User = {
   id: '6f1c2a51-0000-4000-8000-000000000001',
@@ -10,13 +10,50 @@ const ana: User = {
   picture_url: 'https://lh3.googleusercontent.com/a/ana',
 }
 
-/** Answers /api/me with `me` (null → 401) and records every request. */
-function fakeApi(me: User | null) {
+const LINGUINE: RecipeDetail = {
+  id: '00000000-0000-4000-8000-000000000001',
+  slug: 'creamy-garlic-prawn-linguine',
+  title: 'Creamy Garlic Prawn Linguine',
+  description: 'Quick pasta with prawns in a garlic cream sauce.',
+  servings: '2',
+  prep_time: '10 min',
+  cook_time: '20 min',
+  ingredients: ['200g linguine', '300g prawns'],
+  instructions: ['Boil the pasta.', 'Fry the prawns.'],
+  notes: ['Frozen prawns work too.'],
+  image_url: null,
+}
+
+const LINGUINE_CARD: RecipeCard = {
+  id: LINGUINE.id,
+  slug: LINGUINE.slug,
+  title: LINGUINE.title,
+  description: LINGUINE.description,
+  servings: LINGUINE.servings,
+  prep_time: LINGUINE.prep_time,
+  cook_time: LINGUINE.cook_time,
+  total_time: '30 min',
+  image_url: null,
+}
+
+/**
+ * Answers /api/me with `me` (null → 401), /api/recipes with `recipes` (none by default) and
+ * /api/recipes/{slug} from them, and records every request.
+ */
+function fakeApi(me: User | null, recipes: RecipeDetail[] = []) {
   let current = me
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/me') {
       return current ? Response.json(current) : Response.json({ detail: 'Not signed in' }, { status: 401 })
     }
+    if (url.startsWith('/api/recipes') && !current) {
+      return Response.json({ detail: 'Not signed in' }, { status: 401 })
+    }
+    if (url === '/api/recipes') {
+      return Response.json(recipes.map((r) => (r.slug === LINGUINE.slug ? LINGUINE_CARD : r)))
+    }
+    const found = recipes.find((r) => url === `/api/recipes/${r.slug}`)
+    if (found) return Response.json(found)
     if (url === '/api/auth/logout' && init?.method === 'POST') {
       current = null
       return new Response(null, { status: 204 })
@@ -62,7 +99,7 @@ test('signed in: header with name, avatar and Sign out above the empty gallery',
   const avatar = document.querySelector('img.avatar')
   expect(avatar).toHaveAttribute('src', ana.picture_url)
   expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
-  expect(screen.getByRole('heading', { name: 'No recipes yet' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'No recipes yet' })).toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Sign in with Google' })).not.toBeInTheDocument()
 })
 
@@ -94,4 +131,46 @@ test('waits for the session check before showing anything', async () => {
   expect(container).toBeEmptyDOMElement()
   answer(new Response(null, { status: 401 }))
   await waitFor(() => expect(screen.getByRole('link', { name: 'Sign in with Google' })).toBeInTheDocument())
+})
+
+test('a session that ends while the gallery loads goes back to the landing page', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url === '/api/me' ? Response.json(ana) : new Response(null, { status: 401 }),
+    ),
+  )
+  render(<App />)
+  expect(await screen.findByRole('link', { name: 'Sign in with Google' })).toBeInTheDocument()
+})
+
+test('a card opens the recipe, and Back returns to the gallery', async () => {
+  fakeApi(ana, [LINGUINE])
+  render(<App />)
+  fireEvent.click(await screen.findByRole('link', { name: LINGUINE.title }))
+  expect(await screen.findByRole('heading', { level: 1, name: LINGUINE.title })).toBeInTheDocument()
+  expect(window.location.pathname).toBe('/recipes/creamy-garlic-prawn-linguine')
+  expect(screen.getByRole('heading', { name: 'Notes' })).toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('link', { name: 'Back' }))
+  expect(await screen.findByRole('link', { name: LINGUINE.title })).toBeInTheDocument()
+  expect(window.location.pathname).toBe('/')
+})
+
+test('a direct link to a recipe opens it once signed in', async () => {
+  window.history.replaceState(null, '', '/recipes/creamy-garlic-prawn-linguine')
+  fakeApi(ana, [LINGUINE])
+  render(<App />)
+  expect(await screen.findByRole('heading', { level: 1, name: LINGUINE.title })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/')
+  expect(screen.getByRole('link', { name: 'CEPI' })).toHaveAttribute('href', '/')
+})
+
+test('an unknown address says the page was not found', async () => {
+  window.history.replaceState(null, '', '/nowhere')
+  fakeApi(ana)
+  render(<App />)
+  expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('link', { name: 'Go to your recipes' }))
+  expect(await screen.findByRole('heading', { name: 'No recipes yet' })).toBeInTheDocument()
 })

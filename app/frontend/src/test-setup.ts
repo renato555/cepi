@@ -4,3 +4,6 @@ import { afterEach } from 'vitest'
 
 // Vitest globals are off, so Testing Library can't register its own cleanup: unmount after each test.
 afterEach(cleanup)
+
+// jsdom has no layout, so it doesn't implement scrolling; the pages only use it for convenience.
+window.scrollTo = () => {}

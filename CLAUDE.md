@@ -106,6 +106,8 @@ cepi/
 
 - The frontend calls the backend under `/api`; in development Vite proxies it.
 - Settings come from environment variables; in development from the generated `.dev/env`.
+- Recipe folders go into the database with `uv run cepi import-recipes <folder> --owner <email>`
+  (in `app/backend`; the owner must have signed in once). Safe to run again.
 - Models go in (or are imported from) `cepi_api/models.py`. Schema changes are Alembic migrations in
   `app/backend/migrations/versions/` (`uv run alembic revision --autogenerate -m "..."`).
 

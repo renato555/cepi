@@ -1,3 +1,4 @@
+import { Link } from 'react-router'
 import type { User } from './api'
 
 type Props = { user: User; onSignOut: () => void }
@@ -6,7 +7,9 @@ export default function Header({ user, onSignOut }: Props) {
   const displayName = user.name || user.email
   return (
     <header className="site-header">
-      <span className="brand">CEPI</span>
+      <Link className="brand" to="/">
+        CEPI
+      </Link>
       <div className="account">
         {user.picture_url ? (
           // Google's avatar URLs refuse some requests that send a Referer.

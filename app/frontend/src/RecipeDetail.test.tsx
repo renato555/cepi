@@ -1,0 +1,180 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useLocation, type InitialEntry } from 'react-router'
+import { afterEach, expect, test, vi } from 'vitest'
+import RecipeDetail from './RecipeDetail'
+import type { RecipeDetail as Recipe } from './api'
+
+const LINGUINE: Recipe = {
+  id: '00000000-0000-4000-8000-000000000001',
+  slug: 'creamy-garlic-prawn-linguine',
+  title: 'Creamy Garlic Prawn Linguine',
+  description: 'Quick pasta with prawns in a garlic cream sauce.',
+  servings: '2',
+  prep_time: '10 min',
+  cook_time: '20 min',
+  ingredients: ['200g linguine', '300g prawns', '200ml cooking cream'],
+  instructions: ['Boil the pasta.', 'Fry the prawns.', 'Make the sauce and toss.'],
+  notes: ['Frozen prawns work too.', 'Pull the prawns out as soon as they turn pink.'],
+  image_url: '/api/recipes/00000000-0000-4000-8000-000000000001/image?v=1',
+}
+
+const POKE: Recipe = {
+  id: '00000000-0000-4000-8000-000000000002',
+  slug: 'salmon-poke-bowl',
+  title: 'Salmon Poke Bowl',
+  description: 'Sweet and sour salmon over rice.',
+  servings: '2–4',
+  prep_time: '15 min',
+  cook_time: '1 hr 5 min',
+  ingredients: [
+    'Salt to taste',
+    { group: 'For the salmon', items: ['300g salmon', '1 tbsp soy sauce'] },
+    { group: 'To serve', items: ['Cooked rice'] },
+    'Sesame seeds',
+  ],
+  instructions: ['Cook the rice.', 'Glaze the salmon.'],
+  image_url: null,
+}
+
+/** Answers GET /api/recipes/{slug} with `answer` (a recipe or a status code). */
+function serve(answer: Recipe | number) {
+  const fetchMock = vi.fn(async () =>
+    typeof answer === 'number' ? new Response(null, { status: answer }) : Response.json(answer),
+  )
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+function GalleryProbe() {
+  const location = useLocation()
+  return <p data-testid="gallery">{location.pathname + location.search}</p>
+}
+
+function renderDetail({
+  entries = ['/recipes/x'] as InitialEntry[],
+  onSignedOut = () => {},
+}: { entries?: InitialEntry[]; onSignedOut?: () => void } = {}) {
+  return render(
+    <MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}>
+      <Routes>
+        <Route path="/" element={<GalleryProbe />} />
+        <Route path="/recipes/:slug" element={<RecipeDetail onSignedOut={onSignedOut} />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+function section(name: string) {
+  return screen.getByRole('region', { name })
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  document.title = 'CEPI'
+})
+
+test('shows the photo, servings, times, ingredients, numbered steps and notes', async () => {
+  const fetchMock = serve(LINGUINE)
+  renderDetail({ entries: ['/recipes/creamy-garlic-prawn-linguine'] })
+
+  expect(await screen.findByRole('heading', { level: 1, name: LINGUINE.title })).toBeInTheDocument()
+  expect(fetchMock).toHaveBeenCalledWith('/api/recipes/creamy-garlic-prawn-linguine')
+  // The page sets the title in an effect, which may run after the heading appears.
+  await waitFor(() => expect(document.title).toBe('Creamy Garlic Prawn Linguine · CEPI'))
+  expect(screen.getByText(LINGUINE.description)).toBeInTheDocument()
+  expect(document.querySelector('img.recipe-photo')).toHaveAttribute('src', LINGUINE.image_url)
+
+  const facts = Object.fromEntries(
+    [...document.querySelectorAll('.detail-facts div')].map((div) => [
+      div.querySelector('dt')?.textContent,
+      div.querySelector('dd')?.textContent,
+    ]),
+  )
+  expect(facts).toEqual({ Servings: '2', Prep: '10 min', Cook: '20 min' })
+
+  // Flat ingredients: one list, no group headings.
+  const ingredients = section('Ingredients')
+  expect(within(ingredients).getAllByRole('list')).toHaveLength(1)
+  expect(within(ingredients).queryByRole('heading', { level: 3 })).not.toBeInTheDocument()
+  expect(within(ingredients).getAllByRole('listitem').map((li) => li.textContent)).toEqual(LINGUINE.ingredients)
+
+  const steps = within(section('Steps')).getByRole('list')
+  expect(steps.tagName).toBe('OL')
+  expect(within(steps).getAllByRole('listitem').map((li) => li.textContent)).toEqual(LINGUINE.instructions)
+
+  expect(within(section('Notes')).getAllByRole('listitem').map((li) => li.textContent)).toEqual(LINGUINE.notes)
+})
+
+test('grouped ingredients keep their headings, in order, next to plain lines', async () => {
+  serve(POKE)
+  renderDetail()
+  await screen.findByRole('heading', { level: 1, name: POKE.title })
+
+  const ingredients = section('Ingredients')
+  const blocks = [...ingredients.querySelectorAll('.ingredient-block')].map((block) => ({
+    heading: block.querySelector('h3')?.textContent ?? null,
+    items: [...block.querySelectorAll('li')].map((li) => li.textContent),
+  }))
+  expect(blocks).toEqual([
+    { heading: null, items: ['Salt to taste'] },
+    { heading: 'For the salmon', items: ['300g salmon', '1 tbsp soy sauce'] },
+    { heading: 'To serve', items: ['Cooked rice'] },
+    { heading: null, items: ['Sesame seeds'] },
+  ])
+  expect(within(ingredients).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
+    'For the salmon',
+    'To serve',
+  ])
+})
+
+test('a recipe without notes has no Notes section, and no photo shows the placeholder', async () => {
+  serve(POKE)
+  renderDetail()
+  await screen.findByRole('heading', { level: 1, name: POKE.title })
+  expect(screen.queryByRole('heading', { name: 'Notes' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'Notes' })).not.toBeInTheDocument()
+  expect(screen.getByRole('img', { name: 'No photo' })).toBeInTheDocument()
+  expect(document.querySelector('img')).toBeNull()
+})
+
+test("a missing (or someone else's) recipe says it wasn't found, with Back", async () => {
+  serve(404)
+  renderDetail()
+  expect(await screen.findByRole('heading', { name: 'Recipe not found' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/')
+})
+
+test('an API error is shown', async () => {
+  serve(500)
+  renderDetail()
+  expect(await screen.findByRole('alert')).toHaveTextContent('500')
+})
+
+test('a 401 means the session ended', async () => {
+  serve(401)
+  const onSignedOut = vi.fn()
+  renderDetail({ onSignedOut })
+  await vi.waitFor(() => expect(onSignedOut).toHaveBeenCalledOnce())
+})
+
+test('Back after opening it from the gallery returns to the gallery as it was', async () => {
+  serve(LINGUINE)
+  // The marker is only on the earlier history entry, so seeing it means Back went back in history.
+  renderDetail({
+    entries: ['/?marker', { pathname: '/recipes/creamy-garlic-prawn-linguine', state: { fromGallery: true } }],
+  })
+  fireEvent.click(await screen.findByRole('link', { name: 'Back' }))
+  expect(screen.getByTestId('gallery')).toHaveTextContent('/?marker')
+})
+
+test('Back after a direct link or reload goes to the gallery', async () => {
+  serve(LINGUINE)
+  renderDetail({ entries: ['/recipes/creamy-garlic-prawn-linguine'] })
+  const back = await screen.findByRole('link', { name: 'Back' })
+  expect(back).toHaveAttribute('href', '/')
+  // Wait for the recipe's title first, so the check below sees it being put back.
+  await waitFor(() => expect(document.title).toBe('Creamy Garlic Prawn Linguine · CEPI'))
+  fireEvent.click(back)
+  expect(screen.getByTestId('gallery').textContent).toBe('/')
+  await waitFor(() => expect(document.title).toBe('CEPI'))
+})
