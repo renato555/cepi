@@ -11,16 +11,18 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from fastapi.testclient import TestClient
 from helpers import make_user
 from sqlalchemy import text
 
 from cepi_api import config, db
+from cepi_api.main import app
 from cepi_api.models import User
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 TEST_SETTINGS = {
-    "CEPI_PUBLIC_URL": "http://testserver",
+    "CEPI_PUBLIC_URL": "http://localhost",
     "GOOGLE_CLIENT_ID": "test-client-id.apps.googleusercontent.com",
     "GOOGLE_CLIENT_SECRET": "test-client-secret",
     "SESSION_SECRET": "test-session-secret",
@@ -64,9 +66,7 @@ def clean_tables() -> Iterator[None]:
     """Each test starts from empty tables."""
     yield
     with db.get_engine().begin() as connection:
-        connection.execute(
-            text("TRUNCATE users, sessions, recipes, recipe_ingredients, recipe_images CASCADE")
-        )
+        connection.execute(text("TRUNCATE users, recipes, oauth_clients CASCADE"))
 
 
 @pytest.fixture
@@ -77,3 +77,10 @@ def ana() -> User:
 @pytest.fixture
 def ben() -> User:
     return make_user("ben@example.com")
+
+
+@pytest.fixture
+def web() -> Iterator[TestClient]:
+    """The backend as it runs, MCP included, for a caller that isn't signed in."""
+    with TestClient(app, base_url="http://localhost", follow_redirects=False) as client:
+        yield client

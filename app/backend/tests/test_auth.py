@@ -98,7 +98,7 @@ def refused_with(response, reason: str) -> None:
 def test_login_redirects_to_google_with_state_and_pkce(client: TestClient, google) -> None:
     params = start_login(client)
     assert params["client_id"] == "test-client-id.apps.googleusercontent.com"
-    assert params["redirect_uri"] == "http://testserver/api/auth/google/callback"
+    assert params["redirect_uri"] == "http://localhost/api/auth/google/callback"
     assert params["response_type"] == "code"
     assert params["scope"] == "openid email profile"
     assert params["code_challenge_method"] == "S256"
@@ -179,6 +179,34 @@ def test_signing_in_again_in_the_same_browser_replaces_its_session(client, googl
 def test_allowlist_ignores_case(client: TestClient, google) -> None:
     shouty = GoogleIdentity(sub="google-sub-ben", email="BEN@Example.COM", email_verified=True)
     assert sign_in(client, google, shouty).headers["location"] == "/"
+
+
+@pytest.mark.parametrize(
+    ("asked", "page"),
+    [
+        ("/connect?request=abc.def", "/connect?request=abc.def"),
+        ("/recipes/stew", "/recipes/stew"),
+        ("https://evil.example/", "/"),
+        ("//evil.example/", "/"),
+        ("/\\evil.example/", "/"),
+        ("/\t/evil.example/", "/"),
+        ("/" + "x" * 3000, "/"),
+    ],
+)
+def test_sign_in_returns_to_the_page_it_started_from(client, google, asked, page) -> None:
+    def start() -> str:
+        response = client.get("/api/auth/google/login", params={"next": asked})
+        return parse_qs(urlsplit(response.headers["location"]).query)["state"][0]
+
+    params = {"code": "auth-code", "state": start()}
+    response = client.get("/api/auth/google/callback", params=params)
+    assert response.headers["location"] == page
+
+    # Also when it fails, so that the user can try again from there.
+    params = {"error": "access_denied", "state": start()}
+    response = client.get("/api/auth/google/callback", params=params)
+    separator = "&" if "?" in page else "?"
+    assert response.headers["location"] == f"{page}{separator}auth_error=cancelled"
 
 
 # --- callback: refusals ------------------------------------------------------------------------

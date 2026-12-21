@@ -11,8 +11,8 @@ Core goals:
 - **Minimize time in the market** with shopping lists matched to real store products and prices
 - Keep recipes in a consistent, searchable format in the app's database
 
-A hosted CEPI web app and a CEPI MCP for recipes, pantry and shopping list are being built in `app/`
-(see **App** below); their features come as epics.
+The CEPI web app and the CEPI MCP, which gives Claude the person's recipes and food preferences, live in
+`app/` (see **App** below). Hosting, pantry, meal plans and more come as epics (`docs/plans/roadmap.md`).
 
 ---
 
@@ -20,15 +20,19 @@ A hosted CEPI web app and a CEPI MCP for recipes, pantry and shopping list are b
 
 Recipes live only in the app's database, private to their owner. There are no recipe files. The web
 app shows them (gallery and detail page) and is where they are corrected and deleted: **Edit** and
-**Delete** on a recipe's page. It has no way to add one.
+**Delete** on a recipe's page. It has no way to add one; that is what the CEPI MCP is for.
 
 `RecipeContent` in `app/backend/src/cepi_api/saving.py` defines what a recipe is and how to write one;
 the functions next to it do every write. An ingredient line is only fields (amount, unit, item, note,
 optional); the frontend writes the line the cook reads from them (`app/frontend/src/line.ts`).
 
-New recipes will come in through the CEPI MCP, which doesn't exist yet. Until then a recipe agreed in
-a conversation stays there. Recipe content (titles, ingredient
-lines, photos) never goes into git.
+**The CEPI MCP** (server name `cepi`) finds, reads, adds and changes recipes, and reads and changes the
+person's food preferences, one markdown text that the app's Settings page edits too. It can't delete.
+Create or change something only when the user asked for it, then give the link. The command that connects
+it is on the Settings page (click your name in the app). Without it a recipe agreed in a conversation
+stays there.
+
+Recipe content (titles, ingredient lines, photos) and preferences never go into git or logs.
 
 ---
 
@@ -87,6 +91,9 @@ cepi/
 | Database | PostgreSQL 17 in Docker (`cepi-postgres`, port 5433) | own `_test` database per environment |
 
 - The frontend calls the backend under `/api`; in development Vite proxies it.
+- The MCP (`cepi_api/mcp_server.py`) and the OAuth sign-in for it (`cepi_api/oauth.py`) are part of the
+  backend, at `/mcp` on the frontend's address. A new path of theirs goes into `PATHS` there and into the
+  proxy in `vite.config.ts`. The tools call the same functions as the API's routes.
 - Settings come from environment variables; in development from the generated `.dev/env`.
 - Models go in (or are imported from) `cepi_api/models.py`. Schema changes are Alembic migrations in
   `app/backend/migrations/versions/` (`uv run alembic revision --autogenerate -m "..."`).
@@ -112,7 +119,8 @@ does the work and keeps a git-ignored registry in `.dev/environments.json`.
 ## Preferences
 
 Who the meals are for and any dietary needs are personal, so they are not stored in this repository.
-Use what you know about the user, and ask when it is not clear.
+They are in the user's CEPI preferences (`get_preferences`). Use what you know about the user besides, and
+ask when it is not clear.
 
 ---
 

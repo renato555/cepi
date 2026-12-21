@@ -21,13 +21,19 @@ const env = { ...devEnv(), ...process.env }
 const webPort = Number(env.CEPI_WEB_PORT ?? 5200)
 const apiPort = Number(env.CEPI_API_PORT ?? 8100)
 
+// The API, and the MCP with the sign-in for it (`PATHS` in the backend's mcp_server.py).
+const BACKEND_PATHS = ['/api', '^/(mcp|authorize|token|register|revoke)(\\?|$)', '/.well-known/']
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
   server: {
     port: webPort,
     strictPort: true,
-    proxy: { '/api': `http://127.0.0.1:${apiPort}` },
+    // `changeOrigin: false` keeps the browser's Host header: the MCP answers only on CEPI's address.
+    proxy: Object.fromEntries(
+      BACKEND_PATHS.map((path) => [path, { target: `http://127.0.0.1:${apiPort}`, changeOrigin: false }]),
+    ),
   },
   test: {
     environment: 'jsdom',

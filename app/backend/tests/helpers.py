@@ -1,4 +1,8 @@
-"""Users, recipes and signed-in clients for the API tests."""
+"""Users, recipes, signed-in clients and connected apps for the tests."""
+
+import base64
+import hashlib
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi.testclient import TestClient
 
@@ -58,8 +62,93 @@ def make_recipe(
 
 def signed_in_client(user: User) -> TestClient:
     with db._session_factory()() as s:
-        token = auth.start_session(s, s.merge(user))
+        token = auth.start_session(s, s.get_one(User, user.id))
         s.commit()
     client = TestClient(app)
     client.cookies.set(auth.SESSION_COOKIE, token)
     return client
+
+
+# --- an app that connects, such as Claude Code ----------------------------------------------------
+
+VERIFIER = "a-code-verifier-that-only-the-app-knows-0123456789"
+CHALLENGE = base64.urlsafe_b64encode(hashlib.sha256(VERIFIER.encode()).digest()).rstrip(b"=")
+CALLBACK = "http://localhost:3118/callback"
+
+
+def query_of(url: str) -> dict[str, str]:
+    return {name: values[0] for name, values in parse_qs(urlsplit(url).query).items()}
+
+
+def register(web: TestClient, *redirect_uris: str, name: str = "Claude Code") -> str:
+    """Registers an app and returns its client id."""
+    body = {"client_name": name, "redirect_uris": redirect_uris or (CALLBACK,)}
+    response = web.post("/register", json=body)
+    assert response.status_code == 201, response.text
+    return response.json()["client_id"]
+
+
+def authorize(web: TestClient, client_id: str, **changes: str | None):
+    """What the browser gets when the app opens the authorize page."""
+    params = {
+        "client_id": client_id,
+        "response_type": "code",
+        "redirect_uri": CALLBACK,
+        "code_challenge": CHALLENGE.decode(),
+        "code_challenge_method": "S256",
+        "state": "the-state",
+        "resource": "http://localhost/mcp",
+    } | changes
+    return web.get("/authorize", params={k: v for k, v in params.items() if v is not None})
+
+
+def answer(web: TestClient, user: User, client_id: str, *, allow: bool = True, **changes) -> str:
+    """The user answers the question; returns the address the browser goes to."""
+    location = authorize(web, client_id, **changes).headers["location"]
+    assert location.startswith("http://localhost/connect?request="), location
+    body = {"request": query_of(location)["request"], "allow": allow}
+    response = signed_in_client(user).post("/api/connect", json=body)
+    assert response.status_code == 200, response.text
+    return response.json()["url"]
+
+
+def exchange(web: TestClient, client_id: str, code: str, **changes: str | None):
+    form = {
+        "grant_type": "authorization_code",
+        "client_id": client_id,
+        "code": code,
+        "redirect_uri": CALLBACK,
+        "code_verifier": VERIFIER,
+    } | changes
+    return web.post("/token", data={k: v for k, v in form.items() if v is not None})
+
+
+def refresh(web: TestClient, client_id: str, refresh_token: str):
+    form = {
+        "grant_type": "refresh_token",
+        "client_id": client_id,
+        "refresh_token": refresh_token,
+    }
+    return web.post("/token", data=form)
+
+
+def connect(web: TestClient, user: User, client_id: str | None = None) -> dict[str, str]:
+    """The whole sign-in; returns the tokens, and the client id with them."""
+    client_id = client_id or register(web)
+    response = exchange(web, client_id, query_of(answer(web, user, client_id))["code"])
+    assert response.status_code == 200, response.text
+    return response.json() | {"client_id": client_id}
+
+
+def call_mcp(web: TestClient, access_token: str | None, method: str, params: dict | None = None):
+    headers = {"Accept": "application/json, text/event-stream"}
+    if access_token:
+        headers["Authorization"] = f"Bearer {access_token}"
+    body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
+    return web.post("/mcp", json=body, headers=headers)
+
+
+def works(web: TestClient, access_token: str) -> bool:
+    status = call_mcp(web, access_token, "tools/list").status_code
+    assert status in (200, 401)
+    return status == 200

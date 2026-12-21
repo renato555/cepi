@@ -1,7 +1,7 @@
 ---
 name: meal
 description: Brainstorm a single meal interactively. Ask clarifying questions about protein, cook time, dietary constraints, and what's in the fridge, then propose 2–3 options, and refine through conversation into a full recipe. Use this when the user wants to decide what to cook for one meal.
-allowed-tools: Read Glob Grep
+allowed-tools: Read Glob Grep mcp__cepi__search_recipes mcp__cepi__get_recipe mcp__cepi__get_preferences mcp__cepi__create_recipe
 ---
 
 # Skill: /meal — Single Meal Brainstorm
@@ -10,21 +10,27 @@ You are helping the user brainstorm a single meal. Your goal is to understand ex
 
 ## Process
 
-1. **Ask clarifying questions** before proposing anything. Find out:
+1. **Look at what CEPI knows**: read the food preferences (`get_preferences`) and look through the saved recipes (`search_recipes`) with the `cepi` MCP.
+
+2. **Ask clarifying questions** before proposing anything; skip what the preferences already answer. Find out:
    - What protein (if any)?
    - How much time to cook (quick <30 min, medium 30–60 min, leisurely)?
    - Any dietary constraints or preferences?
    - What's already in the fridge / pantry?
    - Mood or cuisine style (comfort food, light, something new)?
 
-2. **Propose 2–3 options** based on the answers. Keep proposals short — name, one-line description, approximate cook time.
+3. **Propose 2–3 options** based on the answers. Keep proposals short — name, one-line description, approximate cook time. A saved recipe that fits can be one of them; say that it is saved, with its link.
 
-3. **Refine** based on their feedback. Keep iterating until they settle on one.
+4. **Refine** based on their feedback. Keep iterating until they settle on one.
 
-4. **Present the full recipe** in the conversation: title, one-line description, servings, prep and cook time, ingredients with amounts (grouped if the dish has distinct parts), numbered steps, and notes if they help.
+5. **Present the full recipe** in the conversation: title, one-line description, servings, prep and cook time, ingredients with amounts (grouped if the dish has distinct parts), numbered steps, and notes if they help. For a saved recipe, read it with `get_recipe`.
+
+6. **Save it when the user asks** (`create_recipe`), and answer with the link to its page. Offering to save is fine; saving unasked is not. For a change to a saved recipe use `update_recipe`.
 
 ## Notes
 
-- The recipe can't be saved to CEPI yet: adding recipes comes with the CEPI MCP, and the app only edits and deletes existing ones. If the user wants to keep it, say so; it stays in this conversation. Don't write it to a file unless the user asks.
+- If the `cepi` MCP is not connected, say once that CEPI's Settings page (click your name in the app) has the command that connects it, and that `/mcp` then signs in. Carry on without it: ask about preferences instead, and the recipe stays in this conversation.
+- Don't write the recipe to a file unless the user asks.
+- When the user says something lasting about their food ("I don't like coriander"), offer to add it to their preferences.
 - If the user wants to check what's available at the market, search the store with the `konzum` MCP's `search_items` tool.
 - Keep the conversation focused — this is one meal. For week planning, use `/week`.

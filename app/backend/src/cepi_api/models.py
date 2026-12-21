@@ -40,6 +40,11 @@ class User(Base):
         DateTime(timezone=True), server_default=func.now()
     )
 
+    # What the person likes and doesn't eat, as markdown (`preferences`). Read only when asked for.
+    preferences: Mapped[str] = mapped_column(Text, server_default="", deferred=True)
+    # One more with every save.
+    preferences_version: Mapped[int] = mapped_column(Integer, server_default="0", deferred=True)
+
     sessions: Mapped[list["UserSession"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True
     )
@@ -85,6 +90,8 @@ class Recipe(Base):
     instructions: Mapped[list[str]] = mapped_column(ARRAY(Text))
     # Empty when the recipe has none (the API then omits the field).
     notes: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    # One more with every save of the content; the photo isn't part of it.
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -149,4 +156,93 @@ class RecipeImage(Base):
     recipe: Mapped[Recipe] = relationship(back_populates="image")
 
 
-__all__ = ["Base", "Recipe", "RecipeImage", "RecipeIngredient", "User", "UserSession"]
+# --- apps connected to CEPI (`oauth`) -------------------------------------------------------------
+
+
+class OAuthClient(Base):
+    """An app that registered itself, such as one installation of Claude Code. Proves nothing: any
+    program can register under any name."""
+
+    __tablename__ = "oauth_clients"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    # Where people may be sent back to after signing in.
+    redirect_uris: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    # When it registered or was last allowed; long unused ones are removed.
+    last_used_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class OAuthCode(Base):
+    """A one-time code: someone pressed Allow, and the app hasn't exchanged it for tokens yet."""
+
+    __tablename__ = "oauth_codes"
+
+    # The SHA-256 of the code.
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    client_id: Mapped[str] = mapped_column(
+        ForeignKey("oauth_clients.id", ondelete="CASCADE"), index=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    redirect_uri: Mapped[str] = mapped_column(Text)
+    # Whether the app named the address itself; then it must name it again for the exchange.
+    redirect_uri_given: Mapped[bool] = mapped_column(Boolean)
+    code_challenge: Mapped[str] = mapped_column(Text)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AppConnection(Base):
+    """An app that may use the MCP as this person. Deleting the row ends its access at once."""
+
+    __tablename__ = "app_connections"
+    __table_args__ = (UniqueConstraint("user_id", "client_id"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    client_id: Mapped[str] = mapped_column(
+        ForeignKey("oauth_clients.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_used_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    user: Mapped[User] = relationship()
+    client: Mapped[OAuthClient] = relationship()
+
+
+class OAuthToken(Base):
+    """An access or refresh token of a connection."""
+
+    __tablename__ = "oauth_tokens"
+
+    # The SHA-256 of the token.
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    connection_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("app_connections.id", ondelete="CASCADE"), index=True
+    )
+    # "access" or "refresh".
+    kind: Mapped[str] = mapped_column(String(10))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Refresh tokens only: when it was used and a new one took its place.
+    replaced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    connection: Mapped[AppConnection] = relationship()
+
+
+__all__ = [
+    "AppConnection",
+    "Base",
+    "OAuthClient",
+    "OAuthCode",
+    "OAuthToken",
+    "Recipe",
+    "RecipeImage",
+    "RecipeIngredient",
+    "User",
+    "UserSession",
+]

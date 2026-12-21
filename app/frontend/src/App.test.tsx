@@ -92,6 +92,17 @@ test('signed out after a refused sign-in: explains why and cleans the URL', asyn
   expect(window.location.search).toBe('')
 })
 
+test('signed out on another page: signing in comes back to it', async () => {
+  window.history.replaceState(null, '', '/connect?request=abc.def&auth_error=cancelled')
+  fakeApi(null)
+  render(<App />)
+  await screen.findByRole('alert')
+  expect(screen.getByRole('link', { name: 'Sign in with Google' })).toHaveAttribute(
+    'href',
+    '/api/auth/google/login?next=%2Fconnect%3Frequest%3Dabc.def',
+  )
+})
+
 test('an unknown sign-in error code still gets a message', async () => {
   window.history.replaceState(null, '', '/?auth_error=something_new')
   fakeApi(null)
@@ -108,6 +119,14 @@ test('signed in: header with name, avatar and Sign out above the empty gallery',
   expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
   expect(await screen.findByRole('heading', { name: 'No recipes yet' })).toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Sign in with Google' })).not.toBeInTheDocument()
+})
+
+test("the person's name opens the settings", async () => {
+  fakeApi(ana)
+  render(<App />)
+  expect(await screen.findByRole('link', { name: 'Ana Kovač' })).toHaveAttribute('href', '/settings')
+  fireEvent.click(screen.getByRole('link', { name: 'Ana Kovač' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument()
 })
 
 test('signed in without a name or picture: falls back to the email and its initial', async () => {

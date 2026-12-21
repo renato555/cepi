@@ -1,0 +1,248 @@
+import { useEffect, useState } from 'react'
+import {
+  disconnectApp,
+  fetchConnectedApps,
+  fetchPreferences,
+  MAX_PREFERENCES,
+  savePreferences,
+  SIGN_IN_URL,
+  SignedOutError,
+  type ConnectedApp,
+  type ConnectedApps,
+} from './api'
+import ConfirmDialog from './ConfirmDialog'
+import { useLeaveWarning } from './leave-warning'
+import LeaveQuestion from './LeaveQuestion'
+
+type Load =
+  | { kind: 'loading' }
+  | { kind: 'error'; message: string }
+  | { kind: 'loaded'; preferences: string; connected: ConnectedApps }
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+/** `/settings` */
+export default function Settings({ onSignedOut }: { onSignedOut: () => void }) {
+  const [load, setLoad] = useState<Load>({ kind: 'loading' })
+
+  useEffect(() => {
+    window.scrollTo(0, 0)
+    document.title = 'Settings · CEPI'
+    return () => {
+      document.title = 'CEPI'
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    Promise.all([fetchPreferences(), fetchConnectedApps()])
+      .then(([preferences, connected]) => active && setLoad({ kind: 'loaded', preferences, connected }))
+      .catch((error: unknown) => {
+        if (!active) return
+        if (error instanceof SignedOutError) onSignedOut()
+        else setLoad({ kind: 'error', message: messageOf(error) })
+      })
+    return () => {
+      active = false
+    }
+  }, [onSignedOut])
+
+  return (
+    <main className="page form-page settings">
+      <h1>Settings</h1>
+      {load.kind === 'loading' && <p className="status">Loading your settings…</p>}
+      {load.kind === 'error' && <p role="alert">Couldn't load your settings: {load.message}</p>}
+      {load.kind === 'loaded' && (
+        <>
+          <Preferences initial={load.preferences} />
+          <ConnectClaude url={load.connected.mcp_url} />
+          <Apps initial={load.connected.apps} />
+        </>
+      )}
+    </main>
+  )
+}
+
+type SaveState = { kind: 'idle' | 'saving' | 'saved' } | { kind: 'failed'; message: string; signedOut: boolean }
+
+function Preferences({ initial }: { initial: string }) {
+  const [text, setText] = useState(initial)
+  const [savedText, setSavedText] = useState(initial)
+  const [state, setState] = useState<SaveState>({ kind: 'idle' })
+  const { leaving } = useLeaveWarning(text !== savedText)
+
+  async function save() {
+    setState({ kind: 'saving' })
+    try {
+      await savePreferences(text)
+      setSavedText(text)
+      setState({ kind: 'saved' })
+    } catch (error) {
+      setState({ kind: 'failed', message: messageOf(error), signedOut: error instanceof SignedOutError })
+    }
+  }
+
+  return (
+    <section aria-labelledby="preferences-heading">
+      <h2 id="preferences-heading">Preferences</h2>
+      <p className="hint" id="preferences-hint">
+        What you like, what you don't eat, what your meals need. Claude reads this before it suggests anything, and adds
+        to it when you ask it to remember something.
+      </p>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          void save()
+        }}
+      >
+        <div className="field">
+          <textarea
+            aria-labelledby="preferences-heading"
+            aria-describedby="preferences-hint"
+            rows={8}
+            maxLength={MAX_PREFERENCES}
+            placeholder={'- No coriander\n- Dinner on weekdays in under 30 minutes'}
+            readOnly={state.kind === 'saving'}
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value)
+              setState({ kind: 'idle' })
+            }}
+          />
+        </div>
+        {state.kind === 'failed' && (
+          <div role="alert" className="notice">
+            {state.signedOut ? (
+              <>
+                Not saved: you have been signed out. Nothing you typed is lost.{' '}
+                <a href={SIGN_IN_URL} target="_blank" rel="noreferrer">
+                  Sign in again in another tab
+                </a>
+                , then come back here and save again.
+              </>
+            ) : (
+              <>Not saved. {state.message}</>
+            )}
+          </div>
+        )}
+        <div className="save-row">
+          <button type="submit" className="button" disabled={state.kind === 'saving' || text === savedText}>
+            {state.kind === 'saving' ? 'Saving…' : 'Save'}
+          </button>
+          <span role="status">{state.kind === 'saved' && 'Saved'}</span>
+        </div>
+      </form>
+      {leaving && <LeaveQuestion {...leaving} />}
+    </section>
+  )
+}
+
+function ConnectClaude({ url }: { url: string }) {
+  return (
+    <section aria-labelledby="connect-heading">
+      <h2 id="connect-heading">Connect Claude</h2>
+      <p>With CEPI connected, Claude can save the recipes you agree on, find and change them, and use your preferences.</p>
+      <p>This is CEPI's address for Claude:</p>
+      <Copyable text={url} what="address" />
+      <p>In Claude Code, add it with this command in a terminal:</p>
+      <Copyable text={`claude mcp add --transport http --scope user cepi ${url}`} what="command" />
+      <p>
+        Then type <code>/mcp</code> in Claude Code, choose <strong>cepi</strong> and sign in.
+      </p>
+    </section>
+  )
+}
+
+function Copyable({ text, what }: { text: string; what: string }) {
+  const [copied, setCopied] = useState(false)
+
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), 2000)
+    return () => clearTimeout(timer)
+  }, [copied])
+
+  return (
+    <div className="copyable">
+      <code>{text}</code>
+      <button
+        type="button"
+        aria-label={copied ? 'Copied' : `Copy the ${what}`}
+        // Without permission nothing happens, and the text can still be selected.
+        onClick={() => navigator.clipboard?.writeText(text).then(() => setCopied(true), () => {})}
+      >
+        {copied ? 'Copied' : 'Copy'}
+      </button>
+    </div>
+  )
+}
+
+const DATE = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium' })
+const DATE_TIME = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
+
+function Apps({ initial }: { initial: ConnectedApp[] }) {
+  const [apps, setApps] = useState(initial)
+  const [asking, setAsking] = useState<ConnectedApp | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+
+  async function disconnect(app: ConnectedApp) {
+    setBusy(true)
+    setFailure(null)
+    try {
+      await disconnectApp(app.id)
+      setApps((all) => all.filter((a) => a.id !== app.id))
+    } catch (error) {
+      // Stays on the page even when signed out: the preferences may have unsaved changes.
+      const why = error instanceof SignedOutError ? 'You have been signed out.' : messageOf(error)
+      setFailure(`${app.name} is still connected. ${why}`)
+    } finally {
+      setBusy(false)
+      setAsking(null)
+    }
+  }
+
+  return (
+    <section aria-labelledby="apps-heading">
+      <h2 id="apps-heading">Connected apps</h2>
+      {failure && (
+        <div role="alert" className="notice">
+          {failure}
+        </div>
+      )}
+      {apps.length === 0 ? (
+        <p className="hint">No app is connected.</p>
+      ) : (
+        <ul className="apps">
+          {apps.map((app) => (
+            <li key={app.id}>
+              <div>
+                <strong>{app.name}</strong>
+                <p className="hint">
+                  Connected {DATE.format(new Date(app.connected_at))}, last used{' '}
+                  {DATE_TIME.format(new Date(app.last_used_at))}
+                </p>
+              </div>
+              <button type="button" aria-label={`Disconnect ${app.name}`} onClick={() => setAsking(app)}>
+                Disconnect
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="hint">Signing out of CEPI doesn't disconnect them.</p>
+      {asking && (
+        <ConfirmDialog
+          title={`Disconnect ${asking.name}?`}
+          confirm="Disconnect"
+          cancel="Cancel"
+          busy={busy}
+          onConfirm={() => void disconnect(asking)}
+          onCancel={() => setAsking(null)}
+        >
+          <p>It can't use your recipes and preferences any more, until you connect it again.</p>
+        </ConfirmDialog>
+      )}
+    </section>
+  )
+}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createBrowserRouter, Link, Outlet } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { authErrorMessage, fetchMe, signOut, type User } from './api'
+import ConnectApp from './ConnectApp'
 import Gallery from './Gallery'
 import Header from './Header'
 import Landing from './Landing'
@@ -9,6 +10,7 @@ import { UnsavedChanges } from './leave-warning'
 import LeaveQuestion from './LeaveQuestion'
 import RecipeDetail from './RecipeDetail'
 import { EditRecipe } from './RecipeForm'
+import Settings from './Settings'
 
 type State =
   | { kind: 'loading' }
@@ -89,6 +91,8 @@ function SignedIn({ user, onSignOut, onSignedOut }: SignedInProps) {
           { path: '/', element: <Gallery onSignedOut={onSignedOut} /> },
           { path: '/recipes/:slug', element: <RecipeDetail onSignedOut={onSignedOut} /> },
           { path: '/recipes/:slug/edit', element: <EditRecipe onSignedOut={onSignedOut} /> },
+          { path: '/settings', element: <Settings onSignedOut={onSignedOut} /> },
+          { path: '/connect', element: <ConnectApp user={user} onSignedOut={onSignedOut} /> },
           { path: '*', element: <PageNotFound /> },
         ],
       },

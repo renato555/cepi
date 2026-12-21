@@ -94,12 +94,12 @@ test('a recipe without a photo gets the placeholder', async () => {
   expect(screen.getAllByRole('img', { name: 'No photo' })).toHaveLength(1)
 })
 
-test('no recipes: says so, and that they will come in through Claude', async () => {
+test('no recipes: says so, and how to connect Claude, where they come from', async () => {
   serve([])
   renderGallery()
   expect(await screen.findByRole('heading', { name: 'No recipes yet' })).toBeInTheDocument()
   expect(screen.getByText(/through Claude/)).toBeInTheDocument()
-  expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Connect Claude' })).toHaveAttribute('href', '/settings')
 })
 
 test('a recipe without a description has no empty line', async () => {

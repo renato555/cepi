@@ -91,6 +91,23 @@ button,
   min-width: 0;
 }
 
+.account-link {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.account-link:hover .account-name {
+  text-decoration: underline;
+}
+
+.account > button {
+  flex: none;
+}
+
 .account-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -117,6 +134,10 @@ button,
   text-align: center;
   color: var(--muted);
   padding: 4rem 0;
+}
+
+.empty a {
+  color: var(--accent);
 }
 
 .empty h2 {
@@ -504,7 +525,9 @@ button,
   margin-top: 1rem;
 }
 
-.recipe-form button:disabled {
+.recipe-form button:disabled,
+.settings button:disabled,
+.connect-page button:disabled {
   opacity: 0.4;
   cursor: default;
 }
@@ -691,4 +714,115 @@ button,
   .text-row .row-actions {
     justify-content: flex-end;
   }
+}
+
+/* Settings */
+
+.settings > section {
+  margin-top: 2.5rem;
+}
+
+.settings h2 {
+  margin-bottom: 0.25rem;
+}
+
+.settings p.hint {
+  margin: 0 0 0.75rem;
+}
+
+.settings textarea {
+  min-height: 11rem;
+}
+
+.save-row {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 0.75rem;
+}
+
+.settings .notice {
+  margin: 0.75rem 0;
+}
+
+.copyable {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.5rem 0.5rem 0.75rem;
+}
+
+.copyable code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.copyable button {
+  flex: none;
+  min-height: 2.5rem;
+}
+
+.apps {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+}
+
+.apps li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid var(--line);
+  padding: 0.75rem 0;
+}
+
+.apps li > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.apps p.hint {
+  margin: 0;
+}
+
+.apps button {
+  flex: none;
+  min-height: 2.5rem;
+}
+
+/* An app asks to be connected */
+
+.connect-page {
+  max-width: 32rem;
+}
+
+.connect-page h1 {
+  font-size: 1.6rem;
+  line-height: 1.25;
+  margin: 0 0 1rem;
+  overflow-wrap: anywhere;
+}
+
+.connect-facts dt {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.connect-facts dd {
+  margin: 0 0 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.connect-warning {
+  border-left: 3px solid var(--problem);
+  padding-left: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.connect-page .dialog-actions button {
+  min-height: 2.75rem;
 }

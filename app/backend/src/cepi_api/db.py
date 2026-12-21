@@ -13,7 +13,8 @@ class Base(DeclarativeBase):
 
 @lru_cache
 def get_engine() -> Engine:
-    return create_engine(get_settings().database_url, pool_pre_ping=True)
+    # Errors end up in the log, and what people write (recipes, preferences) must not.
+    return create_engine(get_settings().database_url, pool_pre_ping=True, hide_parameters=True)
 
 
 @lru_cache
@@ -21,7 +22,12 @@ def _session_factory() -> sessionmaker[Session]:
     return sessionmaker(bind=get_engine(), expire_on_commit=False)
 
 
+def new_session() -> Session:
+    """For code outside the API's routes: `with new_session() as db:`."""
+    return _session_factory()()
+
+
 def get_session() -> Iterator[Session]:
     """FastAPI dependency: one session per request."""
-    with _session_factory()() as session:
+    with new_session() as session:
         yield session

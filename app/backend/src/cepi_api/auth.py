@@ -4,7 +4,8 @@ Flow (see docs/plans/recipe-gallery.md, Solution → Sign-in):
 `/api/auth/google/login` keeps a random `state` and PKCE verifier in a short-lived signed cookie and
 redirects to Google; Google redirects back to `/api/auth/google/callback`, which checks `state`,
 gets the verified identity, applies the allowlist, finds or creates the user, and starts a session.
-Any failure redirects to `/?auth_error=<code>` and creates nothing.
+Then the browser goes back to the page in `next`, by default `/`. Any failure redirects there too,
+with `?auth_error=<code>`, and creates nothing.
 """
 
 import base64
@@ -12,13 +13,15 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import secrets
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
+from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy import delete, select
@@ -43,6 +46,7 @@ STATE_COOKIE = "cepi_oauth_state"
 STATE_COOKIE_PATH = "/api/auth/google"
 STATE_MAX_AGE = 600  # seconds to finish choosing an account at Google
 CALLBACK_PATH = "/api/auth/google/callback"
+MAX_NEXT = 2500  # it travels in the state cookie, and browsers drop cookies over 4 KB
 
 DbSession = Annotated[Session, Depends(get_session)]
 AppSettings = Annotated[Settings, Depends(get_settings)]
@@ -114,9 +118,18 @@ def _clear_state_cookie(response: Response, settings: Settings) -> None:
     )
 
 
-def _refuse(reason: str, settings: Settings) -> RedirectResponse:
-    """Back to the landing page with an error code the frontend turns into a message."""
-    response = RedirectResponse(f"/?auth_error={reason}", status.HTTP_303_SEE_OTHER)
+def _own_page(next_page: str) -> str:
+    """The page to go to after signing in; `/` for anything that isn't a path on this site."""
+    # Browsers read "//host" and "/\host" as another site, and skip control characters.
+    own = re.fullmatch(r"/(?![/\\])[!-~]*", next_page) and len(next_page) <= MAX_NEXT
+    return next_page if own else "/"
+
+
+def _refuse(reason: str, settings: Settings, next_page: str = "/") -> RedirectResponse:
+    """Back to the page, signed out, with an error code the frontend turns into a message."""
+    separator = "&" if "?" in next_page else "?"
+    url = f"{next_page}{separator}{urlencode({'auth_error': reason})}"
+    response = RedirectResponse(url, status.HTTP_303_SEE_OTHER)
     _clear_state_cookie(response, settings)
     return response
 
@@ -194,16 +207,21 @@ class Me(BaseModel):
 
 
 @router.get("/auth/google/login")
-def google_login(settings: AppSettings, google: Google) -> RedirectResponse:
+def google_login(
+    settings: AppSettings,
+    google: Google,
+    next_page: Annotated[str, Query(alias="next")] = "/",
+) -> RedirectResponse:
+    next_page = _own_page(next_page)
     if not settings.google_configured:
-        return _refuse("not_configured", settings)
+        return _refuse("not_configured", settings, next_page)
     state = secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(64)
     challenge = _b64(hashlib.sha256(verifier.encode()).digest())
     url = google.authorization_url(
         state=state, code_challenge=challenge, redirect_uri=redirect_uri(settings)
     )
-    saved = {"state": state, "verifier": verifier, "iat": int(time.time())}
+    saved = {"state": state, "verifier": verifier, "next": next_page, "iat": int(time.time())}
     response = RedirectResponse(url, status.HTTP_303_SEE_OTHER)
     response.set_cookie(
         STATE_COOKIE,
@@ -229,15 +247,17 @@ def google_callback(
 ) -> RedirectResponse:
     if not settings.google_configured:
         return _refuse("not_configured", settings)
+    saved = unsign(request.cookies.get(STATE_COOKIE, ""), settings.session_secret, STATE_MAX_AGE)
+    next_page = str((saved or {}).get("next", "/"))
     if error:
         log.info("Google sign-in returned error=%s", error)
-        return _refuse("cancelled" if error == "access_denied" else "google", settings)
+        reason = "cancelled" if error == "access_denied" else "google"
+        return _refuse(reason, settings, next_page)
 
-    saved = unsign(request.cookies.get(STATE_COOKIE, ""), settings.session_secret, STATE_MAX_AGE)
     if not saved or not state or not hmac.compare_digest(str(saved.get("state")), state):
-        return _refuse("state", settings)
+        return _refuse("state", settings, next_page)
     if not code:
-        return _refuse("google", settings)
+        return _refuse("google", settings, next_page)
 
     try:
         identity = google.fetch_identity(
@@ -245,13 +265,13 @@ def google_callback(
         )
     except GoogleError as failure:
         log.warning("Google sign-in failed: %s", failure)
-        return _refuse("google", settings)
+        return _refuse("google", settings, next_page)
 
     if not identity.email_verified:
-        return _refuse("unverified", settings)
+        return _refuse("unverified", settings, next_page)
     if identity.email.lower() not in settings.allowed_email_set:
         log.info("Refused sign-in of %s: not in ALLOWED_EMAILS", identity.email)
-        return _refuse("not_invited", settings)
+        return _refuse("not_invited", settings, next_page)
 
     # A new sign-in in this browser replaces its old session.
     if old := request.cookies.get(SESSION_COOKIE):
@@ -264,9 +284,9 @@ def google_callback(
         # The email belongs to another user row (a different Google account had it before).
         db.rollback()
         log.warning("Refused sign-in of %s: email already used by another user", identity.email)
-        return _refuse("conflict", settings)
+        return _refuse("conflict", settings, next_page)
 
-    response = RedirectResponse("/", status.HTTP_303_SEE_OTHER)
+    response = RedirectResponse(next_page, status.HTTP_303_SEE_OTHER)
     _clear_state_cookie(response, settings)
     _set_session_cookie(response, token, settings)
     return response

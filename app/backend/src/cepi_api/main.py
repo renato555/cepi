@@ -1,19 +1,34 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Request, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+from starlette.routing import Route
 
-from cepi_api import auth, recipes
+from cepi_api import auth, connected_apps, mcp_server, preferences, recipes
 from cepi_api.config import get_settings
 from cepi_api.db import get_session
 from cepi_api.photos import PhotoError
 from cepi_api.saving import RecipeNotFound
 
-app = FastAPI(title="CEPI API")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    app.state.mcp = mcp_server.create_mcp_app(get_settings())
+    async with app.state.mcp.router.lifespan_context(app.state.mcp):
+        yield
+
+
+app = FastAPI(title="CEPI API", lifespan=lifespan)
 app.include_router(auth.router)
 app.include_router(recipes.router)
+app.include_router(preferences.router)
+app.include_router(connected_apps.router)
+for path in mcp_server.PATHS:
+    app.router.routes.append(Route(path, mcp_server.McpEndpoint()))
 
 
 @app.exception_handler(RecipeNotFound)

@@ -9,15 +9,16 @@ them. Brainstormed 2026-12-19.
 | 1 | recipe-gallery | Google sign-in, recipes in the database, gallery and detail page (on `master`) | — |
 | 2 | structured-ingredients | Amount, unit and item per ingredient line; servings as a number; scaling (done) | 1 |
 | 3 | recipe-editor | Edit and delete recipes in a form, structured ingredient fields included; photo upload; the recipe API, creating included, that the MCP reuses (done) | 2 |
-| 4 | cepi-mcp | Next. Remote MCP behind Google sign-in: search, get, create (the only way to add one), update recipes; preferences text | 3 |
-| 5 | recipe-photos | "Generate photo" for recipes without one, in the app and as an MCP tool (Gemini, quota) | 3 |
-| 6 | households | Invite by email; recipes, pantry, plans and shopping list belong to the household | 1 |
-| 7 | pantry | Items the household keeps at home: in stock, low, out; "restock" adds to the shopping list | 6 |
-| 8 | meal-plan | Meals per day over a period: a recipe with servings, or free text ("leftovers") | 2, 6 |
-| 9 | shopping-list | From the meal plan and pantry restock, minus what is at home; ticked off in the store; Claude hands it to a store MCP | 7, 8 |
-| 10 | nutrition | Calories, protein, carbs, fat per serving; a daily log per person; targets | 2, 8 |
+| 4 | cepi-mcp | MCP behind Google sign-in: search, get, create (the only way to add one), update recipes; preferences text; a Settings page; used from Claude Code (done) | 3 |
+| 5 | hosting | Next. CEPI on a public HTTPS address, and with it the MCP in the claude.ai and phone apps | 4 |
+| 6 | recipe-photos | "Generate photo" for recipes without one, in the app and as an MCP tool (Gemini, quota) | 3 |
+| 7 | households | Invite by email; recipes, pantry, plans and shopping list belong to the household | 1 |
+| 8 | pantry | Items the household keeps at home: in stock, low, out; "restock" adds to the shopping list | 7 |
+| 9 | meal-plan | Meals per day over a period: a recipe with servings, or free text ("leftovers") | 2, 7 |
+| 10 | shopping-list | From the meal plan and pantry restock, minus what is at home; ticked off in the store; Claude hands it to a store MCP | 8, 9 |
+| 11 | nutrition | Calories, protein, carbs, fat per serving; a daily log per person; targets | 2, 9 |
 
-Photos (5) can go anywhere after 3. Households (6) come before pantry and meal plans, so those are
+Photos (6) can go anywhere after 3. Households (7) come before pantry and meal plans, so those are
 household-owned from the start.
 
 ## Decisions
@@ -26,17 +27,19 @@ household-owned from the start.
   a recipe in is too much work, so adding recipes returns with the MCP (epic 4).
 - **Households own shared data.** Recipes, pantry, meal plans and the shopping list belong to a
   household and everyone in it edits them. A person's preferences text and nutrition log stay
-  personal. Every user has a household, even alone; recipes move from the user to it in epic 6.
+  personal. Every user has a household, even alone; recipes move from the user to it in epic 7.
 - **The MCP is the AI.** CEPI calls no language model: Claude in the user's own chat writes recipes,
   reads food photos and estimates nutrition, then stores the result through MCP tools. Generated
   recipe photos (Gemini) are the one paid AI feature.
+- **Hosting is an epic of its own** (2026-12-21): the MCP was built for Claude's hosted apps too, but they
+  need a public address, so until then it works from Claude Code on the computer that runs CEPI.
 - **Nutrition per recipe is Claude's estimate**, filled in when a recipe is saved and correctable in
   the app. No nutrition database.
 - **The daily log** gets entries three ways: from a planned meal ("ate this"), typed in by hand, or
   sent by Claude (for example estimated from a photo).
 - **Meal-plan days hold free-form meals**: any number of named meals per day, no fixed slots.
-- **Preferences** are one markdown text per person, edited in the app; the MCP tells Claude to read
-  it (and the household members' texts) before suggesting meals.
+- **Preferences** are one markdown text per person, edited in the app or by Claude when asked; the MCP
+  tells Claude to read it (and the household members' texts) before suggesting meals.
 
 ## Open
 

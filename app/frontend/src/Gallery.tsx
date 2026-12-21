@@ -57,7 +57,10 @@ export default function Gallery({ onSignedOut }: Props) {
       <main className="page">
         <section className="empty">
           <h2>No recipes yet</h2>
-          <p>Recipes will come in through Claude: once CEPI is connected to it, what you save there shows up here.</p>
+          <p>
+            Recipes come in through Claude. <Link to="/settings">Connect Claude</Link>, agree on a dish with it and say
+            “save it”: the recipe shows up here.
+          </p>
         </section>
       </main>
     )

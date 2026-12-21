@@ -1,7 +1,7 @@
 """Writing recipes: the check a recipe must pass, and the functions that save, change and delete.
 
-The API's routes call these, and the CEPI MCP's tools will. Each one takes the owner, touches only
-their recipes, and commits. See docs/plans/recipe-editor.md, Solution → API and save logic.
+The API's routes and the MCP's tools call these. Each one takes the owner, touches only their
+recipes, and commits. See docs/plans/recipe-editor.md, Solution → API and save logic.
 """
 
 import re
@@ -28,6 +28,8 @@ from cepi_api.photos import STORED_TYPE, prepare_photo
 
 MAX_SERVINGS = 100
 MAX_MINUTES = 7 * 24 * 60
+# The whole recipe as JSON. Claude Code takes at most 25,000 tokens from a tool.
+MAX_CHARACTERS = 50_000
 
 Title = Annotated[str, StringConstraints(min_length=1, max_length=200), Storable]
 Description = Annotated[str, StringConstraints(max_length=1000), Storable]
@@ -37,6 +39,10 @@ Minutes = Annotated[int, Field(strict=True, ge=0, le=MAX_MINUTES)]
 
 class RecipeNotFound(LookupError):
     """The owner has no such recipe. Someone else's is no different from a missing one."""
+
+
+class OutOfDate(Exception):
+    """It was saved since the version that the change is based on. Nothing was written."""
 
 
 class RecipeContent(BaseModel):
@@ -94,12 +100,18 @@ class RecipeContent(BaseModel):
     )
 
     @model_validator(mode="after")
-    def _count_lines(self) -> Self:
+    def _check_size(self) -> Self:
         if len(ingredient_rows(self)) > MAX_LINES:
             raise PydanticCustomError(
                 "too_many_lines",
                 "A recipe can have at most {max_lines} ingredient lines",
                 {"max_lines": MAX_LINES},
+            )
+        if len(self.model_dump_json()) > MAX_CHARACTERS:
+            raise PydanticCustomError(
+                "recipe_too_long",
+                "The recipe is too long: at most {max_characters} characters altogether",
+                {"max_characters": MAX_CHARACTERS},
             )
         return self
 
@@ -193,14 +205,25 @@ def create_recipe(db: Session, owner_id: uuid.UUID, content: RecipeContent) -> R
 
 
 def update_recipe(
-    db: Session, owner_id: uuid.UUID, recipe_id: uuid.UUID, content: RecipeContent
+    db: Session,
+    owner_id: uuid.UUID,
+    recipe_id: uuid.UUID,
+    content: RecipeContent,
+    *,
+    version: int | None = None,
 ) -> Recipe:
-    """Replace the recipe's whole content. Its slug and photo stay."""
+    """Replace the recipe's whole content. Its slug and photo stay.
+
+    With `version`, only if that is still the recipe's version; raises `OutOfDate` otherwise.
+    """
     recipe = _lock_recipe(db, owner_id, recipe_id)
+    if version is not None and version != recipe.version:
+        raise OutOfDate
     # The old lines go first: a new line in an old one's position would otherwise be merged with it.
     recipe.ingredients = []
     db.flush()
     _fill(recipe, content)
+    recipe.version += 1
     recipe.updated_at = func.now()  # also when only the lines changed
     db.commit()
     return recipe

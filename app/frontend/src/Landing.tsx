@@ -1,4 +1,4 @@
-import { SIGN_IN_URL } from './api'
+import { signInUrl } from './api'
 
 /** What a signed-out visitor sees. A plain link: the backend redirects on to Google. */
 export default function Landing({ error }: { error: string | null }) {
@@ -11,7 +11,7 @@ export default function Landing({ error }: { error: string | null }) {
           {error}
         </p>
       )}
-      <a className="button" href={SIGN_IN_URL}>
+      <a className="button" href={signInUrl()}>
         Sign in with Google
       </a>
     </main>

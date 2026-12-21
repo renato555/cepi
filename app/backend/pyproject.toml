@@ -1,12 +1,13 @@
 [project]
 name = "cepi-api"
 version = "0.1.0"
-description = "CEPI backend: the web app's API (and later the CEPI MCP server)"
+description = "CEPI backend: the web app's API and the CEPI MCP"
 requires-python = ">=3.13"
 dependencies = [
     "alembic>=1.14",
     "fastapi>=0.115",
     "httpx2>=2.18.1",
+    "mcp>=2.4.0",
     "pillow>=13.0.0",
     "psycopg[binary]>=3.2",
     "pydantic-settings>=2.6",

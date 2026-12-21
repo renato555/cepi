@@ -10,6 +10,12 @@ export type User = {
 
 export const SIGN_IN_URL = '/api/auth/google/login'
 
+/** The sign-in that comes back to the page that is open now. */
+export function signInUrl(): string {
+  const page = window.location.pathname + window.location.search
+  return page === '/' ? SIGN_IN_URL : `${SIGN_IN_URL}?${new URLSearchParams({ next: page })}`
+}
+
 /** The signed-in user, or null when nobody is signed in. Throws if the API can't be reached. */
 export async function fetchMe(): Promise<User | null> {
   const response = await fetch('/api/me')
@@ -182,6 +188,54 @@ export async function fetchIngredientItems(): Promise<string[]> {
   const response = await fetch('/api/ingredient-items')
   if (!response.ok) throw new Error(`API answered ${response.status}`)
   return (await response.json()) as string[]
+}
+
+// --- settings -------------------------------------------------------------------------------------
+
+/** What `text` in the preferences may have at most (the backend's `PreferencesText`). */
+export const MAX_PREFERENCES = 20_000
+
+/** The user's food preferences, as markdown; empty at first. */
+export async function fetchPreferences(): Promise<string> {
+  return ((await (await send('GET', '/api/preferences')).json()) as { text: string }).text
+}
+
+export async function savePreferences(text: string): Promise<void> {
+  await send('PUT', '/api/preferences', { json: { text } })
+}
+
+/** An app, such as Claude, that can use the user's recipes and preferences. */
+export type ConnectedApp = { id: string; name: string; connected_at: string; last_used_at: string }
+
+/** `mcp_url` is the address to give to Claude. */
+export type ConnectedApps = { mcp_url: string; apps: ConnectedApp[] }
+
+export async function fetchConnectedApps(): Promise<ConnectedApps> {
+  return (await send('GET', '/api/connected-apps')).json()
+}
+
+export async function disconnectApp(id: string): Promise<void> {
+  await send('DELETE', `/api/connected-apps/${id}`)
+}
+
+/** An app that asks to be connected. */
+export type AskingApp = {
+  /** What it calls itself; nobody checks that. */
+  name: string
+  /** The site the browser goes back to. */
+  return_host: string
+  on_this_computer: boolean
+}
+
+/** Who sent the user here with this request. Throws NotFoundError when it is too old or made up. */
+export async function fetchAskingApp(request: string): Promise<AskingApp> {
+  return (await send('GET', `/api/connect?${new URLSearchParams({ request })}`)).json()
+}
+
+/** Answers the app; returns the address that takes the answer back to it. */
+export async function answerApp(request: string, allow: boolean): Promise<string> {
+  const response = await send('POST', '/api/connect', { json: { request, allow } })
+  return ((await response.json()) as { url: string }).url
 }
 
 export async function signOut(): Promise<void> {

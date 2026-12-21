@@ -1,8 +1,8 @@
 ---
 name: shopping-list
 description: Generate a consolidated, categorized shopping list from one or more recipes or a week plan. Deduplicates quantities, groups items by category, and cross-references with Konzum market prices. Use this after planning a meal or a week to get a ready-to-use shopping list.
-argument-hint: [dishes from the conversation or "week"]
-allowed-tools: Read Glob Grep Bash mcp__konzum__search_items
+argument-hint: [saved recipes, dishes from the conversation or "week"]
+allowed-tools: Read Glob Grep Bash mcp__konzum__search_items mcp__cepi__search_recipes mcp__cepi__get_recipe mcp__cepi__get_preferences
 ---
 
 # Skill: /shopping-list — Generate a Shopping List
@@ -12,15 +12,16 @@ Generate a consolidated shopping list from one or more recipes, or from a week p
 ## Input
 
 The user provides either:
-- One or more recipes from the conversation, named via `$ARGUMENTS` or pasted in
+- One or more recipes, named via `$ARGUMENTS` or pasted in: from the conversation, or saved in CEPI
 - A week plan (from the `/week` skill, or described in the conversation)
 
-If no input is given, ask the user what the list is for. If a named recipe is not in the conversation, ask
-the user to paste its ingredients.
+If no input is given, ask the user what the list is for. If a named recipe is not in the conversation, find
+it with the `cepi` MCP (`search_recipes`, then `get_recipe`). If it isn't there either, ask the user to
+paste its ingredients.
 
 ## Process
 
-1. Collect all ingredients from the specified recipes.
+1. Collect all ingredients from the specified recipes. A saved recipe's amounts are for its `servings`; scale them when the user cooks for a different number. Read the food preferences (`get_preferences`) for anything that decides which product to buy.
 2. **Deduplicate and combine** — merge the same ingredient across recipes (e.g. "200g spinach" + "100g spinach" = "300g spinach").
 3. **Group by category**:
    - Produce (vegetables, fruit, herbs)
@@ -60,6 +61,7 @@ NOT FOUND IN MARKET: [item1, item2]
 
 ## Notes
 
+- If the `cepi` MCP is not connected, say once that CEPI's Settings page (click your name in the app) has the command that connects it, and that `/mcp` then signs in. Carry on without it: ask the user to paste the ingredients of saved recipes.
 - Round up quantities to the nearest available package size.
 - Items flagged as not found should still appear in the list so the user doesn't forget them.
 - Offer to put the list in the Konzum cart with `update_cart`. Never place the order; the user checks out themselves.
