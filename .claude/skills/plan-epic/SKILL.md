@@ -54,11 +54,21 @@ written. A reader should understand the whole design in a few minutes.
 
 ## Phase 2 — Tasks
 
-1. **Break the plan into tasks** under `## Tasks`, using the task block from the template.
-   - Each task fits one session and ends in one reviewable commit.
-   - Prefer thin end-to-end slices over layers ("save a recipe through the MCP" rather than "all
-     database tables").
-   - Order them so each builds only on earlier ones; fill `Depends on`.
+1. **Break the plan into as few tasks as possible** under `## Tasks`, using the task block from the
+   template. Each task is built by a capable AI in a fresh session with the whole plan in front of
+   it. It handles a large change across database, API, frontend, tests and docs in one go; every
+   extra task costs a new session that has to read everything again.
+   - **Start from one task for the whole epic** and split only for a reason below. Most epics end up
+     with one or two tasks; for more than three, tell the user what forces each split.
+   - Good reasons to split: the user has to decide on or review something midway that the rest builds
+     on; a risky step on real data should be checked on its own; the work is clearly too big for one
+     session (e.g. two separate subsystems).
+   - Not reasons to split: different layers (database, API, frontend), cleanup or removals, tests,
+     docs, a tidier order of steps, or a smaller diff.
+   - Example: removing old storage, a new table with its API, converting existing data with the
+     user's review, and a UI on top is two tasks, not four: all the code, then the conversion.
+   - `Goal` says what must be true at the end, not the steps to get there; the session plans those.
+   - Each task ends in one commit. Order them so each builds only on earlier ones; fill `Depends on`.
    - `Done when` must be checkable: a test that passes, a command that works, a screen that shows X.
    - Every acceptance criterion of the epic is covered by at least one task.
 2. **Review the tasks with the user** (`AskUserQuestion`: approve, or what to change). Iterate.

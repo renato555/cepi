@@ -54,7 +54,7 @@ Questions the user postponed, with why.
 
 ## Tasks
 
-<!-- Filled in Phase 2. One block per task. -->
+<!-- Filled in Phase 2. One block per task; as few as possible, often just one. -->
 
 ### T1 — <title>
 

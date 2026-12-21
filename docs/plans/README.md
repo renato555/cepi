@@ -11,8 +11,8 @@ epic, the plan included, is committed on that branch and reaches `master` in one
    environment and offers a session in its worktree for the next step.
 2. **`/plan-epic <slug>`** (in the environment) — write the plan with Claude: goal, scope,
    scenarios, solution at the system level, constraints and acceptance criteria. Claude questions you
-   until nothing relevant is unclear, then breaks the plan into tasks in the same file. The plan is
-   committed on `epic/<slug>`.
+   until nothing relevant is unclear, then breaks the plan into a few large tasks (often just one)
+   in the same file. The plan is committed on `epic/<slug>`.
 3. **`/build-epic <slug>`** (in the environment) — Claude starts one fresh session per task, in
    order, all in the environment's worktree. Each task ends in one commit on `epic/<slug>` that also
    updates its status in the plan.
