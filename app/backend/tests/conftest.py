@@ -11,9 +11,11 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from helpers import make_user
 from sqlalchemy import text
 
 from cepi_api import config, db
+from cepi_api.models import User
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
@@ -65,3 +67,13 @@ def clean_tables() -> Iterator[None]:
         connection.execute(
             text("TRUNCATE users, sessions, recipes, recipe_ingredients, recipe_images CASCADE")
         )
+
+
+@pytest.fixture
+def ana() -> User:
+    return make_user("ana@example.com")
+
+
+@pytest.fixture
+def ben() -> User:
+    return make_user("ben@example.com")

@@ -7,3 +7,8 @@ afterEach(cleanup)
 
 // jsdom has no layout, so it doesn't implement scrolling; the pages only use it for convenience.
 window.scrollTo = () => {}
+
+// jsdom knows <dialog> but can't open one as a modal.
+HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+  this.open = true
+}

@@ -3,6 +3,7 @@
   line-height: 1.5;
   color-scheme: light dark;
   --accent: #2f7d4f;
+  --problem: light-dark(#b3261e, #ff8a80);
   --muted: color-mix(in srgb, currentColor 60%, transparent);
   --line: color-mix(in srgb, currentColor 15%, transparent);
 }
@@ -418,5 +419,276 @@ button,
 
   .detail-intro h1 {
     font-size: 1.6rem;
+  }
+}
+
+.detail-actions,
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.button-quiet,
+.file-button {
+  display: inline-block;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  padding: 0.35rem 0.9rem;
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+/* Dialogs */
+
+.confirm-dialog {
+  max-width: min(26rem, calc(100vw - 4rem));
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  padding: 1.25rem 1.5rem;
+}
+
+.confirm-dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+
+.confirm-dialog h2 {
+  font-size: 1.2rem;
+  line-height: 1.3;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  margin-top: 1.25rem;
+}
+
+.danger {
+  background: #c0392b;
+  border-color: #c0392b;
+  color: white;
+}
+
+/* Recipe form */
+
+.form-page {
+  max-width: 52rem;
+}
+
+.form-page h1 {
+  font-size: 1.8rem;
+  line-height: 1.2;
+  margin: 0 0 1.25rem;
+}
+
+.form-page h2 {
+  font-size: 1.3rem;
+  margin: 0 0 0.75rem;
+}
+
+.form-body {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: grid;
+  gap: 1.25rem;
+}
+
+.form-body > section {
+  margin-top: 1rem;
+}
+
+.recipe-form button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.field {
+  min-width: 0;
+}
+
+.field > label {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 600;
+  margin-bottom: 0.2rem;
+}
+
+/* At least 16px, or phones zoom in on the field. */
+.field input,
+.field select,
+.field textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.5rem;
+  font: inherit;
+  color: inherit;
+  background: Field;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 0.5rem;
+  padding: 0.4rem 0.6rem;
+}
+
+.field textarea {
+  display: block;
+  resize: vertical;
+  field-sizing: content;
+}
+
+.field [aria-invalid='true'] {
+  border-color: var(--problem);
+  outline: 1px solid var(--problem);
+}
+
+.field [aria-invalid='true']:focus-visible {
+  outline-width: 3px;
+}
+
+.problem {
+  color: var(--problem);
+  font-size: 0.875rem;
+  margin: 0.2rem 0 0;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: normal;
+}
+
+.number-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 0.75rem;
+}
+
+.form-photo {
+  max-width: 20rem;
+  border-radius: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.file-button:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.form-section {
+  margin-bottom: 1.25rem;
+}
+
+.form-group {
+  border-left: 3px solid var(--accent);
+  padding-left: 0.9rem;
+}
+
+.group-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.6rem;
+  margin-bottom: 0.75rem;
+}
+
+.group-heading .field {
+  flex: 1 1 14rem;
+}
+
+.line-row {
+  display: grid;
+  grid-template-columns: 5.5rem 6.5rem minmax(0, 1fr) minmax(0, 1.2fr);
+  align-items: start;
+  gap: 0.5rem 0.6rem;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.line-end {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.line-end .row-actions {
+  margin-left: auto;
+}
+
+.line-preview {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.line-preview p {
+  margin: 0;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.5rem;
+  margin-right: 0.5rem;
+}
+
+.check input {
+  width: 1.15rem;
+  height: 1.15rem;
+  accent-color: var(--accent);
+}
+
+.icon-button {
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  padding: 0;
+}
+
+.text-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.6rem;
+  margin-bottom: 0.9rem;
+}
+
+.form-footer {
+  border-top: 1px solid var(--line);
+  margin-top: 1.75rem;
+  padding-top: 1.25rem;
+}
+
+@media (max-width: 48rem) {
+  .number-fields {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .number-fields .field:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .line-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .line-row > .field:nth-child(n + 3) {
+    grid-column: 1 / -1;
+  }
+
+  .text-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .text-row .row-actions {
+    justify-content: flex-end;
   }
 }

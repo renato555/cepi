@@ -18,13 +18,17 @@ A hosted CEPI web app and a CEPI MCP for recipes, pantry and shopping list are b
 
 ## Recipes
 
-Recipes live only in the app's database, private to their owner; the web app shows them (gallery and
-detail page). There are no recipe files. The backend's models (`app/backend/src/cepi_api/`) define what
-a recipe is.
+Recipes live only in the app's database, private to their owner. There are no recipe files. The web
+app shows them (gallery and detail page) and is where they are corrected and deleted: **Edit** and
+**Delete** on a recipe's page. It has no way to add one.
 
-There is no way to add or edit recipes yet: that arrives with the recipe form in the app
-(`recipe-editor` epic), then the CEPI MCP. Until then the meal skills work from the conversation, and a
-recipe agreed there stays there. Recipe content (titles, ingredient lines, photos) never goes into git.
+`RecipeContent` in `app/backend/src/cepi_api/saving.py` defines what a recipe is and how to write one;
+the functions next to it do every write. An ingredient line is only fields (amount, unit, item, note,
+optional); the frontend writes the line the cook reads from them (`app/frontend/src/line.ts`).
+
+New recipes will come in through the CEPI MCP, which doesn't exist yet. Until then a recipe agreed in
+a conversation stays there. Recipe content (titles, ingredient
+lines, photos) never goes into git.
 
 ---
 

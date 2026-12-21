@@ -4,8 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import RecipeDetail from './RecipeDetail'
 import type { RecipeDetail as Recipe } from './api'
 
-/** A line with only a text, as recipes had before the structured fields. */
-const line = (text: string) => ({ text, optional: false })
+const line = (item: string, amount?: number, unit?: string) => ({ item, amount, unit, optional: false })
 
 const LINGUINE: Recipe = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -13,12 +12,14 @@ const LINGUINE: Recipe = {
   title: 'Creamy Garlic Prawn Linguine',
   description: 'Quick pasta with prawns in a garlic cream sauce.',
   servings: 2,
+  prep_minutes: 10,
+  cook_minutes: 20,
   prep_time: '10 min',
   cook_time: '20 min',
   ingredients: [
-    { text: '200g linguine', quantity: '200g', item: 'linguine', amount: 200, unit: 'g', optional: false },
-    line('300g prawns'),
-    line('200ml cooking cream'),
+    { item: 'linguine', amount: 200, unit: 'g', note: 'or spaghetti', optional: false },
+    line('prawns', 300, 'g'),
+    line('cooking cream', 200, 'ml'),
   ],
   instructions: ['Boil the pasta.', 'Fry the prawns.', 'Make the sauce and toss.'],
   notes: ['Frozen prawns work too.', 'Pull the prawns out as soon as they turn pink.'],
@@ -31,13 +32,15 @@ const POKE: Recipe = {
   title: 'Salmon Poke Bowl',
   description: 'Sweet and sour salmon over rice.',
   servings: 4,
+  prep_minutes: 15,
+  cook_minutes: 65,
   prep_time: '15 min',
   cook_time: '1 hr 5 min',
   ingredients: [
-    line('Salt to taste'),
-    { group: 'For the salmon', items: [line('300g salmon'), line('1 tbsp soy sauce')] },
-    { group: 'To serve', items: [line('Cooked rice')] },
-    line('Sesame seeds'),
+    line('salt'),
+    { group: 'For the salmon', items: [line('salmon', 300, 'g'), line('soy sauce', 1, 'tbsp')] },
+    { group: 'To serve', items: [line('cooked rice')] },
+    line('sesame seeds'),
   ],
   instructions: ['Cook the rice.', 'Glaze the salmon.'],
   image_url: null,
@@ -104,9 +107,9 @@ test('shows the photo, servings, times, ingredients, numbered steps and notes', 
   expect(within(ingredients).getAllByRole('list')).toHaveLength(1)
   expect(within(ingredients).queryByRole('heading', { level: 3 })).not.toBeInTheDocument()
   expect(within(ingredients).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-    '200g linguine',
-    '300g prawns',
-    '200ml cooking cream',
+    '200 g linguine, or spaghetti',
+    '300 g prawns',
+    '200 ml cooking cream',
   ])
 
   const steps = within(section('Steps')).getByRole('list')
@@ -127,8 +130,8 @@ test('grouped ingredients keep their headings, in order, next to plain lines', a
     items: [...block.querySelectorAll('li')].map((li) => li.textContent),
   }))
   expect(blocks).toEqual([
-    { heading: null, items: ['Salt to taste'] },
-    { heading: 'For the salmon', items: ['300g salmon', '1 tbsp soy sauce'] },
+    { heading: null, items: ['Salt'] },
+    { heading: 'For the salmon', items: ['300 g salmon', '1 tbsp soy sauce'] },
     { heading: 'To serve', items: ['Cooked rice'] },
     { heading: null, items: ['Sesame seeds'] },
   ])
@@ -142,13 +145,13 @@ test('the servings picker scales the amounts, down to 1, and Reset puts them bac
   serve({
     ...LINGUINE,
     ingredients: [
-      { text: '200–250g linguine', quantity: '200–250g', item: 'linguine', amount: 200, amount_max: 250, unit: 'g', optional: false },
-      line('300g prawns'),
+      { item: 'linguine', amount: 200, amount_max: 250, unit: 'g', optional: false },
+      line('prawns', 300, 'g'),
       {
         group: 'For the sauce',
         items: [
-          { text: '½ tsp chilli', quantity: '½ tsp', item: 'chilli', amount: 0.5, unit: 'tsp', optional: false },
-          { text: 'Pinch of salt', quantity: 'Pinch', item: 'salt', amount: 1, unit: 'pinch', optional: false },
+          { item: 'chilli', amount: 0.5, unit: 'tsp', optional: false },
+          { item: 'salt', amount: 1, unit: 'pinch', optional: false },
         ],
       },
     ],
@@ -156,7 +159,7 @@ test('the servings picker scales the amounts, down to 1, and Reset puts them bac
   renderDetail()
   const picker = within(await screen.findByRole('group', { name: 'Servings' }))
   const lines = () => within(section('Ingredients')).getAllByRole('listitem').map((li) => li.textContent)
-  const asWritten = ['200–250g linguine', '300g prawns', '½ tsp chilli', 'Pinch of salt']
+  const asWritten = ['200–250 g linguine', '300 g prawns', '½ tsp chilli', '1 pinch salt']
   const more = picker.getByRole('button', { name: 'More servings' })
   const fewer = picker.getByRole('button', { name: 'Fewer servings' })
 
@@ -167,15 +170,14 @@ test('the servings picker scales the amounts, down to 1, and Reset puts them bac
   fireEvent.click(more)
   fireEvent.click(more)
   expect(picker.getByRole('status')).toHaveTextContent('4 servings')
-  // A line without fields can't scale.
-  expect(lines()).toEqual(['400–500g linguine', '300g prawns', '1 tsp chilli', 'Pinch of salt'])
+  expect(lines()).toEqual(['400–500 g linguine', '600 g prawns', '1 tsp chilli', '2 pinches salt'])
 
   fireEvent.click(picker.getByRole('button', { name: 'Reset to 2' }))
   expect(lines()).toEqual(asWritten)
 
   fireEvent.click(fewer)
   expect(picker.getByRole('status')).toHaveTextContent('1 serving')
-  expect(lines()).toEqual(['100–125g linguine', '300g prawns', '¼ tsp chilli', 'Pinch of salt'])
+  expect(lines()).toEqual(['100–125 g linguine', '150 g prawns', '¼ tsp chilli', '½ pinch salt'])
   expect(fewer).toBeDisabled()
 })
 
@@ -213,7 +215,7 @@ test('Back after opening it from the gallery returns to the gallery as it was', 
   serve(LINGUINE)
   // The marker is only on the earlier history entry, so seeing it means Back went back in history.
   renderDetail({
-    entries: ['/?marker', { pathname: '/recipes/creamy-garlic-prawn-linguine', state: { fromGallery: true } }],
+    entries: ['/?marker', { pathname: '/recipes/creamy-garlic-prawn-linguine', state: { from: 'gallery' } }],
   })
   fireEvent.click(await screen.findByRole('link', { name: 'Back' }))
   expect(screen.getByTestId('gallery')).toHaveTextContent('/?marker')
@@ -229,4 +231,60 @@ test('Back after a direct link or reload goes to the gallery', async () => {
   fireEvent.click(back)
   expect(screen.getByTestId('gallery').textContent).toBe('/')
   await waitFor(() => expect(document.title).toBe('CEPI'))
+})
+
+test('a recipe without a description shows no empty line', async () => {
+  serve({ ...POKE, description: '' })
+  renderDetail()
+  await screen.findByRole('heading', { level: 1, name: POKE.title })
+  expect(document.querySelector('.detail-description')).toBeNull()
+})
+
+test('Edit goes to the form', async () => {
+  serve(LINGUINE)
+  renderDetail()
+  expect(await screen.findByRole('link', { name: 'Edit' })).toHaveAttribute(
+    'href',
+    '/recipes/creamy-garlic-prawn-linguine/edit',
+  )
+})
+
+/** Answers GET with the recipe and DELETE with each of `answers` in turn. */
+function serveDelete(...answers: number[]) {
+  const fetchMock = vi.fn(async (_url: string, init?: RequestInit) =>
+    init?.method === 'DELETE' ? new Response(null, { status: answers.shift() }) : Response.json(LINGUINE),
+  )
+  vi.stubGlobal('fetch', fetchMock)
+  return () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE').map(([url]) => url)
+}
+
+test('Delete asks first, naming the recipe; Cancel keeps it', async () => {
+  const deleted = serveDelete(204)
+  renderDetail()
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+  const dialog = screen.getByRole('dialog', { name: `Delete “${LINGUINE.title}”?` })
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(deleted()).toEqual([])
+})
+
+test('confirming Delete deletes the recipe and goes to the gallery', async () => {
+  const deleted = serveDelete(204)
+  renderDetail({ entries: ['/?marker', { pathname: '/recipes/x', state: { from: 'gallery' } }] })
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
+  expect(await screen.findByTestId('gallery')).toHaveTextContent('/?marker')
+  expect(deleted()).toEqual([`/api/recipes/${LINGUINE.id}`])
+})
+
+test('a failed Delete says so and can be tried again; already gone counts as deleted', async () => {
+  const deleted = serveDelete(500, 404)
+  renderDetail()
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+  const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' })
+  fireEvent.click(confirm)
+  expect(await screen.findByRole('alert')).toHaveTextContent('500')
+  fireEvent.click(confirm)
+  expect(await screen.findByTestId('gallery')).toHaveTextContent('/')
+  expect(deleted()).toHaveLength(2)
 })

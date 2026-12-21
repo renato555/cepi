@@ -25,6 +25,6 @@ You are helping the user brainstorm a single meal. Your goal is to understand ex
 
 ## Notes
 
-- The recipe stays in the conversation; there is no way to save it to CEPI yet. Don't write it to a file unless the user asks.
+- The recipe can't be saved to CEPI yet: adding recipes comes with the CEPI MCP, and the app only edits and deletes existing ones. If the user wants to keep it, say so; it stays in this conversation. Don't write it to a file unless the user asks.
 - If the user wants to check what's available at the market, search the store with the `konzum` MCP's `search_items` tool.
 - Keep the conversation focused — this is one meal. For week planning, use `/week`.

@@ -1,6 +1,7 @@
-import { useEffect, useState, type MouseEvent } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import { useEffect, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
 import {
+  deleteRecipe,
   fetchRecipe,
   NotFoundError,
   SignedOutError,
@@ -8,11 +9,13 @@ import {
   type IngredientLine,
   type RecipeDetail as Recipe,
 } from './api'
-import type { FromGallery } from './Gallery'
+import BackLink from './BackLink'
+import { useCameFrom, type CameFrom } from './came-from'
+import ConfirmDialog from './ConfirmDialog'
+import { writeLine } from './line'
 import RecipePhoto from './RecipePhoto'
-import { scaleLine } from './scale'
 
-const MAX_SERVINGS = 50
+const MAX_SERVINGS = 100
 
 type Load =
   | { kind: 'loading' }
@@ -25,7 +28,7 @@ type Props = {
   onSignedOut: () => void
 }
 
-/** `/recipes/:slug`: one recipe, read-only. */
+/** `/recipes/:slug`: one recipe, with **Edit** and **Delete**. */
 export default function RecipeDetail({ onSignedOut }: Props) {
   const { slug = '' } = useParams()
   // Keyed by slug, so another recipe's page never shows the previous one while it loads.
@@ -59,7 +62,10 @@ export default function RecipeDetail({ onSignedOut }: Props) {
 
   return (
     <main className="page">
-      <BackLink />
+      {/* Opened from a card, Back keeps the gallery's scroll position. */}
+      <BackLink to="/" from="gallery">
+        Back
+      </BackLink>
       {current.kind === 'loading' && <p className="status">Loading the recipe…</p>}
       {current.kind === 'error' && <p role="alert">Couldn't load this recipe: {current.message}</p>}
       {current.kind === 'not-found' && (
@@ -68,35 +74,12 @@ export default function RecipeDetail({ onSignedOut }: Props) {
           <p>There is no recipe at this address among yours.</p>
         </section>
       )}
-      {current.kind === 'loaded' && <RecipeView recipe={current.recipe} />}
+      {current.kind === 'loaded' && <RecipeView recipe={current.recipe} onSignedOut={onSignedOut} />}
     </main>
   )
 }
 
-/**
- * **Back** to the gallery. Opened from a card, it goes back in history, so the gallery's scroll
- * position is as it was; opened from a link or a reload, it goes to `/`.
- */
-function BackLink() {
-  const location = useLocation()
-  const navigate = useNavigate()
-  const fromGallery = (location.state as Partial<FromGallery> | null)?.fromGallery === true
-
-  function handleClick(event: MouseEvent<HTMLAnchorElement>) {
-    // Leave modified clicks (new tab, new window) to the browser.
-    if (!fromGallery || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-    event.preventDefault()
-    navigate(-1)
-  }
-
-  return (
-    <Link className="back-link" to="/" onClick={handleClick}>
-      <span aria-hidden="true">← </span>Back
-    </Link>
-  )
-}
-
-function RecipeView({ recipe }: { recipe: Recipe }) {
+function RecipeView({ recipe, onSignedOut }: { recipe: Recipe } & Props) {
   const notes = recipe.notes ?? []
   // How many the user cooks for; starts at the recipe's own number and isn't saved.
   const [servings, setServings] = useState(recipe.servings)
@@ -106,7 +89,7 @@ function RecipeView({ recipe }: { recipe: Recipe }) {
         <RecipePhoto url={recipe.image_url} className="detail-photo" loading="eager" />
         <div className="detail-intro">
           <h1>{recipe.title}</h1>
-          <p className="detail-description">{recipe.description}</p>
+          {recipe.description && <p className="detail-description">{recipe.description}</p>}
           <dl className="detail-facts">
             <div>
               <dt>Servings</dt>
@@ -121,6 +104,16 @@ function RecipeView({ recipe }: { recipe: Recipe }) {
               <dd>{recipe.cook_time}</dd>
             </div>
           </dl>
+          <div className="detail-actions">
+            <Link
+              className="button-quiet"
+              to={`/recipes/${encodeURIComponent(recipe.slug)}/edit`}
+              state={{ from: 'recipe' } satisfies CameFrom}
+            >
+              Edit
+            </Link>
+            <DeleteRecipe recipe={recipe} onSignedOut={onSignedOut} />
+          </div>
         </div>
       </header>
 
@@ -151,6 +144,58 @@ function RecipeView({ recipe }: { recipe: Recipe }) {
         </section>
       )}
     </article>
+  )
+}
+
+/** The **Delete** button and its question. Deleting is for good, so it always asks. */
+function DeleteRecipe({ recipe, onSignedOut }: { recipe: Recipe } & Props) {
+  const navigate = useNavigate()
+  const cameFrom = useCameFrom()
+  const [asking, setAsking] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function handleDelete() {
+    setBusy(true)
+    setError(null)
+    try {
+      await deleteRecipe(recipe.id)
+    } catch (failure) {
+      if (failure instanceof SignedOutError) return onSignedOut()
+      // Not found: it is gone already, e.g. deleted in another tab.
+      if (!(failure instanceof NotFoundError)) {
+        setBusy(false)
+        setError(failure instanceof Error ? failure.message : String(failure))
+        return
+      }
+    }
+    // Don't leave the deleted recipe's page behind in the history.
+    if (cameFrom === 'gallery') navigate(-1)
+    else navigate('/', { replace: true })
+  }
+
+  return (
+    <>
+      <button type="button" onClick={() => setAsking(true)}>
+        Delete
+      </button>
+      {asking && (
+        <ConfirmDialog
+          title={`Delete “${recipe.title}”?`}
+          confirm="Delete"
+          cancel="Cancel"
+          busy={busy}
+          onConfirm={handleDelete}
+          onCancel={() => {
+            setAsking(false)
+            setError(null)
+          }}
+        >
+          <p>The recipe and its photo will be gone for good.</p>
+          {error && <p role="alert">Couldn't delete it: {error}</p>}
+        </ConfirmDialog>
+      )}
+    </>
   )
 }
 
@@ -216,7 +261,7 @@ function Ingredients({ items, factor }: IngredientsProps) {
       {block.group !== null && <h3>{block.group}</h3>}
       <ul className="ingredients">
         {block.items.map((item, i) => (
-          <li key={i}>{scaleLine(item, factor)}</li>
+          <li key={i}>{writeLine(item, factor)}</li>
         ))}
       </ul>
     </div>

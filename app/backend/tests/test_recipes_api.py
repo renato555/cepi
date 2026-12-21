@@ -6,83 +6,16 @@ from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
+from helpers import make_lines, make_recipe, signed_in_client
 from sqlalchemy import update
 
-from cepi_api import auth, db
+from cepi_api import db
 from cepi_api.main import app
-from cepi_api.models import Recipe, RecipeImage, RecipeIngredient, User
+from cepi_api.models import Recipe, RecipeImage, User
 from cepi_api.recipes import format_minutes
 
 JPEG = b"\xff\xd8\xff\xe0" + b"fake jpeg body"
 PNG = b"\x89PNG\r\n\x1a\n" + b"fake png body"
-
-
-def make_user(email: str) -> User:
-    with db._session_factory()() as s:
-        user = User(google_sub=f"sub-{email}", email=email, name=email.split("@")[0])
-        s.add(user)
-        s.commit()
-        return user
-
-
-def make_lines(entries: list) -> list[RecipeIngredient]:
-    """Rows from the API's shape: line objects and {"group": …, "items": […]} objects."""
-    rows = []
-    for entry in entries:
-        for line in entry.get("items", [entry]):
-            rows.append(RecipeIngredient(group_name=entry.get("group"), **line))
-    return rows
-
-
-def make_recipe(
-    owner: User,
-    slug: str,
-    *,
-    title: str | None = None,
-    prep: int = 10,
-    cook: int = 65,
-    photo: tuple[str, bytes] | None = None,
-    ingredients: list | None = None,
-    instructions: list[str] | None = None,
-    notes: list[str] | None = None,
-) -> Recipe:
-    with db._session_factory()() as s:
-        recipe = Recipe(
-            owner_id=owner.id,
-            slug=slug,
-            title=title or slug.replace("-", " ").title(),
-            description=f"About {slug}.",
-            servings=2,
-            prep_minutes=prep,
-            cook_minutes=cook,
-            ingredients=make_lines(ingredients or [{"text": "200g pasta"}]),
-            instructions=instructions or ["Cook it."],
-            notes=notes or [],
-        )
-        if photo:
-            recipe.image = RecipeImage(content_type=photo[0], data=photo[1])
-        s.add(recipe)
-        s.commit()
-        return recipe
-
-
-def signed_in_client(user: User) -> TestClient:
-    with db._session_factory()() as s:
-        token = auth.start_session(s, s.merge(user))
-        s.commit()
-    client = TestClient(app)
-    client.cookies.set(auth.SESSION_COOKIE, token)
-    return client
-
-
-@pytest.fixture
-def ana() -> User:
-    return make_user("ana@example.com")
-
-
-@pytest.fixture
-def ben() -> User:
-    return make_user("ben@example.com")
 
 
 @pytest.mark.parametrize(
@@ -118,6 +51,7 @@ def test_list_has_only_the_users_own_recipes_as_cards(ana: User, ben: User) -> N
     assert card["title"] == "Tuna Pasta"
     assert card["description"] == "About tuna-pasta."
     assert card["servings"] == 2
+    assert (card["prep_minutes"], card["cook_minutes"]) == (10, 65)
     assert card["prep_time"] == "10 min"
     assert card["cook_time"] == "1 hr 5 min"
     assert card["total_time"] == "1 hr 15 min"
@@ -130,6 +64,8 @@ def test_list_has_only_the_users_own_recipes_as_cards(ana: User, ben: User) -> N
         "title",
         "description",
         "servings",
+        "prep_minutes",
+        "cook_minutes",
         "prep_time",
         "cook_time",
         "total_time",
@@ -245,13 +181,11 @@ def test_detail_needs_a_session(ana: User) -> None:
 
 def test_detail_in_full_with_groups_and_notes(ana: User) -> None:
     ingredients = [
-        {"text": "Salt to taste", "item": "salt", "optional": False},
+        {"item": "salt", "note": "to taste", "optional": False},
         {
             "group": "For the sauce",
             "items": [
                 {
-                    "text": "400–500ml passata",
-                    "quantity": "400–500ml",
                     "item": "passata",
                     "amount": 400,
                     "amount_max": 500,
@@ -259,20 +193,16 @@ def test_detail_in_full_with_groups_and_notes(ana: User) -> None:
                     "optional": False,
                 },
                 {
-                    "text": "½ onion, in 2cm pieces",
-                    "quantity": "½",
                     "item": "onion",
                     "amount": 0.5,
                     "unit": "piece",
+                    "note": "in 2 cm pieces",
                     "optional": False,
                 },
             ],
         },
-        {
-            "group": "To serve",
-            "items": [{"text": "Basil (optional)", "item": "basil", "optional": True}],
-        },
-        {"text": "Pepper", "item": "pepper", "optional": False},
+        {"group": "To serve", "items": [{"item": "basil", "optional": True}]},
+        {"item": "pepper", "optional": False},
     ]
     recipe = make_recipe(
         ana,
@@ -296,6 +226,8 @@ def test_detail_in_full_with_groups_and_notes(ana: User) -> None:
         "title": "Tuna Pasta",
         "description": "About tuna-pasta.",
         "servings": 2,
+        "prep_minutes": 10,
+        "cook_minutes": 65,
         "prep_time": "10 min",
         "cook_time": "1 hr 5 min",
         "ingredients": ingredients,
@@ -309,30 +241,30 @@ def test_detail_in_full_with_groups_and_notes(ana: User) -> None:
 
 
 def test_detail_without_notes_or_photo_leaves_notes_out(ana: User) -> None:
-    make_recipe(ana, "cold-salad", ingredients=[{"text": "1 cucumber"}, {"text": "Salt"}])
+    make_recipe(ana, "cold-salad", ingredients=[{"item": "cucumber"}, {"item": "salt"}])
 
     body = signed_in_client(ana).get("/api/recipes/cold-salad").json()
 
     assert "notes" not in body
     assert body["image_url"] is None
-    # Lines with only a text (from before the structured fields) leave the other fields out.
+    # Fields a line doesn't have are left out.
     assert body["ingredients"] == [
-        {"text": "1 cucumber", "optional": False},
-        {"text": "Salt", "optional": False},
+        {"item": "cucumber", "optional": False},
+        {"item": "salt", "optional": False},
     ]
 
 
 def test_replacing_a_recipes_lines_keeps_the_new_order(ana: User) -> None:
-    recipe = make_recipe(ana, "cold-salad", ingredients=[{"text": "Old 1"}, {"text": "Old 2"}])
+    recipe = make_recipe(ana, "cold-salad", ingredients=[{"item": "old 1"}, {"item": "old 2"}])
     with db._session_factory()() as s:
         s.get_one(Recipe, recipe.id).ingredients = make_lines(
-            [{"text": "C"}, {"text": "A"}, {"text": "B"}]
+            [{"item": "c"}, {"item": "a"}, {"item": "b"}]
         )
         s.commit()
 
     body = signed_in_client(ana).get("/api/recipes/cold-salad").json()
 
-    assert [line["text"] for line in body["ingredients"]] == ["C", "A", "B"]
+    assert [line["item"] for line in body["ingredients"]] == ["c", "a", "b"]
 
 
 def test_detail_of_a_missing_recipe_is_404(ana: User) -> None:

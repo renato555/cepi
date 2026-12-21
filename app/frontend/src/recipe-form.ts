@@ -1,0 +1,279 @@
+// What the recipe form holds while someone types, and how it becomes the recipe the API takes and
+// back. The API checks the recipe; here its problems only get matched to the fields they are about.
+
+import type { IngredientLine, Problem, RecipeContent, RecipeDetail } from './api'
+import { formatAmount, parseAmount } from './line'
+
+/** Rows keep their key when they move, so React keeps their inputs and problems find them. */
+type Keyed = { key: number }
+export type LineRow = Keyed & {
+  amount: string
+  unit: string
+  item: string
+  note: string
+  optional: boolean
+}
+/** Lines under one heading; null for lines that stand on their own. */
+export type Section = Keyed & { heading: string | null; lines: LineRow[] }
+export type TextRow = Keyed & { text: string }
+
+export type Form = {
+  title: string
+  description: string
+  servings: string
+  prep: string
+  cook: string
+  sections: Section[]
+  steps: TextRow[]
+  notes: TextRow[]
+}
+
+let lastKey = 0
+const newKey = () => ++lastKey
+
+export const newLine = (): LineRow => ({ key: newKey(), amount: '', unit: '', item: '', note: '', optional: false })
+export const newSection = (heading: string | null, lines: LineRow[] = []): Section => ({ key: newKey(), heading, lines })
+export const newText = (text = ''): TextRow => ({ key: newKey(), text })
+
+function toRow(line: IngredientLine): LineRow {
+  const { amount, amount_max, unit } = line
+  const numbers = [amount, amount_max].filter((n) => n !== undefined)
+  return {
+    key: newKey(),
+    amount: numbers.map((n) => formatAmount(n, unit)).join('–'),
+    unit: unit ?? '',
+    item: line.item,
+    note: line.note ?? '',
+    optional: line.optional,
+  }
+}
+
+export function toForm(recipe: RecipeDetail): Form {
+  const sections: Section[] = []
+  for (const entry of recipe.ingredients) {
+    if ('group' in entry) sections.push(newSection(entry.group, entry.items.map(toRow)))
+    else if (sections.at(-1)?.heading === null) sections.at(-1)!.lines.push(toRow(entry))
+    else sections.push(newSection(null, [toRow(entry)]))
+  }
+  return {
+    title: recipe.title,
+    description: recipe.description,
+    servings: String(recipe.servings),
+    prep: String(recipe.prep_minutes),
+    cook: String(recipe.cook_minutes),
+    sections: withPlainSection(sections),
+    steps: recipe.instructions.map(newText),
+    notes: (recipe.notes ?? []).map(newText),
+  }
+}
+
+// --- to the API -----------------------------------------------------------------------------------
+
+const tidy = (text: string) => text.trim().replace(/\s+/g, ' ')
+
+/** The number, or what was typed instead: the API refuses text here and says which field it is. */
+const wholeNumber = (text: string) => (/^\d+$/.test(text.trim()) ? Number(text) : text.trim())
+
+const isBlank = (row: LineRow) => !(row.amount.trim() || row.unit || row.item.trim() || row.note.trim() || row.optional)
+const isWritten = (row: TextRow) => row.text.trim() !== ''
+
+/** The row as an ingredient line; null when its amount can't be read. */
+export function toLine(row: LineRow): IngredientLine | null {
+  const amounts = parseAmount(row.amount)
+  if (amounts === null) return null
+  return {
+    // Item names are lowercase, but phones like to start with a capital.
+    item: tidy(row.item).toLowerCase(),
+    ...amounts,
+    ...(row.unit && { unit: row.unit }),
+    ...(row.note.trim() && { note: tidy(row.note) }),
+    optional: row.optional,
+  }
+}
+
+/** The recipe to save. Rows with nothing in them are left out. */
+export function toContent(form: Form): RecipeContent {
+  const ingredients: RecipeContent['ingredients'] = []
+  for (const { heading, lines } of filledSections(form)) {
+    const items = lines.map((row) => toLine(row) ?? { ...toLine({ ...row, amount: '' })!, amount: row.amount })
+    if (heading === null) ingredients.push(...items)
+    else ingredients.push({ group: tidy(heading), items })
+  }
+  return {
+    title: tidy(form.title),
+    description: tidy(form.description),
+    servings: wholeNumber(form.servings),
+    prep_minutes: wholeNumber(form.prep),
+    cook_minutes: wholeNumber(form.cook),
+    ingredients,
+    instructions: form.steps.filter(isWritten).map((row) => row.text.trim()),
+    notes: form.notes.filter(isWritten).map((row) => row.text.trim()),
+  }
+}
+
+function filledSections(form: Form): Section[] {
+  return form.sections
+    .map((section) => ({ ...section, lines: section.lines.filter((row) => !isBlank(row)) }))
+    .filter(({ heading, lines }) => lines.length > 0 || heading?.trim())
+}
+
+// --- the API's problems ---------------------------------------------------------------------------
+
+/** Messages by the id of the field they belong to; `form` is for what has no field. */
+export type Problems = Record<string, string>
+
+/** The problems without the one of this field. */
+export function withoutProblem(problems: Problems, id: string): Problems {
+  return Object.fromEntries(Object.entries(problems).filter(([field]) => field !== id))
+}
+
+export const fieldId = {
+  line: (row: Keyed, field: 'amount' | 'unit' | 'item' | 'note') => `line-${row.key}-${field}`,
+  heading: (section: Keyed) => `section-${section.key}`,
+  text: (row: Keyed) => `text-${row.key}`,
+}
+
+/** The id of the field a problem's `loc` points at, following the order `toContent` wrote. */
+function placeOf(form: Form, [top, ...rest]: Problem['loc']): string {
+  switch (top) {
+    case 'title':
+    case 'description':
+    case 'servings':
+      return top
+    case 'prep_minutes':
+      return 'prep'
+    case 'cook_minutes':
+      return 'cook'
+    case 'instructions':
+    case 'notes': {
+      const rows = top === 'notes' ? form.notes : form.steps
+      // About the whole list ("add at least one"): the first row is where to start.
+      const row = rest.length ? rows.filter(isWritten)[Number(rest[0])] : rows[0]
+      return row ? fieldId.text(row) : top
+    }
+    case 'ingredients': {
+      const [index, kind, ...field] = rest
+      if (index === undefined) {
+        const first = form.sections.flatMap((section) => section.lines)[0]
+        return first ? fieldId.line(first, 'item') : top
+      }
+      const entries: (Section | LineRow)[] = filledSections(form).flatMap((s): (Section | LineRow)[] =>
+        s.heading === null ? s.lines : [s],
+      )
+      const entry = entries[Number(index)]
+      if (entry && kind === 'line') return placeInLine(entry as LineRow, field[0])
+      if (entry && kind === 'group') {
+        const row = field[0] === 'items' && field.length > 1 ? (entry as Section).lines[Number(field[1])] : null
+        return row ? placeInLine(row, field[2]) : fieldId.heading(entry)
+      }
+    }
+  }
+  return 'form'
+}
+
+function placeInLine(row: LineRow, field: string | number | undefined): string {
+  if (field === 'amount_max') return fieldId.line(row, 'amount')
+  if (field === 'amount' || field === 'unit' || field === 'note') return fieldId.line(row, field)
+  return fieldId.line(row, 'item')
+}
+
+function explain({ loc, type, msg, ctx = {} }: Problem): string {
+  switch (type) {
+    case 'missing':
+    case 'string_too_short':
+      return 'Fill this in.'
+    case 'string_too_long':
+      return `Too long: at most ${ctx.max_length} characters.`
+    case 'int_type':
+      return 'Write a whole number.'
+    case 'float_type':
+      return 'Write a number like 200, 0.5, ½, 1 1/2 or 2–3.'
+    case 'less_than_equal':
+      return `At most ${ctx.le}.`
+    case 'greater_than_equal':
+      return `At least ${ctx.ge}.`
+    case 'amount_missing':
+      return 'Add an amount, or take the unit out.'
+    case 'amount_not_positive':
+      return 'Must be more than 0.'
+    case 'range_reversed':
+      return 'The second number must be the larger one.'
+    case 'unit_missing':
+      return 'Choose a unit; things you count are “piece”.'
+    case 'too_short':
+      if (loc.length > 1) return 'Add an ingredient, or remove the heading.'
+      return loc[0] === 'ingredients' ? 'Add at least one ingredient.' : 'Add at least one step.'
+    case 'too_long':
+      return `Too many: at most ${ctx.max_length}.`
+    default:
+      return `${msg}.`
+  }
+}
+
+/** The API's problems with the recipe `toContent(form)` made, by field. */
+export function placeProblems(form: Form, problems: Problem[]): Problems {
+  const placed: Problems = {}
+  for (const problem of problems) {
+    // The first problem of a field is enough to act on.
+    placed[placeOf(form, problem.loc)] ??= explain(problem)
+  }
+  return placed
+}
+
+// --- moving and removing --------------------------------------------------------------------------
+
+export type Direction = -1 | 1
+
+/** Neighbouring plain sections are one, and there always is one, so lines can stand on their own. */
+function withPlainSection(sections: Section[]): Section[] {
+  const joined: Section[] = []
+  for (const section of sections) {
+    const last = joined.at(-1)
+    if (last && last.heading === null && section.heading === null) {
+      joined[joined.length - 1] = { ...last, lines: [...last.lines, ...section.lines] }
+    } else {
+      joined.push(section)
+    }
+  }
+  return joined.some((s) => s.heading === null) ? joined : [newSection(null), ...joined]
+}
+
+/** One place up or down; at the end of the list, nothing changes. */
+export function move<T extends Keyed>(rows: T[], key: number, direction: Direction): T[] {
+  const from = rows.findIndex((row) => row.key === key)
+  const to = from + direction
+  if (from === -1 || to < 0 || to >= rows.length) return rows
+  const moved = [...rows]
+  ;[moved[from], moved[to]] = [moved[to], moved[from]]
+  return moved
+}
+
+export function moveSection(sections: Section[], key: number, direction: Direction): Section[] {
+  return withPlainSection(move(sections, key, direction))
+}
+
+/** One place up or down; past the end of its section a line goes into the next one. */
+export function moveLine(sections: Section[], key: number, direction: Direction): Section[] {
+  const at = sections.findIndex((s) => s.lines.some((row) => row.key === key))
+  const lines = sections[at].lines
+  const moved = move(lines, key, direction)
+  if (moved !== lines) return sections.map((s, i) => (i === at ? { ...s, lines: moved } : s))
+  const row = lines.find((r) => r.key === key)!
+  if (!sections[at + direction]) return sections
+  return sections.map((s, i) => {
+    if (i === at) return { ...s, lines: lines.filter((r) => r !== row) }
+    if (i !== at + direction) return s
+    return { ...s, lines: direction === 1 ? [row, ...s.lines] : [...s.lines, row] }
+  })
+}
+
+/** Takes the heading away; ingredients under it stay where they are. */
+export function removeHeading(sections: Section[], key: number): Section[] {
+  return withPlainSection(
+    sections.flatMap((s) => {
+      if (s.key !== key) return [s]
+      const lines = s.lines.filter((row) => !isBlank(row))
+      return lines.length ? [{ ...s, heading: null, lines }] : []
+    }),
+  )
+}

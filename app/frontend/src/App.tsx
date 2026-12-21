@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useState } from 'react'
-import { BrowserRouter, Link, Route, Routes } from 'react-router'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { createBrowserRouter, Link, Outlet } from 'react-router'
+import { RouterProvider } from 'react-router/dom'
 import { authErrorMessage, fetchMe, signOut, type User } from './api'
 import Gallery from './Gallery'
 import Header from './Header'
 import Landing from './Landing'
+import { UnsavedChanges } from './leave-warning'
+import LeaveQuestion from './LeaveQuestion'
 import RecipeDetail from './RecipeDetail'
+import { EditRecipe } from './RecipeForm'
 
 type State =
   | { kind: 'loading' }
@@ -56,16 +60,7 @@ export default function App() {
     case 'signed-out':
       return <Landing error={authError} />
     case 'signed-in':
-      return (
-        <BrowserRouter>
-          <Header user={state.user} onSignOut={handleSignOut} />
-          <Routes>
-            <Route path="/" element={<Gallery onSignedOut={handleSignedOut} />} />
-            <Route path="/recipes/:slug" element={<RecipeDetail onSignedOut={handleSignedOut} />} />
-            <Route path="*" element={<PageNotFound />} />
-          </Routes>
-        </BrowserRouter>
-      )
+      return <SignedIn user={state.user} onSignOut={handleSignOut} onSignedOut={handleSignedOut} />
     case 'error':
       return (
         <main className="page">
@@ -74,6 +69,44 @@ export default function App() {
         </main>
       )
   }
+}
+
+type SignedInProps = {
+  user: User
+  onSignOut: () => void
+  /** Called when the API says the session has ended. */
+  onSignedOut: () => void
+}
+
+/** The header and the pages. */
+function SignedIn({ user, onSignOut, onSignedOut }: SignedInProps) {
+  // A data router, which the form's warning before leaving needs. Made once: it holds the location.
+  const [router] = useState(() =>
+    createBrowserRouter([
+      {
+        element: <Layout user={user} onSignOut={onSignOut} />,
+        children: [
+          { path: '/', element: <Gallery onSignedOut={onSignedOut} /> },
+          { path: '/recipes/:slug', element: <RecipeDetail onSignedOut={onSignedOut} /> },
+          { path: '/recipes/:slug/edit', element: <EditRecipe onSignedOut={onSignedOut} /> },
+          { path: '*', element: <PageNotFound /> },
+        ],
+      },
+    ]),
+  )
+  return <RouterProvider router={router} />
+}
+
+function Layout({ user, onSignOut }: Omit<SignedInProps, 'onSignedOut'>) {
+  const unsaved = useRef(false)
+  const [asking, setAsking] = useState(false)
+  return (
+    <UnsavedChanges value={unsaved}>
+      <Header user={user} onSignOut={() => (unsaved.current ? setAsking(true) : onSignOut())} />
+      <Outlet />
+      {asking && <LeaveQuestion onLeave={onSignOut} onStay={() => setAsking(false)} />}
+    </UnsavedChanges>
+  )
 }
 
 function PageNotFound() {

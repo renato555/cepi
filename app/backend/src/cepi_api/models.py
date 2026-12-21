@@ -72,9 +72,10 @@ class Recipe(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     # No index of its own: the (owner_id, slug) unique index serves "this owner's recipes".
     owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    # Lowercase hyphenated title, unique per owner; used in URLs.
+    # Made from the title when the recipe is created (`saving.slugify`), then fixed; used in URLs.
     slug: Mapped[str] = mapped_column(String(200))
     title: Mapped[str] = mapped_column(Text)
+    # Empty when the recipe has none.
     description: Mapped[str] = mapped_column(Text)
     # How many people the amounts feed as written.
     servings: Mapped[int] = mapped_column(Integer)
@@ -105,7 +106,6 @@ class Recipe(Base):
 class RecipeIngredient(Base):
     """One ingredient line. `ingredients.IngredientLine` describes the fields.
 
-    Only `text` is required: a line without the other fields still shows, it just doesn't scale.
     New lines must pass the check in `ingredients.NewIngredientLine`.
     """
 
@@ -119,13 +119,12 @@ class RecipeIngredient(Base):
     # The heading the line stands under, e.g. "For the sauce"; neighbours with the same one form
     # the group.
     group_name: Mapped[str | None] = mapped_column(Text)
-    text: Mapped[str] = mapped_column(Text)
-    quantity: Mapped[str | None] = mapped_column(Text)
-    item: Mapped[str | None] = mapped_column(Text)
+    item: Mapped[str] = mapped_column(Text)
     amount: Mapped[float | None] = mapped_column(Numeric(10, 3, asdecimal=False))
     amount_max: Mapped[float | None] = mapped_column(Numeric(10, 3, asdecimal=False))
     # One of `ingredients.UNITS`.
     unit: Mapped[str | None] = mapped_column(String(20))
+    note: Mapped[str | None] = mapped_column(Text)
     optional: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     recipe: Mapped[Recipe] = relationship(back_populates="ingredients")
@@ -139,7 +138,7 @@ class RecipeImage(Base):
     recipe_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("recipes.id", ondelete="CASCADE"), primary_key=True
     )
-    # image/jpeg, image/png or image/webp.
+    # New photos are always image/jpeg (`photos.prepare_photo`).
     content_type: Mapped[str] = mapped_column(String(50))
     data: Mapped[bytes] = mapped_column(LargeBinary)
     # Also the image's version for caching (ETag).

@@ -16,11 +16,13 @@ const LINGUINE: RecipeDetail = {
   title: 'Creamy Garlic Prawn Linguine',
   description: 'Quick pasta with prawns in a garlic cream sauce.',
   servings: 2,
+  prep_minutes: 10,
+  cook_minutes: 20,
   prep_time: '10 min',
   cook_time: '20 min',
   ingredients: [
-    { text: '200g linguine', optional: false },
-    { text: '300g prawns', optional: false },
+    { item: 'linguine', amount: 200, unit: 'g', optional: false },
+    { item: 'prawns', amount: 300, unit: 'g', optional: false },
   ],
   instructions: ['Boil the pasta.', 'Fry the prawns.'],
   notes: ['Frozen prawns work too.'],
@@ -33,6 +35,8 @@ const LINGUINE_CARD: RecipeCard = {
   title: LINGUINE.title,
   description: LINGUINE.description,
   servings: LINGUINE.servings,
+  prep_minutes: LINGUINE.prep_minutes,
+  cook_minutes: LINGUINE.cook_minutes,
   prep_time: LINGUINE.prep_time,
   cook_time: LINGUINE.cook_time,
   total_time: '30 min',
@@ -176,4 +180,29 @@ test('an unknown address says the page was not found', async () => {
   expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
   fireEvent.click(screen.getByRole('link', { name: 'Go to your recipes' }))
   expect(await screen.findByRole('heading', { name: 'No recipes yet' })).toBeInTheDocument()
+})
+
+test('there is no form for a new recipe', async () => {
+  window.history.replaceState(null, '', '/recipes/new')
+  fakeApi(ana, [LINGUINE])
+  render(<App />)
+  expect(await screen.findByRole('heading', { name: 'Recipe not found' })).toBeInTheDocument()
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+})
+
+test('Sign out from a form with unsaved changes asks first', async () => {
+  window.history.replaceState(null, '', `/recipes/${LINGUINE.slug}/edit`)
+  const fetchMock = fakeApi(ana, [LINGUINE])
+  render(<App />)
+  fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Toast' } })
+  const signOut = screen.getByRole('button', { name: 'Sign out' })
+
+  fireEvent.click(signOut)
+  fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
+  expect(screen.getByLabelText('Title')).toHaveValue('Toast')
+  expect(fetchMock).not.toHaveBeenCalledWith('/api/auth/logout', { method: 'POST' })
+
+  fireEvent.click(signOut)
+  fireEvent.click(screen.getByRole('button', { name: 'Leave' }))
+  expect(await screen.findByRole('link', { name: 'Sign in with Google' })).toBeInTheDocument()
 })

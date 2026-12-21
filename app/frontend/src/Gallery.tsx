@@ -1,13 +1,14 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { Link, useNavigationType } from 'react-router'
 import { fetchRecipes, SignedOutError, type RecipeCard } from './api'
+import type { CameFrom } from './came-from'
 import RecipePhoto from './RecipePhoto'
 
 /** Where the gallery was scrolled when a card was opened, so Back can return to the same place. */
 const SCROLL_KEY = 'cepi.gallery-scroll'
 
-/** What a card's link puts in the history entry; the detail page's Back uses it. */
-export type FromGallery = { fromGallery: true }
+/** Marks a page opened from the gallery, so its Back can go back in history. */
+const FROM_GALLERY = { from: 'gallery' } satisfies CameFrom
 
 type Load =
   | { kind: 'loading' }
@@ -56,7 +57,7 @@ export default function Gallery({ onSignedOut }: Props) {
       <main className="page">
         <section className="empty">
           <h2>No recipes yet</h2>
-          <p>Your recipes will show up here once they are imported.</p>
+          <p>Recipes will come in through Claude: once CEPI is connected to it, what you save there shows up here.</p>
         </section>
       </main>
     )
@@ -99,13 +100,13 @@ function Card({ recipe }: { recipe: RecipeCard }) {
           <Link
             className="card-link"
             to={`/recipes/${encodeURIComponent(recipe.slug)}`}
-            state={{ fromGallery: true } satisfies FromGallery}
+            state={FROM_GALLERY}
             onClick={() => sessionStorage.setItem(SCROLL_KEY, String(window.scrollY))}
           >
             {recipe.title}
           </Link>
         </h2>
-        <p className="recipe-description">{recipe.description}</p>
+        {recipe.description && <p className="recipe-description">{recipe.description}</p>}
         <p className="recipe-time">
           <span className="visually-hidden">Total time: </span>
           <svg viewBox="0 0 24 24" aria-hidden="true">

@@ -23,8 +23,11 @@ export type RecipeCard = {
   id: string
   slug: string
   title: string
+  /** Empty when the recipe has none. */
   description: string
   servings: number
+  prep_minutes: number
+  cook_minutes: number
   prep_time: string
   cook_time: string
   total_time: string
@@ -47,16 +50,15 @@ export async function fetchRecipes(): Promise<RecipeCard[]> {
   return (await response.json()) as RecipeCard[]
 }
 
-/** One ingredient line. Fields the line doesn't have are left out; `text` is what the user reads. */
+/** One ingredient line; `writeLine` makes it text. Fields the line doesn't have are left out. */
 export type IngredientLine = {
-  text: string
-  /** The part of `text` that holds the amount, exactly as written; present when `amount` is. */
-  quantity?: string
-  item?: string
+  item: string
   amount?: number
-  /** Only for ranges ("200–250g"). */
+  /** Only for ranges ("200–250 g"). */
   amount_max?: number
   unit?: string
+  /** Everything else the cook needs ("large, diced"). */
+  note?: string
   optional: boolean
 }
 
@@ -68,8 +70,12 @@ export type RecipeDetail = {
   id: string
   slug: string
   title: string
+  /** Empty when the recipe has none. */
   description: string
   servings: number
+  prep_minutes: number
+  cook_minutes: number
+  /** The minutes to read: "1 hr 15 min". */
   prep_time: string
   cook_time: string
   /** Plain lines and groups, in the recipe's order. */
@@ -94,6 +100,88 @@ export async function fetchRecipe(slug: string): Promise<RecipeDetail> {
   if (response.status === 404) throw new NotFoundError()
   if (!response.ok) throw new Error(`API answered ${response.status}`)
   return (await response.json()) as RecipeDetail
+}
+
+// --- writing --------------------------------------------------------------------------------------
+
+/** A number, or text that isn't one, which the API refuses with a problem for that field. */
+type Typed = number | string
+type NewLine = Omit<IngredientLine, 'amount'> & { amount?: Typed }
+
+/** A recipe to save, as the form has it. The API checks it. */
+export type RecipeContent = {
+  title: string
+  description: string
+  servings: Typed
+  prep_minutes: Typed
+  cook_minutes: Typed
+  ingredients: (NewLine | { group: string; items: NewLine[] })[]
+  instructions: string[]
+  notes: string[]
+}
+
+/** One thing the API found wrong; `loc` is the path to the field. */
+export type Problem = { loc: (string | number)[]; type: string; msg: string; ctx?: Record<string, unknown> }
+
+/** Thrown when the API refuses a recipe. */
+export class InvalidRecipeError extends Error {
+  problems: Problem[]
+  constructor(problems: Problem[]) {
+    super('The recipe has problems')
+    this.problems = problems
+  }
+}
+
+/** Thrown when the API refuses a photo; the message is for the user. */
+export class PhotoRefusedError extends Error {}
+
+async function send(method: string, url: string, body?: { json: unknown } | { file: Blob }): Promise<Response> {
+  const init: RequestInit = { method }
+  if (body && 'json' in body) {
+    init.headers = { 'Content-Type': 'application/json' }
+    init.body = JSON.stringify(body.json)
+  } else if (body) {
+    init.body = body.file
+  }
+  let response: Response
+  try {
+    response = await fetch(url, init)
+  } catch {
+    throw new Error("CEPI can't be reached. Check your connection and try again.")
+  }
+  if (response.status === 401) throw new SignedOutError()
+  if (response.status === 404) throw new NotFoundError()
+  if (response.status === 422) {
+    const { detail } = (await response.json()) as { detail: Problem[] | string }
+    if (typeof detail === 'string') throw new PhotoRefusedError(detail)
+    throw new InvalidRecipeError(detail.map((problem) => ({ ...problem, loc: problem.loc.slice(1) })))
+  }
+  if (!response.ok) throw new Error(`Something went wrong (the API answered ${response.status}). Try again.`)
+  return response
+}
+
+/** Replaces the recipe's whole content; its slug and photo stay. */
+export async function updateRecipe(id: string, content: RecipeContent): Promise<RecipeDetail> {
+  return (await send('PUT', `/api/recipes/${id}`, { json: content })).json()
+}
+
+export async function deleteRecipe(id: string): Promise<void> {
+  await send('DELETE', `/api/recipes/${id}`)
+}
+
+export async function setPhoto(id: string, file: Blob): Promise<void> {
+  await send('PUT', `/api/recipes/${id}/image`, { file })
+}
+
+export async function removePhoto(id: string): Promise<void> {
+  await send('DELETE', `/api/recipes/${id}/image`)
+}
+
+/** The item names in the user's recipes, to suggest while typing. */
+export async function fetchIngredientItems(): Promise<string[]> {
+  const response = await fetch('/api/ingredient-items')
+  if (!response.ok) throw new Error(`API answered ${response.status}`)
+  return (await response.json()) as string[]
 }
 
 export async function signOut(): Promise<void> {

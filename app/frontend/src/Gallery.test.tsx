@@ -14,6 +14,8 @@ function recipe(slug: string, title: string, image = true): RecipeCard {
     title,
     description: `About ${title}.`,
     servings: 2,
+    prep_minutes: 10,
+    cook_minutes: 65,
     prep_time: '10 min',
     cook_time: '1 hr 5 min',
     total_time: '1 hr 15 min',
@@ -92,10 +94,19 @@ test('a recipe without a photo gets the placeholder', async () => {
   expect(screen.getAllByRole('img', { name: 'No photo' })).toHaveLength(1)
 })
 
-test('no recipes: says so', async () => {
+test('no recipes: says so, and that they will come in through Claude', async () => {
   serve([])
   renderGallery()
   expect(await screen.findByRole('heading', { name: 'No recipes yet' })).toBeInTheDocument()
+  expect(screen.getByText(/through Claude/)).toBeInTheDocument()
+  expect(screen.queryByRole('link')).not.toBeInTheDocument()
+})
+
+test('a recipe without a description has no empty line', async () => {
+  serve([{ ...RECIPES[0], description: '' }])
+  renderGallery()
+  await screen.findByRole('article')
+  expect(document.querySelector('.recipe-description')).toBeNull()
 })
 
 test('an API error is shown', async () => {
@@ -116,7 +127,7 @@ test("a card's title links to its detail page", async () => {
   renderGallery()
   const link = await screen.findByRole('link', { name: 'Creamy Garlic Prawn Linguine' })
   expect(link).toHaveAttribute('href', '/recipes/creamy-garlic-prawn-linguine')
-  expect(screen.getAllByRole('link')).toHaveLength(RECIPES.length)
+  expect(screen.getAllByRole('link')).toHaveLength(RECIPES.length) // nothing else to go to
 
   fireEvent.click(screen.getByRole('link', { name: 'Creamy Garlic Prawn Linguine' }))
   expect(currentUrl()).toBe('/recipes/creamy-garlic-prawn-linguine')

@@ -8,8 +8,8 @@ them. Brainstormed 2026-12-19.
 |---|---|---|---|
 | 1 | recipe-gallery | Google sign-in, recipes in the database, gallery and detail page (on `master`) | — |
 | 2 | structured-ingredients | Amount, unit and item per ingredient line; servings as a number; scaling (done) | 1 |
-| 3 | recipe-editor | Next. Create, edit and delete recipes in a form, structured ingredient fields included; photo upload; the recipe API the MCP reuses | 2 |
-| 4 | cepi-mcp | Remote MCP behind Google sign-in: search, get, create, update recipes; preferences text | 3 |
+| 3 | recipe-editor | Edit and delete recipes in a form, structured ingredient fields included; photo upload; the recipe API, creating included, that the MCP reuses (done) | 2 |
+| 4 | cepi-mcp | Next. Remote MCP behind Google sign-in: search, get, create (the only way to add one), update recipes; preferences text | 3 |
 | 5 | recipe-photos | "Generate photo" for recipes without one, in the app and as an MCP tool (Gemini, quota) | 3 |
 | 6 | households | Invite by email; recipes, pantry, plans and shopping list belong to the household | 1 |
 | 7 | pantry | Items the household keeps at home: in stock, low, out; "restock" adds to the shopping list | 6 |
@@ -22,8 +22,8 @@ household-owned from the start.
 
 ## Decisions
 
-- **The recipe form comes before the MCP** (confirmed 2026-12-21), so saving recipes returns with
-  epic 3, not with the MCP as the structured-ingredients plan says.
+- **The recipe form comes before the MCP** (confirmed 2026-12-21), but only edits and deletes: typing
+  a recipe in is too much work, so adding recipes returns with the MCP (epic 4).
 - **Households own shared data.** Recipes, pantry, meal plans and the shopping list belong to a
   household and everyone in it edits them. A person's preferences text and nutrition log stay
   personal. Every user has a household, even alone; recipes move from the user to it in epic 6.

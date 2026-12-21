@@ -6,12 +6,11 @@ from pydantic import ValidationError
 from cepi_api.ingredients import UNITS, NewIngredientLine
 
 RANGE = {
-    "text": "2–3 tbsp warm water (to loosen the sauce)",
-    "quantity": "2–3 tbsp",
     "item": "water",
     "amount": 2,
     "amount_max": 3,
     "unit": "tbsp",
+    "note": "warm, to loosen the sauce",
 }
 
 
@@ -20,15 +19,26 @@ RANGE = {
     [
         RANGE,
         {**RANGE, "amount_max": 2},
-        {"text": "½ lemon", "quantity": "½", "item": "lemon", "amount": 0.5, "unit": "piece"},
-        {"text": "1kg flour", "quantity": "1kg", "item": "flour", "amount": 1000, "unit": "g"},
-        {"text": "Salt to taste", "item": "salt"},
-        {"text": "Basil (optional)", "item": "basil", "optional": True},
+        {"item": "lemon", "amount": 0.5, "unit": "piece"},
+        {"item": "salt", "note": "to taste"},
+        {"item": "basil", "optional": True},
     ],
 )
 def test_valid_lines_pass(line: dict) -> None:
     checked = NewIngredientLine.model_validate(line)
-    assert checked.model_dump() == {"optional": False, **line}
+    assert checked.model_dump(exclude_none=True) == {"optional": False, **line}
+
+
+def test_a_line_is_tidied_to_what_is_stored() -> None:
+    line = NewIngredientLine(item=" water ", amount=1 / 3, amount_max=2 / 3, unit="cup", note="  ")
+    assert line.model_dump() == {
+        "item": "water",
+        "amount": 0.333,
+        "amount_max": 0.667,
+        "unit": "cup",
+        "note": None,
+        "optional": False,
+    }
 
 
 @pytest.mark.parametrize("unit", UNITS)
@@ -41,29 +51,34 @@ def without(*fields: str) -> dict:
 
 
 @pytest.mark.parametrize(
-    ("line", "problem"),
+    ("line", "field", "problem"),
     [
-        (without("text"), "text\n  Field required"),
-        ({"text": " ", "item": "salt"}, "text is empty"),
-        (without("item"), "item\n  Field required"),
-        ({**RANGE, "item": " "}, "item is empty"),
-        ({**RANGE, "item": "Water"}, "item must be lowercase"),
-        ({**RANGE, "item": "water "}, "item must be lowercase"),
-        ({**RANGE, "quantity": "2-3 tbsp"}, "quantity must occur in text"),
-        ({**RANGE, "quantity": ""}, "quantity is empty"),
-        ({**RANGE, "unit": "ounce"}, "unit\n  Input should be"),
-        ({**RANGE, "amount_max": 1}, "amount_max must not be less than amount"),
-        ({**RANGE, "amount": 0}, "amount must be more than 0"),
-        ({**RANGE, "amount": float("nan")}, "amount\n  Input should be a finite number"),
-        (without("quantity"), "must be given together"),
-        (without("amount", "amount_max"), "must be given together"),
-        (without("unit"), "must be given together"),
-        ({"text": "Salt", "item": "salt", "unit": "pinch"}, "must be given together"),
-        ({"text": "Salt", "item": "salt", "amount_max": 2}, "amount_max needs an amount"),
-        ({**RANGE, "note": "warm"}, "note\n  Extra inputs are not permitted"),
+        (without("item"), "item", "missing"),
+        ({**RANGE, "item": " "}, "item", "string_too_short"),
+        ({**RANGE, "item": "Water"}, "item", "item_not_lowercase"),
+        ({**RANGE, "item": "w" * 101}, "item", "string_too_long"),
+        ({**RANGE, "item": "wa\x00ter"}, "item", "invalid_character"),
+        ({**RANGE, "note": "w" * 301}, "note", "string_too_long"),
+        ({**RANGE, "unit": "ounce"}, "unit", "literal_error"),
+        ({**RANGE, "amount_max": 1}, "amount_max", "range_reversed"),
+        ({**RANGE, "amount": 0}, "amount", "amount_not_positive"),
+        ({**RANGE, "amount": 0.0001}, "amount", "amount_not_positive"),
+        ({**RANGE, "amount": 1e9}, "amount", "less_than_equal"),
+        ({**RANGE, "amount": float("nan")}, "amount", "finite_number"),
+        ({**RANGE, "amount": "2"}, "amount", "float_type"),
+        (without("amount", "amount_max"), "amount", "amount_missing"),
+        (without("amount", "unit"), "amount", "amount_missing"),
+        (without("unit"), "unit", "unit_missing"),
+        ({**RANGE, "size": "large"}, "size", "extra_forbidden"),
     ],
 )
-def test_each_broken_rule_is_rejected(line: dict, problem: str) -> None:
+def test_each_broken_rule_names_its_field(line: dict, field: str, problem: str) -> None:
     with pytest.raises(ValidationError) as error:
         NewIngredientLine.model_validate(line)
-    assert problem in str(error.value)
+    assert [(e["loc"], e["type"]) for e in error.value.errors()] == [((field,), problem)]
+
+
+def test_all_problems_of_a_line_are_reported_together() -> None:
+    with pytest.raises(ValidationError) as error:
+        NewIngredientLine.model_validate({"item": "Water", "amount": -1})
+    assert [e["loc"] for e in error.value.errors()] == [("item",), ("amount",), ("unit",)]

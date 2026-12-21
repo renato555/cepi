@@ -1,4 +1,4 @@
-"""Migration 0004 on a database with old-format recipes (JSON ingredients, servings as text)."""
+"""The migrations that change recipes, on databases with recipes from before them."""
 
 import json
 import uuid
@@ -8,6 +8,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 from cepi_api import db
 
@@ -105,3 +106,76 @@ def test_servings_become_the_lower_number(
     insert_old_recipe("r", servings, ["Salt"])
     command.upgrade(alembic_cfg, "0004")
     assert query("SELECT servings FROM recipes") == [(expected,)]
+
+
+def test_0005_keeps_old_lines_and_its_downgrade_writes_a_text_for_new_ones(
+    old_database: None, alembic_cfg: Config
+) -> None:
+    insert_old_recipe("flat", "2", ["1 old cucumber"])
+    command.upgrade(alembic_cfg, "0005")
+    with db.get_engine().begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO recipe_ingredients"
+                " (recipe_id, position, item, amount, amount_max, unit, note)"
+                " SELECT id, v.* FROM recipes, (VALUES"
+                " (1, 'water', 2, 3, 'tbsp', 'warm'),"
+                " (2, 'egg', 1.5, NULL, 'piece', NULL),"
+                " (3, 'salt', NULL, NULL, NULL, 'to taste')) AS v"
+            )
+        )
+    assert query("SELECT text, note FROM recipe_ingredients WHERE position = 0") == [
+        ("1 old cucumber", None)
+    ]
+
+    command.downgrade(alembic_cfg, "0004")
+
+    assert query("SELECT text FROM recipe_ingredients ORDER BY position") == [
+        ("1 old cucumber",),
+        ("2–3 tbsp water, warm",),
+        ("1.5 egg",),
+        ("salt, to taste",),
+    ]
+
+
+def test_0006_drops_the_old_wording_once_every_line_is_converted(
+    old_database: None, alembic_cfg: Config
+) -> None:
+    insert_old_recipe("flat", "2", ["1 old cucumber", "Salt"])
+    command.upgrade(alembic_cfg, "0005")
+    columns = "SELECT * FROM recipe_ingredients ORDER BY position"
+    before = query(columns)
+
+    def refuses() -> None:
+        with pytest.raises(DBAPIError, match="lines are not converted to fields yet"):
+            command.upgrade(alembic_cfg, "0006")
+        assert query("SELECT version_num FROM alembic_version") == [("0005",)]
+
+    refuses()
+    assert query(columns) == before
+
+    def change(sql: str) -> None:
+        with db.get_engine().begin() as c:
+            c.execute(text(sql))
+
+    change("UPDATE recipe_ingredients SET item = 'cucumber', note = 'old'")
+    change("UPDATE recipe_ingredients SET text = NULL WHERE position = 0")
+    refuses()  # one line still has its text
+    change("UPDATE recipe_ingredients SET text = NULL, item = NULL WHERE position = 1")
+    refuses()  # neither wording nor fields
+    change("UPDATE recipe_ingredients SET item = 'salt', note = NULL WHERE position = 1")
+
+    command.upgrade(alembic_cfg, "0006")
+
+    lines = "SELECT position, item, note FROM recipe_ingredients ORDER BY position"
+    assert query(lines) == [(0, "cucumber", "old"), (1, "salt", None)]
+    gone = (
+        "SELECT column_name FROM information_schema.columns WHERE table_name = 'recipe_ingredients'"
+        " AND column_name IN ('text', 'quantity')"
+    )
+    assert query(gone) == []
+
+    command.downgrade(alembic_cfg, "0005")
+
+    assert query(lines) == [(0, "cucumber", "old"), (1, "salt", None)]
+    assert query("SELECT DISTINCT text, quantity FROM recipe_ingredients") == [(None, None)]
