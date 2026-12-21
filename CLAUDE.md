@@ -22,9 +22,9 @@ Recipes live only in the app's database, private to their owner; the web app sho
 detail page). There are no recipe files. The backend's models (`app/backend/src/cepi_api/`) define what
 a recipe is.
 
-There is no way to add or edit recipes yet: that arrives with the CEPI MCP. Until then the meal skills
-work from the conversation, and a recipe agreed there stays there. Recipe content (titles, ingredient
-lines, photos) never goes into git.
+There is no way to add or edit recipes yet: that arrives with the recipe form in the app
+(`recipe-editor` epic), then the CEPI MCP. Until then the meal skills work from the conversation, and a
+recipe agreed there stays there. Recipe content (titles, ingredient lines, photos) never goes into git.
 
 ---
 
