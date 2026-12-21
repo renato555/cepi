@@ -4,15 +4,22 @@ import { afterEach, expect, test, vi } from 'vitest'
 import RecipeDetail from './RecipeDetail'
 import type { RecipeDetail as Recipe } from './api'
 
+/** A line with only a text, as recipes had before the structured fields. */
+const line = (text: string) => ({ text, optional: false })
+
 const LINGUINE: Recipe = {
   id: '00000000-0000-4000-8000-000000000001',
   slug: 'creamy-garlic-prawn-linguine',
   title: 'Creamy Garlic Prawn Linguine',
   description: 'Quick pasta with prawns in a garlic cream sauce.',
-  servings: '2',
+  servings: 2,
   prep_time: '10 min',
   cook_time: '20 min',
-  ingredients: ['200g linguine', '300g prawns', '200ml cooking cream'],
+  ingredients: [
+    { text: '200g linguine', quantity: '200g', item: 'linguine', amount: 200, unit: 'g', optional: false },
+    line('300g prawns'),
+    line('200ml cooking cream'),
+  ],
   instructions: ['Boil the pasta.', 'Fry the prawns.', 'Make the sauce and toss.'],
   notes: ['Frozen prawns work too.', 'Pull the prawns out as soon as they turn pink.'],
   image_url: '/api/recipes/00000000-0000-4000-8000-000000000001/image?v=1',
@@ -23,14 +30,14 @@ const POKE: Recipe = {
   slug: 'salmon-poke-bowl',
   title: 'Salmon Poke Bowl',
   description: 'Sweet and sour salmon over rice.',
-  servings: '2–4',
+  servings: 4,
   prep_time: '15 min',
   cook_time: '1 hr 5 min',
   ingredients: [
-    'Salt to taste',
-    { group: 'For the salmon', items: ['300g salmon', '1 tbsp soy sauce'] },
-    { group: 'To serve', items: ['Cooked rice'] },
-    'Sesame seeds',
+    line('Salt to taste'),
+    { group: 'For the salmon', items: [line('300g salmon'), line('1 tbsp soy sauce')] },
+    { group: 'To serve', items: [line('Cooked rice')] },
+    line('Sesame seeds'),
   ],
   instructions: ['Cook the rice.', 'Glaze the salmon.'],
   image_url: null,
@@ -96,7 +103,11 @@ test('shows the photo, servings, times, ingredients, numbered steps and notes', 
   const ingredients = section('Ingredients')
   expect(within(ingredients).getAllByRole('list')).toHaveLength(1)
   expect(within(ingredients).queryByRole('heading', { level: 3 })).not.toBeInTheDocument()
-  expect(within(ingredients).getAllByRole('listitem').map((li) => li.textContent)).toEqual(LINGUINE.ingredients)
+  expect(within(ingredients).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+    '200g linguine',
+    '300g prawns',
+    '200ml cooking cream',
+  ])
 
   const steps = within(section('Steps')).getByRole('list')
   expect(steps.tagName).toBe('OL')
@@ -125,6 +136,47 @@ test('grouped ingredients keep their headings, in order, next to plain lines', a
     'For the salmon',
     'To serve',
   ])
+})
+
+test('the servings picker scales the amounts, down to 1, and Reset puts them back', async () => {
+  serve({
+    ...LINGUINE,
+    ingredients: [
+      { text: '200–250g linguine', quantity: '200–250g', item: 'linguine', amount: 200, amount_max: 250, unit: 'g', optional: false },
+      line('300g prawns'),
+      {
+        group: 'For the sauce',
+        items: [
+          { text: '½ tsp chilli', quantity: '½ tsp', item: 'chilli', amount: 0.5, unit: 'tsp', optional: false },
+          { text: 'Pinch of salt', quantity: 'Pinch', item: 'salt', amount: 1, unit: 'pinch', optional: false },
+        ],
+      },
+    ],
+  })
+  renderDetail()
+  const picker = within(await screen.findByRole('group', { name: 'Servings' }))
+  const lines = () => within(section('Ingredients')).getAllByRole('listitem').map((li) => li.textContent)
+  const asWritten = ['200–250g linguine', '300g prawns', '½ tsp chilli', 'Pinch of salt']
+  const more = picker.getByRole('button', { name: 'More servings' })
+  const fewer = picker.getByRole('button', { name: 'Fewer servings' })
+
+  expect(picker.getByRole('status')).toHaveTextContent('2 servings')
+  expect(lines()).toEqual(asWritten)
+  expect(picker.queryByRole('button', { name: /Reset/ })).not.toBeInTheDocument()
+
+  fireEvent.click(more)
+  fireEvent.click(more)
+  expect(picker.getByRole('status')).toHaveTextContent('4 servings')
+  // A line without fields can't scale.
+  expect(lines()).toEqual(['400–500g linguine', '300g prawns', '1 tsp chilli', 'Pinch of salt'])
+
+  fireEvent.click(picker.getByRole('button', { name: 'Reset to 2' }))
+  expect(lines()).toEqual(asWritten)
+
+  fireEvent.click(fewer)
+  expect(picker.getByRole('status')).toHaveTextContent('1 serving')
+  expect(lines()).toEqual(['100–125g linguine', '300g prawns', '¼ tsp chilli', 'Pinch of salt'])
+  expect(fewer).toBeDisabled()
 })
 
 test('a recipe without notes has no Notes section, and no photo shows the placeholder', async () => {

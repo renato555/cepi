@@ -21,7 +21,7 @@ You are helping the user plan meals for the full week. The goal is a balanced, r
    - Protein variety (not chicken every day)
    - At least one quick meal (<30 min) for busy weekdays
    - Ingredient overlap across meals to reduce waste (e.g. use the same spinach in two recipes)
-   - Reference existing recipes in `recipes/` where they fit
+   - Dishes the user mentions or already likes, where they fit
 
 3. **Present the plan** as a simple table:
    | Day | Meal | Cook time | Notes |
@@ -34,10 +34,9 @@ You are helping the user plan meals for the full week. The goal is a balanced, r
    - Deduplicate and combine quantities across recipes
    - Search Konzum with the `konzum` MCP's `search_items` tool, all items in one call — show prices and flag items not found
 
-6. **Offer to save** any new recipes discussed during planning using the `/save-recipe` skill steps.
-
 ## Notes
 
+- The plan and its recipes stay in the conversation; there is no way to save them to CEPI yet.
 - Prioritize ingredient reuse to minimize shopping — the fewer unique items the better.
 - Translate ingredient names to Croatian before searching the store.
 - Flag items not found in the market so the user knows what to source elsewhere.

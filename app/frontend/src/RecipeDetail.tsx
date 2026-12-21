@@ -5,10 +5,14 @@ import {
   NotFoundError,
   SignedOutError,
   type IngredientGroup,
+  type IngredientLine,
   type RecipeDetail as Recipe,
 } from './api'
 import type { FromGallery } from './Gallery'
 import RecipePhoto from './RecipePhoto'
+import { scaleLine } from './scale'
+
+const MAX_SERVINGS = 50
 
 type Load =
   | { kind: 'loading' }
@@ -94,6 +98,8 @@ function BackLink() {
 
 function RecipeView({ recipe }: { recipe: Recipe }) {
   const notes = recipe.notes ?? []
+  // How many the user cooks for; starts at the recipe's own number and isn't saved.
+  const [servings, setServings] = useState(recipe.servings)
   return (
     <article className="recipe-detail">
       <header className="detail-header">
@@ -121,7 +127,8 @@ function RecipeView({ recipe }: { recipe: Recipe }) {
       <div className="detail-body">
         <section className="detail-ingredients" aria-labelledby="ingredients-heading">
           <h2 id="ingredients-heading">Ingredients</h2>
-          <Ingredients items={recipe.ingredients} />
+          <ServingsPicker value={servings} original={recipe.servings} onChange={setServings} />
+          <Ingredients items={recipe.ingredients} factor={servings / recipe.servings} />
         </section>
         <section className="detail-steps" aria-labelledby="steps-heading">
           <h2 id="steps-heading">Steps</h2>
@@ -147,13 +154,46 @@ function RecipeView({ recipe }: { recipe: Recipe }) {
   )
 }
 
-type Block = { group: string | null; items: string[] }
+type ServingsPickerProps = {
+  value: number
+  /** The recipe's own servings, which **Reset** goes back to. */
+  original: number
+  onChange: (servings: number) => void
+}
+
+function ServingsPicker({ value, original, onChange }: ServingsPickerProps) {
+  return (
+    <div className="servings-picker" role="group" aria-label="Servings">
+      <button type="button" aria-label="Fewer servings" disabled={value <= 1} onClick={() => onChange(value - 1)}>
+        −
+      </button>
+      <output>
+        {value} {value === 1 ? 'serving' : 'servings'}
+      </output>
+      <button
+        type="button"
+        aria-label="More servings"
+        disabled={value >= MAX_SERVINGS}
+        onClick={() => onChange(value + 1)}
+      >
+        +
+      </button>
+      {value !== original && (
+        <button type="button" className="servings-reset" onClick={() => onChange(original)}>
+          Reset to {original}
+        </button>
+      )}
+    </div>
+  )
+}
+
+type Block = { group: string | null; items: IngredientLine[] }
 
 /** Groups keep their heading; plain lines next to each other share one list without a heading. */
-function toBlocks(ingredients: (string | IngredientGroup)[]): Block[] {
+function toBlocks(ingredients: (IngredientLine | IngredientGroup)[]): Block[] {
   const blocks: Block[] = []
   for (const entry of ingredients) {
-    if (typeof entry !== 'string') {
+    if ('group' in entry) {
       blocks.push({ group: entry.group, items: entry.items })
       continue
     }
@@ -164,13 +204,19 @@ function toBlocks(ingredients: (string | IngredientGroup)[]): Block[] {
   return blocks
 }
 
-function Ingredients({ items }: { items: (string | IngredientGroup)[] }) {
+type IngredientsProps = {
+  items: (IngredientLine | IngredientGroup)[]
+  /** Wanted servings over the recipe's own. */
+  factor: number
+}
+
+function Ingredients({ items, factor }: IngredientsProps) {
   return toBlocks(items).map((block, index) => (
     <div className="ingredient-block" key={index}>
       {block.group !== null && <h3>{block.group}</h3>}
       <ul className="ingredients">
         {block.items.map((item, i) => (
-          <li key={i}>{item}</li>
+          <li key={i}>{scaleLine(item, factor)}</li>
         ))}
       </ul>
     </div>

@@ -18,13 +18,13 @@ export async function fetchMe(): Promise<User | null> {
   return (await response.json()) as User
 }
 
-/** One recipe as the gallery shows it. Times are in the recipe schema's format ("1 hr 15 min"). */
+/** One recipe as the gallery shows it. Times read like "1 hr 15 min". */
 export type RecipeCard = {
   id: string
   slug: string
   title: string
   description: string
-  servings: string
+  servings: number
   prep_time: string
   cook_time: string
   total_time: string
@@ -47,20 +47,33 @@ export async function fetchRecipes(): Promise<RecipeCard[]> {
   return (await response.json()) as RecipeCard[]
 }
 
-/** A named group of ingredient lines, e.g. "For the sauce". */
-export type IngredientGroup = { group: string; items: string[] }
+/** One ingredient line. Fields the line doesn't have are left out; `text` is what the user reads. */
+export type IngredientLine = {
+  text: string
+  /** The part of `text` that holds the amount, exactly as written; present when `amount` is. */
+  quantity?: string
+  item?: string
+  amount?: number
+  /** Only for ranges ("200–250g"). */
+  amount_max?: number
+  unit?: string
+  optional: boolean
+}
 
-/** One recipe in full: the recipe schema's shape plus id, slug and photo URL. */
+/** A named group of ingredient lines, e.g. "For the sauce". */
+export type IngredientGroup = { group: string; items: IngredientLine[] }
+
+/** One recipe in full. */
 export type RecipeDetail = {
   id: string
   slug: string
   title: string
   description: string
-  servings: string
+  servings: number
   prep_time: string
   cook_time: string
   /** Plain lines and groups, in the recipe's order. */
-  ingredients: (string | IngredientGroup)[]
+  ingredients: (IngredientLine | IngredientGroup)[]
   instructions: string[]
   /** Left out when the recipe has none. */
   notes?: string[]

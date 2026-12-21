@@ -15,15 +15,8 @@ wheels/
 # Secrets / env
 .env
 
-# Generated recipe exports (embed the photo, large)
-recipes/*/recipe.html
-
 # Personal lists
 pantry/
-
-# Your own recipes live on the `recipes` branch; only the format is on master
-recipes/*
-!recipes/recipe.schema.json
 
 # Worktrees made by Claude sessions
 .claude/worktrees/

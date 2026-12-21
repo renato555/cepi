@@ -1,7 +1,7 @@
 ---
 name: shopping-list
 description: Generate a consolidated, categorized shopping list from one or more recipes or a week plan. Deduplicates quantities, groups items by category, and cross-references with Konzum market prices. Use this after planning a meal or a week to get a ready-to-use shopping list.
-argument-hint: [recipe names or "week"]
+argument-hint: [dishes from the conversation or "week"]
 allowed-tools: Read Glob Grep Bash mcp__konzum__search_items
 ---
 
@@ -12,10 +12,11 @@ Generate a consolidated shopping list from one or more recipes, or from a week p
 ## Input
 
 The user provides either:
-- One or more recipe names / file paths via `$ARGUMENTS`
+- One or more recipes from the conversation, named via `$ARGUMENTS` or pasted in
 - A week plan (from the `/week` skill, or described in the conversation)
 
-If no input is given, ask the user what the list is for.
+If no input is given, ask the user what the list is for. If a named recipe is not in the conversation, ask
+the user to paste its ingredients.
 
 ## Process
 

@@ -3,41 +3,28 @@
 ## What is CEPI?
 
 CEPI is a meal planning and recipe tool used through **Claude Code**. Project skills cover brainstorming
-meals, planning the week, saving recipes and building shopping lists. Store MCPs in `store-mcps/` let Claude
+meals, planning the week and building shopping lists. Store MCPs in `store-mcps/` let Claude
 search a grocery shop and fill its cart.
 
 Core goals:
 - Make **weekly meal brainstorming** fast and low-effort
 - **Minimize time in the market** with shopping lists matched to real store products and prices
-- Store recipes in a consistent, searchable format on disk
+- Keep recipes in a consistent, searchable format in the app's database
 
 A hosted CEPI web app and a CEPI MCP for recipes, pantry and shopping list are being built in `app/`
 (see **App** below); their features come as epics.
 
 ---
 
-## Recipe Storage
+## Recipes
 
-Each recipe lives in its own folder under `recipes/`. Folder names are lowercase and hyphenated.
+Recipes live only in the app's database, private to their owner; the web app shows them (gallery and
+detail page). There are no recipe files. The backend's models (`app/backend/src/cepi_api/`) define what
+a recipe is.
 
-```
-recipes/
-├── recipe.schema.json              # Canonical JSON schema for all recipes
-├── manifest.json                   # Index of all recipes, used by the recipe viewer
-└── pasta-carbonara/
-    ├── recipe.json                 # Recipe in English (follows schema)
-    ├── recipe.hr.json              # Croatian translation (same schema, translated values)
-    └── image.jpg                   # Photo of the finished dish
-```
-
-The schema is at `recipes/recipe.schema.json`. Key fields: `title`, `description`, `servings`, `prep_time`, `cook_time`, `tags`, `ingredients`, `instructions`, `notes`.
-
-When saving a recipe:
-- Use the schema to validate structure
-- Folder name = lowercase hyphenated title (e.g. `smoky-chicken-with-greek-yogurt-fusilli`)
-- Main file is always `recipe.json`
-- Translation files use ISO 639-1 suffix: `recipe.hr.json`, `recipe.de.json`
-- Photos are JPEG, saved as `image.jpg`
+There is no way to add or edit recipes yet: that arrives with the CEPI MCP. Until then the meal skills
+work from the conversation, and a recipe agreed there stays there. Recipe content (titles, ingredient
+lines, photos) never goes into git.
 
 ---
 
@@ -69,28 +56,19 @@ cepi/
 │       ├── week/SKILL.md           # /week — weekly meal plan
 │       ├── market-check/SKILL.md   # /market-check — ingredient availability & prices
 │       ├── shopping-list/SKILL.md  # /shopping-list — generate a shopping list
-│       ├── save-recipe/SKILL.md    # /save-recipe — save recipe to storage
-│       ├── create-image/SKILL.md   # /create-image — generate food photo
 │       ├── nanobanana/             # /nanobanana — Gemini image generation (needs GEMINI_API_KEY)
-│       ├── from-memory/SKILL.md    # /from-memory — reconstruct recipe from memory
-│       ├── show-recipes/SKILL.md   # /show-recipes — open the local recipe viewer
 │       ├── dev-start/              # /dev-start — run the app; create, list, stop, delete environments
 │       │   ├── SKILL.md
 │       │   └── cepi_env.py         # Does the work: worktrees, ports, databases, processes
 │       ├── plan-epic/              # /plan-epic — write the spec for an epic, then its tasks
 │       │   ├── SKILL.md
 │       │   └── template.md
-│       ├── build-epic/SKILL.md     # /build-epic — build an epic, one session per task
-│       └── recipe-to-html/         # /recipe-to-html — export recipe to HTML
-│           ├── SKILL.md
-│           └── recipe_to_html.py
+│       └── build-epic/SKILL.md     # /build-epic — build an epic, one session per task
 ├── app/
 │   ├── backend/                    # FastAPI + SQLAlchemy + Alembic (uv project, package cepi_api)
 │   └── frontend/                   # Vite + React + TypeScript (npm)
 ├── docs/plans/                     # Epic plans (specs + tasks), one file per epic
-├── recipes/                        # Recipe data
 ├── store-mcps/                     # Store MCP servers (Konzum, Tommy)
-├── recipe_viewer.py                # Local recipe gallery
 └── CLAUDE.md
 ```
 
@@ -106,8 +84,6 @@ cepi/
 
 - The frontend calls the backend under `/api`; in development Vite proxies it.
 - Settings come from environment variables; in development from the generated `.dev/env`.
-- Recipe folders go into the database with `uv run cepi import-recipes <folder> --owner <email>`
-  (in `app/backend`; the owner must have signed in once). Safe to run again.
 - Models go in (or are imported from) `cepi_api/models.py`. Schema changes are Alembic migrations in
   `app/backend/migrations/versions/` (`uv run alembic revision --autogenerate -m "..."`).
 
@@ -163,6 +139,5 @@ the code. Only the user moves `master`, by fast-forwarding it to the approved ep
 - **Always narrate your thinking** before taking actions — explain what you're about to do and why before calling tools.
 - **When asking the user questions, always use the `AskUserQuestion` tool** — never ask questions as plain text.
 - When brainstorming a meal, ask clarifying questions first (protein, cook time, dietary constraints, what's in the fridge).
-- When saving a recipe, validate against `recipes/recipe.schema.json` before writing.
 - When generating a shopping list, match items to store products with a store MCP and show prices.
 - When planning the week, prioritize ingredient reuse across meals to minimize shopping.

@@ -10,7 +10,8 @@ from sqlalchemy import update
 
 from cepi_api import auth, db
 from cepi_api.main import app
-from cepi_api.models import Recipe, RecipeImage, User
+from cepi_api.models import Recipe, RecipeImage, RecipeIngredient, User
+from cepi_api.recipes import format_minutes
 
 JPEG = b"\xff\xd8\xff\xe0" + b"fake jpeg body"
 PNG = b"\x89PNG\r\n\x1a\n" + b"fake png body"
@@ -22,6 +23,15 @@ def make_user(email: str) -> User:
         s.add(user)
         s.commit()
         return user
+
+
+def make_lines(entries: list) -> list[RecipeIngredient]:
+    """Rows from the API's shape: line objects and {"group": …, "items": […]} objects."""
+    rows = []
+    for entry in entries:
+        for line in entry.get("items", [entry]):
+            rows.append(RecipeIngredient(group_name=entry.get("group"), **line))
+    return rows
 
 
 def make_recipe(
@@ -42,10 +52,10 @@ def make_recipe(
             slug=slug,
             title=title or slug.replace("-", " ").title(),
             description=f"About {slug}.",
-            servings="2–4",
+            servings=2,
             prep_minutes=prep,
             cook_minutes=cook,
-            ingredients=ingredients or [{"group": "Base", "items": ["200g pasta"]}],
+            ingredients=make_lines(ingredients or [{"text": "200g pasta"}]),
             instructions=instructions or ["Cook it."],
             notes=notes or [],
         )
@@ -75,6 +85,13 @@ def ben() -> User:
     return make_user("ben@example.com")
 
 
+@pytest.mark.parametrize(
+    ("minutes", "text"), [(0, "0 min"), (45, "45 min"), (60, "1 hr"), (75, "1 hr 15 min")]
+)
+def test_format_minutes(minutes: int, text: str) -> None:
+    assert format_minutes(minutes) == text
+
+
 # --- GET /api/recipes ---------------------------------------------------------------------------
 
 
@@ -100,7 +117,7 @@ def test_list_has_only_the_users_own_recipes_as_cards(ana: User, ben: User) -> N
     assert card["id"] == str(pasta.id)
     assert card["title"] == "Tuna Pasta"
     assert card["description"] == "About tuna-pasta."
-    assert card["servings"] == "2–4"
+    assert card["servings"] == 2
     assert card["prep_time"] == "10 min"
     assert card["cook_time"] == "1 hr 5 min"
     assert card["total_time"] == "1 hr 15 min"
@@ -226,11 +243,36 @@ def test_detail_needs_a_session(ana: User) -> None:
     assert TestClient(app).get("/api/recipes/tuna-pasta").status_code == 401
 
 
-def test_detail_in_the_schemas_shape_with_groups_and_notes(ana: User) -> None:
+def test_detail_in_full_with_groups_and_notes(ana: User) -> None:
     ingredients = [
-        "Salt to taste",
-        {"group": "For the sauce", "items": ["400ml passata", "2 cloves garlic"]},
-        {"group": "To serve", "items": ["Basil"]},
+        {"text": "Salt to taste", "item": "salt", "optional": False},
+        {
+            "group": "For the sauce",
+            "items": [
+                {
+                    "text": "400–500ml passata",
+                    "quantity": "400–500ml",
+                    "item": "passata",
+                    "amount": 400,
+                    "amount_max": 500,
+                    "unit": "ml",
+                    "optional": False,
+                },
+                {
+                    "text": "½ onion, in 2cm pieces",
+                    "quantity": "½",
+                    "item": "onion",
+                    "amount": 0.5,
+                    "unit": "piece",
+                    "optional": False,
+                },
+            ],
+        },
+        {
+            "group": "To serve",
+            "items": [{"text": "Basil (optional)", "item": "basil", "optional": True}],
+        },
+        {"text": "Pepper", "item": "pepper", "optional": False},
     ]
     recipe = make_recipe(
         ana,
@@ -253,7 +295,7 @@ def test_detail_in_the_schemas_shape_with_groups_and_notes(ana: User) -> None:
         "slug": "tuna-pasta",
         "title": "Tuna Pasta",
         "description": "About tuna-pasta.",
-        "servings": "2–4",
+        "servings": 2,
         "prep_time": "10 min",
         "cook_time": "1 hr 5 min",
         "ingredients": ingredients,
@@ -267,13 +309,30 @@ def test_detail_in_the_schemas_shape_with_groups_and_notes(ana: User) -> None:
 
 
 def test_detail_without_notes_or_photo_leaves_notes_out(ana: User) -> None:
-    make_recipe(ana, "cold-salad", ingredients=["1 cucumber", "Salt"])
+    make_recipe(ana, "cold-salad", ingredients=[{"text": "1 cucumber"}, {"text": "Salt"}])
 
     body = signed_in_client(ana).get("/api/recipes/cold-salad").json()
 
     assert "notes" not in body
     assert body["image_url"] is None
-    assert body["ingredients"] == ["1 cucumber", "Salt"]
+    # Lines with only a text (from before the structured fields) leave the other fields out.
+    assert body["ingredients"] == [
+        {"text": "1 cucumber", "optional": False},
+        {"text": "Salt", "optional": False},
+    ]
+
+
+def test_replacing_a_recipes_lines_keeps_the_new_order(ana: User) -> None:
+    recipe = make_recipe(ana, "cold-salad", ingredients=[{"text": "Old 1"}, {"text": "Old 2"}])
+    with db._session_factory()() as s:
+        s.get_one(Recipe, recipe.id).ingredients = make_lines(
+            [{"text": "C"}, {"text": "A"}, {"text": "B"}]
+        )
+        s.commit()
+
+    body = signed_in_client(ana).get("/api/recipes/cold-salad").json()
+
+    assert [line["text"] for line in body["ingredients"]] == ["C", "A", "B"]
 
 
 def test_detail_of_a_missing_recipe_is_404(ana: User) -> None:

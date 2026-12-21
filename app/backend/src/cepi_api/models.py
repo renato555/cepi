@@ -2,20 +2,23 @@
 
 import uuid
 from datetime import datetime
-from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     DateTime,
     ForeignKey,
     Integer,
     LargeBinary,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
+    false,
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.ext.orderinglist import ordering_list
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from cepi_api.db import Base
@@ -61,8 +64,7 @@ class UserSession(Base):
 
 
 class Recipe(Base):
-    """One row per recipe, private to its owner. `recipes/recipe.schema.json` stays the exchange
-    format (import, API, later the MCP); this stores it in queryable columns."""
+    """One row per recipe, private to its owner. Recipes live only here, not in files."""
 
     __tablename__ = "recipes"
     __table_args__ = (UniqueConstraint("owner_id", "slug"),)
@@ -74,24 +76,59 @@ class Recipe(Base):
     slug: Mapped[str] = mapped_column(String(200))
     title: Mapped[str] = mapped_column(Text)
     description: Mapped[str] = mapped_column(Text)
-    # Text, so ranges like "2–4" stay as written.
-    servings: Mapped[str] = mapped_column(Text)
-    # Parsed from "1 hr 15 min"; shown back in that format (`recipe_import.format_minutes`).
+    # How many people the amounts feed as written.
+    servings: Mapped[int] = mapped_column(Integer)
+    # Shown as "1 hr 15 min" (`recipes.format_minutes`).
     prep_minutes: Mapped[int] = mapped_column(Integer)
     cook_minutes: Mapped[int] = mapped_column(Integer)
-    # Strings and {"group", "items"} objects, exactly as in the schema.
-    ingredients: Mapped[list[Any]] = mapped_column(JSONB)
     instructions: Mapped[list[str]] = mapped_column(ARRAY(Text))
-    # Empty when the recipe has none (the schema then omits the field).
+    # Empty when the recipe has none (the API then omits the field).
     notes: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
+    # In the recipe's order; `position` follows from the place in the list.
+    ingredients: Mapped[list["RecipeIngredient"]] = relationship(
+        back_populates="recipe",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="RecipeIngredient.position",
+        collection_class=ordering_list("position"),
+    )
     image: Mapped["RecipeImage | None"] = relationship(
         back_populates="recipe", cascade="all, delete-orphan", passive_deletes=True
     )
+
+
+class RecipeIngredient(Base):
+    """One ingredient line. `ingredients.IngredientLine` describes the fields.
+
+    Only `text` is required: a line without the other fields still shows, it just doesn't scale.
+    New lines must pass the check in `ingredients.NewIngredientLine`.
+    """
+
+    __tablename__ = "recipe_ingredients"
+
+    recipe_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("recipes.id", ondelete="CASCADE"), primary_key=True
+    )
+    # From 0, across the whole recipe.
+    position: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    # The heading the line stands under, e.g. "For the sauce"; neighbours with the same one form
+    # the group.
+    group_name: Mapped[str | None] = mapped_column(Text)
+    text: Mapped[str] = mapped_column(Text)
+    quantity: Mapped[str | None] = mapped_column(Text)
+    item: Mapped[str | None] = mapped_column(Text)
+    amount: Mapped[float | None] = mapped_column(Numeric(10, 3, asdecimal=False))
+    amount_max: Mapped[float | None] = mapped_column(Numeric(10, 3, asdecimal=False))
+    # One of `ingredients.UNITS`.
+    unit: Mapped[str | None] = mapped_column(String(20))
+    optional: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+    recipe: Mapped[Recipe] = relationship(back_populates="ingredients")
 
 
 class RecipeImage(Base):
@@ -113,4 +150,4 @@ class RecipeImage(Base):
     recipe: Mapped[Recipe] = relationship(back_populates="image")
 
 
-__all__ = ["Base", "Recipe", "RecipeImage", "User", "UserSession"]
+__all__ = ["Base", "Recipe", "RecipeImage", "RecipeIngredient", "User", "UserSession"]

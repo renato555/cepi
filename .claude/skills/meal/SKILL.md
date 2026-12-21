@@ -1,6 +1,6 @@
 ---
 name: meal
-description: Brainstorm a single meal interactively. Ask clarifying questions about protein, cook time, dietary constraints, and what's in the fridge, then propose 2–3 options, refine through conversation, and offer to save the chosen recipe. Use this when the user wants to decide what to cook for one meal.
+description: Brainstorm a single meal interactively. Ask clarifying questions about protein, cook time, dietary constraints, and what's in the fridge, then propose 2–3 options, and refine through conversation into a full recipe. Use this when the user wants to decide what to cook for one meal.
 allowed-tools: Read Glob Grep
 ---
 
@@ -21,12 +21,10 @@ You are helping the user brainstorm a single meal. Your goal is to understand ex
 
 3. **Refine** based on their feedback. Keep iterating until they settle on one.
 
-4. **Present the full recipe** in the format defined by `recipes/recipe.schema.json`.
-
-5. **Offer to save** — ask if they'd like to save the recipe to `recipes/`. If yes, follow the `/save-recipe` skill steps.
+4. **Present the full recipe** in the conversation: title, one-line description, servings, prep and cook time, ingredients with amounts (grouped if the dish has distinct parts), numbered steps, and notes if they help.
 
 ## Notes
 
-- Reference existing recipes in `recipes/` when relevant (e.g. "you have a similar dish already: smoky-chicken-with-greek-yogurt-fusilli").
+- The recipe stays in the conversation; there is no way to save it to CEPI yet. Don't write it to a file unless the user asks.
 - If the user wants to check what's available at the market, search the store with the `konzum` MCP's `search_items` tool.
 - Keep the conversation focused — this is one meal. For week planning, use `/week`.

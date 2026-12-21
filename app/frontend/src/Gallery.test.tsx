@@ -13,7 +13,7 @@ function recipe(slug: string, title: string, image = true): RecipeCard {
     slug,
     title,
     description: `About ${title}.`,
-    servings: '2',
+    servings: 2,
     prep_time: '10 min',
     cook_time: '1 hr 5 min',
     total_time: '1 hr 15 min',

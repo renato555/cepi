@@ -326,6 +326,37 @@ button,
   margin: 0 0 0.75rem;
 }
 
+.servings-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.servings-picker button {
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  padding: 0 0.5rem;
+}
+
+.servings-picker button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Wide enough for "50 servings", so the buttons don't move under the pointer. */
+.servings-picker output {
+  min-width: 6rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.servings-picker .servings-reset {
+  border: none;
+  color: var(--accent);
+}
+
 .ingredient-block + .ingredient-block {
   margin-top: 1.25rem;
 }

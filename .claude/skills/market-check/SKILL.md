@@ -1,7 +1,7 @@
 ---
 name: market-check
 description: Check whether a recipe's ingredients are available at the local Konzum market and show their prices. Provide a matched items table with prices, flag missing items, and show total estimated cost. Use this when the user wants to know if they can buy a specific recipe's ingredients at Konzum.
-argument-hint: [recipe-name or path]
+argument-hint: [recipe name]
 allowed-tools: Read Glob Grep Bash mcp__konzum__search_items
 ---
 
@@ -11,21 +11,20 @@ Check whether a recipe's ingredients are available at the local market and show 
 
 ## Input
 
-The user provides a recipe — either by name (e.g. "cold pasta salad") or file path (e.g. `recipes/cold-pasta-salad/recipe.json`). If not provided via `$ARGUMENTS`, ask the user which recipe to check.
+A recipe from the conversation, named via `$ARGUMENTS` (e.g. "cold pasta salad") or pasted in. If it is not clear which one, ask the user. If the named recipe is not in the conversation, ask the user to paste its ingredients.
 
 ## Process
 
-1. Read the recipe from `recipes/<name>/recipe.json`.
-2. Extract the full ingredients list.
-3. Search Konzum with the `search_items` tool of the `konzum` MCP, all ingredients in one call.
+1. Take the full ingredients list from the recipe.
+2. Search Konzum with the `search_items` tool of the `konzum` MCP, all ingredients in one call.
    - Translate ingredient names to Croatian before searching (the shop is in Croatian).
    - Prefer products marked as bought before.
-4. Output a table:
+3. Output a table:
 
    | Ingredient | Market product | Price | Found? |
    |------------|----------------|-------|--------|
 
-5. At the end, show:
+4. At the end, show:
    - **Total estimated cost** (sum of matched items)
    - **Missing items** (not found in market) — user will need to source these elsewhere
 

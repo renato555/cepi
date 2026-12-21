@@ -44,10 +44,16 @@ def _use_test_database() -> str:
 TEST_DATABASE_URL = _use_test_database()
 
 
+@pytest.fixture(scope="session")
+def alembic_cfg() -> Config:
+    """Alembic pointed at the test database."""
+    cfg = Config(str(BACKEND_DIR / "alembic.ini"))
+    cfg.set_main_option("sqlalchemy.url", TEST_DATABASE_URL)
+    return cfg
+
+
 @pytest.fixture(scope="session", autouse=True)
-def migrated_database() -> None:
-    alembic_cfg = Config(str(BACKEND_DIR / "alembic.ini"))
-    alembic_cfg.set_main_option("sqlalchemy.url", TEST_DATABASE_URL)
+def migrated_database(alembic_cfg: Config) -> None:
     command.upgrade(alembic_cfg, "head")
 
 
@@ -56,4 +62,6 @@ def clean_tables() -> Iterator[None]:
     """Each test starts from empty tables."""
     yield
     with db.get_engine().begin() as connection:
-        connection.execute(text("TRUNCATE users, sessions, recipes, recipe_images CASCADE"))
+        connection.execute(
+            text("TRUNCATE users, sessions, recipes, recipe_ingredients, recipe_images CASCADE")
+        )
