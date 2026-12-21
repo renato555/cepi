@@ -27,7 +27,8 @@ export async function fetchMe(): Promise<User | null> {
 /** One recipe as the gallery shows it. Times read like "1 hr 15 min". */
 export type RecipeCard = {
   id: string
-  slug: string
+  /** The last part of its page's address (`recipePage`). */
+  address: string
   title: string
   /** Empty when the recipe has none. */
   description: string
@@ -41,6 +42,14 @@ export type RecipeCard = {
   image_url: string | null
 }
 
+/** Someone else's recipe, shared with the user. */
+export type SharedCard = RecipeCard & {
+  /** Whose recipe it is; null when CEPI has no name for them. */
+  owner_name: string | null
+}
+
+export const recipePage = (address: string) => `/recipes/${encodeURIComponent(address)}`
+
 /** Thrown when the API says nobody is signed in (e.g. the session expired in another tab). */
 export class SignedOutError extends Error {
   constructor() {
@@ -48,13 +57,19 @@ export class SignedOutError extends Error {
   }
 }
 
-/** The signed-in user's recipes, sorted by title. */
-export async function fetchRecipes(): Promise<RecipeCard[]> {
-  const response = await fetch('/api/recipes')
+async function load<T>(url: string): Promise<T> {
+  const response = await fetch(url)
   if (response.status === 401) throw new SignedOutError()
+  if (response.status === 404) throw new NotFoundError()
   if (!response.ok) throw new Error(`API answered ${response.status}`)
-  return (await response.json()) as RecipeCard[]
+  return (await response.json()) as T
 }
+
+/** The signed-in user's recipes, sorted by title. */
+export const fetchRecipes = () => load<RecipeCard[]>('/api/recipes')
+
+/** Other people's recipes that are shared with the user, sorted by title. */
+export const fetchSharedWithMe = () => load<SharedCard[]>('/api/shared-with-me')
 
 /** One ingredient line; `writeLine` makes it text. Fields the line doesn't have are left out. */
 export type IngredientLine = {
@@ -71,10 +86,8 @@ export type IngredientLine = {
 /** A named group of ingredient lines, e.g. "For the sauce". */
 export type IngredientGroup = { group: string; items: IngredientLine[] }
 
-/** One recipe in full. */
-export type RecipeDetail = {
-  id: string
-  slug: string
+/** What a recipe says, in full. */
+export type RecipeInFull = {
   title: string
   /** Empty when the recipe has none. */
   description: string
@@ -90,23 +103,28 @@ export type RecipeDetail = {
   /** Left out when the recipe has none. */
   notes?: string[]
   image_url: string | null
+  /** Whose recipe it is; null when CEPI has no name for them. */
+  owner_name: string | null
 }
 
-/** Thrown when the recipe doesn't exist or belongs to someone else (the API doesn't say which). */
+/** A recipe the user can open: their own, or one that is shared with them. */
+export type RecipeDetail = RecipeInFull & {
+  id: string
+  /** The last part of its page's address (`recipePage`). */
+  address: string
+  /** Only then can they change, delete and share it. */
+  mine: boolean
+}
+
+/** Thrown when the recipe doesn't exist or the user may not read it (the API doesn't say which). */
 export class NotFoundError extends Error {
   constructor() {
     super('Not found')
   }
 }
 
-/** One of the signed-in user's recipes, by slug. */
-export async function fetchRecipe(slug: string): Promise<RecipeDetail> {
-  const response = await fetch(`/api/recipes/${encodeURIComponent(slug)}`)
-  if (response.status === 401) throw new SignedOutError()
-  if (response.status === 404) throw new NotFoundError()
-  if (!response.ok) throw new Error(`API answered ${response.status}`)
-  return (await response.json()) as RecipeDetail
-}
+/** The recipe at this address. */
+export const fetchRecipe = (address: string) => load<RecipeDetail>(`/api/recipes/${encodeURIComponent(address)}`)
 
 // --- writing --------------------------------------------------------------------------------------
 
@@ -138,8 +156,8 @@ export class InvalidRecipeError extends Error {
   }
 }
 
-/** Thrown when the API refuses a photo; the message is for the user. */
-export class PhotoRefusedError extends Error {}
+/** Thrown when the API refuses a photo or an email address; the message is for the user. */
+export class RefusedError extends Error {}
 
 async function send(method: string, url: string, body?: { json: unknown } | { file: Blob }): Promise<Response> {
   const init: RequestInit = { method }
@@ -159,14 +177,14 @@ async function send(method: string, url: string, body?: { json: unknown } | { fi
   if (response.status === 404) throw new NotFoundError()
   if (response.status === 422) {
     const { detail } = (await response.json()) as { detail: Problem[] | string }
-    if (typeof detail === 'string') throw new PhotoRefusedError(detail)
+    if (typeof detail === 'string') throw new RefusedError(detail)
     throw new InvalidRecipeError(detail.map((problem) => ({ ...problem, loc: problem.loc.slice(1) })))
   }
   if (!response.ok) throw new Error(`Something went wrong (the API answered ${response.status}). Try again.`)
   return response
 }
 
-/** Replaces the recipe's whole content; its slug and photo stay. */
+/** Replaces the recipe's whole content; its photo stays. */
 export async function updateRecipe(id: string, content: RecipeContent): Promise<RecipeDetail> {
   return (await send('PUT', `/api/recipes/${id}`, { json: content })).json()
 }
@@ -188,6 +206,44 @@ export async function fetchIngredientItems(): Promise<string[]> {
   const response = await fetch('/api/ingredient-items')
   if (!response.ok) throw new Error(`API answered ${response.status}`)
   return (await response.json()) as string[]
+}
+
+// --- sharing --------------------------------------------------------------------------------------
+
+/** Who can read a recipe besides its owner. */
+export type Sharing = {
+  people: { id: string; email: string }[]
+  /** The public link; null while it is off. */
+  link: string | null
+}
+
+const sharing = async (method: string, id: string, path = '', body?: { json: unknown }): Promise<Sharing> =>
+  (await send(method, `/api/recipes/${id}/sharing${path}`, body)).json()
+
+export const fetchSharing = (id: string) => sharing('GET', id)
+export const shareWithPerson = (id: string, email: string) => sharing('POST', id, '/people', { json: { email } })
+export const stopSharingWithPerson = (id: string, shareId: string) => sharing('DELETE', id, `/people/${shareId}`)
+export const turnLinkOn = (id: string) => sharing('POST', id, '/link')
+export const turnLinkOff = (id: string) => sharing('DELETE', id, '/link')
+
+/** Takes someone else's recipe off the user's list. */
+export async function removeFromMyList(id: string): Promise<void> {
+  await send('DELETE', `/api/shared-with-me/${id}`)
+}
+
+/** Saves a recipe that is shared with the user as their own; returns the copy. */
+export async function copyRecipe(id: string): Promise<RecipeDetail> {
+  return (await send('POST', `/api/recipes/${id}/copy`)).json()
+}
+
+const publicUrl = (token: string) => `/api/shared/${encodeURIComponent(token)}`
+
+/** The recipe behind a public link; nobody needs to be signed in. */
+export const fetchPublicRecipe = (token: string) => load<RecipeInFull>(publicUrl(token))
+
+/** Saves the recipe behind a public link as the signed-in user's own; returns the copy. */
+export async function copyPublicRecipe(token: string): Promise<RecipeDetail> {
+  return (await send('POST', `${publicUrl(token)}/copy`)).json()
 }
 
 // --- settings -------------------------------------------------------------------------------------

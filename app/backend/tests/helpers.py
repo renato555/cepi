@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 from fastapi.testclient import TestClient
 
 from cepi_api import auth, db
+from cepi_api.addresses import new_code
 from cepi_api.main import app
 from cepi_api.models import Recipe, RecipeImage, RecipeIngredient, User
 
@@ -30,7 +31,7 @@ def make_lines(entries: list) -> list[RecipeIngredient]:
 
 def make_recipe(
     owner: User,
-    slug: str,
+    name: str,
     *,
     title: str | None = None,
     prep: int = 10,
@@ -43,9 +44,9 @@ def make_recipe(
     with db._session_factory()() as s:
         recipe = Recipe(
             owner_id=owner.id,
-            slug=slug,
-            title=title or slug.replace("-", " ").title(),
-            description=f"About {slug}.",
+            code=new_code(),
+            title=title or name.replace("-", " ").title(),
+            description=f"About {name}.",
             servings=2,
             prep_minutes=prep,
             cook_minutes=cook,

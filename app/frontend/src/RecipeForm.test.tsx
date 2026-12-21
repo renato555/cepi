@@ -6,7 +6,9 @@ import { EditRecipe } from './RecipeForm'
 
 const STEW: RecipeDetail = {
   id: '00000000-0000-4000-8000-000000000001',
-  slug: 'bean-stew',
+  address: 'bean-stew-k3v9x2',
+  mine: true,
+  owner_name: 'Ana',
   title: 'Bean Stew',
   description: 'Thick and smoky.',
   servings: 4,
@@ -45,7 +47,9 @@ const STEW_CONTENT = {
 /** As little as a recipe can have. */
 const TOAST: RecipeDetail = {
   ...STEW,
-  slug: 'toast',
+  address: 'toast-k3v9x2',
+  mine: true,
+  owner_name: 'Ana',
   title: 'Toast',
   description: '',
   servings: 1,
@@ -94,8 +98,8 @@ function renderForm(entries: InitialEntry[]) {
   const router = createMemoryRouter(
     [
       { path: '/', element: <Probe name="gallery" /> },
-      { path: '/recipes/:slug', element: <Probe name="recipe" /> },
-      { path: '/recipes/:slug/edit', element: <EditRecipe onSignedOut={() => {}} /> },
+      { path: '/recipes/:address', element: <Probe name="recipe" /> },
+      { path: '/recipes/:address/edit', element: <EditRecipe onSignedOut={() => {}} /> },
     ],
     { initialEntries: entries },
   )
@@ -105,7 +109,7 @@ function renderForm(entries: InitialEntry[]) {
 
 async function renderEdit(recipe = STEW) {
   stored = recipe
-  const page = `/recipes/${recipe.slug}`
+  const page = `/recipes/${recipe.address}`
   const router = renderForm(['/', page, { pathname: `${page}/edit`, state: { from: 'recipe' } }])
   await screen.findByRole('heading', { name: 'Edit recipe' })
   return router

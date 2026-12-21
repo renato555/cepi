@@ -18,21 +18,31 @@ The CEPI web app and the CEPI MCP, which gives Claude the person's recipes and f
 
 ## Recipes
 
-Recipes live only in the app's database, private to their owner. There are no recipe files. The web
-app shows them (gallery and detail page) and is where they are corrected and deleted: **Edit** and
-**Delete** on a recipe's page. It has no way to add one; that is what the CEPI MCP is for.
+Recipes live only in the app's database. There are no recipe files. The web app shows them (gallery and
+detail page) and is where they are corrected, shared and deleted: **Edit**, **Share** and **Delete** on a
+recipe's page. It has no way to add one; that is what the CEPI MCP is for.
+
+A recipe belongs to one person, and only they change it. **Share** lets others read it live: a person, by
+email address (they find it under **Shared with you**), or anyone, by a public link that can be turned
+off. A reader can **save a copy**, which is their own recipe from then on. Every way to read a recipe or
+its photo goes through `can_read` in `cepi_api/recipes.py` or a link's token in `cepi_api/sharing.py`.
+Households come later, with meal planning (`docs/plans/roadmap.md`).
+
+A recipe's address is `/recipes/<readable title>-<code>`; only the code counts (`cepi_api/addresses.py`).
 
 `RecipeContent` in `app/backend/src/cepi_api/saving.py` defines what a recipe is and how to write one;
 the functions next to it do every write. An ingredient line is only fields (amount, unit, item, note,
 optional); the frontend writes the line the cook reads from them (`app/frontend/src/line.ts`).
 
 **The CEPI MCP** (server name `cepi`) finds, reads, adds and changes recipes, and reads and changes the
-person's food preferences, one markdown text that the app's Settings page edits too. It can't delete.
+person's food preferences, one markdown text that the app's Settings page edits too. It can't delete or
+share, and sees only the person's own recipes.
 Create or change something only when the user asked for it, then give the link. The command that connects
 it is on the Settings page (click your name in the app). Without it a recipe agreed in a conversation
 stays there.
 
-Recipe content (titles, ingredient lines, photos) and preferences never go into git or logs.
+Recipe content (titles, ingredient lines, photos), preferences, the email addresses recipes are shared
+with and the tokens of share links never go into git or logs.
 
 ---
 

@@ -10,24 +10,28 @@ them. Brainstormed 2026-12-19.
 | 2 | structured-ingredients | Amount, unit and item per ingredient line; servings as a number; scaling (done) | 1 |
 | 3 | recipe-editor | Edit and delete recipes in a form, structured ingredient fields included; photo upload; the recipe API, creating included, that the MCP reuses (done) | 2 |
 | 4 | cepi-mcp | MCP behind Google sign-in: search, get, create (the only way to add one), update recipes; preferences text; a Settings page; used from Claude Code (done) | 3 |
-| 5 | hosting | Next. CEPI on a public HTTPS address, and with it the MCP in the claude.ai and phone apps | 4 |
-| 6 | recipe-photos | "Generate photo" for recipes without one, in the app and as an MCP tool (Gemini, quota) | 3 |
-| 7 | households | Invite by email; recipes, pantry, plans and shopping list belong to the household | 1 |
-| 8 | pantry | Items the household keeps at home: in stock, low, out; "restock" adds to the shopping list | 7 |
-| 9 | meal-plan | Meals per day over a period: a recipe with servings, or free text ("leftovers") | 2, 7 |
-| 10 | shopping-list | From the meal plan and pantry restock, minus what is at home; ticked off in the store; Claude hands it to a store MCP | 8, 9 |
-| 11 | nutrition | Calories, protein, carbs, fat per serving; a daily log per person; targets | 2, 9 |
+| 5 | recipe-sharing | Share a recipe with a person or by a public link, read-only; save a copy; a unique ID in every recipe's address (done) | 4 |
+| 6 | hosting | Next. CEPI on a public HTTPS address, and with it the MCP in the claude.ai and phone apps, and share links that open anywhere | 4 |
+| 7 | recipe-photos | "Generate photo" for recipes without one, in the app and as an MCP tool (Gemini, quota) | 3 |
+| 8 | households | Comes with meal planning, which it is for. Invite by email; members can use each other's recipes; pantry, plans and shopping list belong to the household | 1 |
+| 9 | pantry | Items the household keeps at home: in stock, low, out; "restock" adds to the shopping list | 8 |
+| 10 | meal-plan | Meals per day over a period: a recipe with servings, or free text ("leftovers") | 2, 8 |
+| 11 | shopping-list | From the meal plan and pantry restock, minus what is at home; ticked off in the store; Claude hands it to a store MCP | 9, 10 |
+| 12 | nutrition | Calories, protein, carbs, fat per serving; a daily log per person; targets | 2, 10 |
 
-Photos (6) can go anywhere after 3. Households (7) come before pantry and meal plans, so those are
-household-owned from the start.
+Photos (7) can go anywhere after 3. Households (8) come right before pantry and meal plans, so those
+are household-owned from the start.
 
 ## Decisions
 
 - **The recipe form comes before the MCP** (confirmed 2026-12-21), but only edits and deletes: typing
   a recipe in is too much work, so adding recipes returns with the MCP (epic 4).
-- **Households own shared data.** Recipes, pantry, meal plans and the shopping list belong to a
-  household and everyone in it edits them. A person's preferences text and nutrition log stay
-  personal. Every user has a household, even alone; recipes move from the user to it in epic 7.
+- **A recipe belongs to one person, always** (2026-12-22). Others read it when its owner shares it, and
+  keep a copy of their own to change. A household doesn't take recipes over.
+- **Households own the planning.** Pantry, meal plans and the shopping list belong to a household and
+  everyone in it edits them; its members can use each other's recipes. A person's preferences text and
+  nutrition log stay personal. Every user has a household, even alone. What is still open is in
+  `recipe-sharing.md`, Deferred.
 - **The MCP is the AI.** CEPI calls no language model: Claude in the user's own chat writes recipes,
   reads food photos and estimates nutrition, then stores the result through MCP tools. Generated
   recipe photos (Gemini) are the one paid AI feature.

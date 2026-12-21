@@ -1,26 +1,28 @@
-"""The signed-in user's recipes: the gallery list, one recipe in full, the photos, and the routes
+"""Recipes for the signed-in user: the gallery list, one recipe in full, the photos, and the routes
 that write them (`saving` does the work).
 
-Everything is scoped to the signed-in user; another user's recipe or photo answers 404, the same
-as a missing one (docs/plans/recipe-gallery.md, Solution → API).
+A recipe or photo the user may not read answers 404, the same as a missing one. `can_read` is the
+rule for reading; writing is for the owner alone. `sharing` has the rest about other people's
+recipes.
 """
 
 import uuid
 from collections.abc import Iterable
 from datetime import datetime
 from itertools import groupby
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, Request, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from cepi_api import saving
+from cepi_api.addresses import code_in
 from cepi_api.auth import CurrentUser
 from cepi_api.db import get_session
 from cepi_api.ingredients import IngredientGroup, IngredientLine
-from cepi_api.models import Recipe, RecipeImage, RecipeIngredient
+from cepi_api.models import Recipe, RecipeImage, RecipeIngredient, RecipeShare, User
 from cepi_api.photos import MAX_UPLOAD_BYTES
 from cepi_api.saving import RecipeContent, RecipeNotFound
 
@@ -43,12 +45,10 @@ RecipeId = Annotated[uuid.UUID, Depends(_recipe_id)]
 IMAGE_CACHE_CONTROL = "private, max-age=31536000"
 
 
-class RecipeSummary(BaseModel):
-    """What the gallery card and the full recipe share. `saving.RecipeContent` says how the fields
-    are written."""
+class RecipeBasics(BaseModel):
+    """What every answer about a recipe has. `saving.RecipeContent` says how the fields are
+    written."""
 
-    id: uuid.UUID
-    slug: str
     title: str
     description: str = Field(description="Empty when the recipe has none.")
     servings: int
@@ -59,15 +59,7 @@ class RecipeSummary(BaseModel):
     image_url: str | None = Field(description="URL of the photo; null when the recipe has none.")
 
 
-class RecipeCard(RecipeSummary):
-    """One recipe as the gallery shows it."""
-
-    total_time: str = Field(description="Prep and cook time together.")
-
-
-class RecipeDetail(RecipeSummary):
-    """One recipe in full."""
-
+class RecipeInFull(RecipeBasics):
     ingredients: list[IngredientLine | IngredientGroup]
     instructions: list[str]
     notes: list[str] | None = Field(
@@ -75,6 +67,39 @@ class RecipeDetail(RecipeSummary):
         exclude_if=lambda notes: notes is None,
         description="Left out when the recipe has none.",
     )
+
+
+class RecipeCard(RecipeBasics):
+    """One recipe as the gallery shows it."""
+
+    id: uuid.UUID
+    address: str = Field(description="The last part of its page's address, `/recipes/<address>`.")
+    total_time: str = Field(description="Prep and cook time together.")
+
+
+class RecipeDetail(RecipeInFull):
+    """One recipe in full, for its owner or someone it is shared with."""
+
+    id: uuid.UUID
+    address: str = Field(description="The last part of its page's address, `/recipes/<address>`.")
+    mine: bool = Field(description="Whether it is the user's own; only then they can change it.")
+    owner_name: str | None = Field(description="Whose recipe it is; null when CEPI has no name.")
+
+
+def can_read(user: User) -> ColumnElement[bool]:
+    """The recipes this user may read: their own, and those shared with their email address."""
+    return or_(Recipe.owner_id == user.id, is_shared_with(user))
+
+
+def is_shared_with(user: User) -> ColumnElement[bool]:
+    return Recipe.id.in_(
+        select(RecipeShare.recipe_id).where(RecipeShare.email == user.email.lower())
+    )
+
+
+def public_name(user: User) -> str | None:
+    """The user's name for others to see. Never their email address, also not as a name."""
+    return user.name if user.name and "@" not in user.name else None
 
 
 def format_minutes(minutes: int) -> str:
@@ -119,87 +144,75 @@ def _etag_matches(if_none_match: str | None, etag: str) -> bool:
     return False
 
 
-@router.get("/recipes")
-def list_recipes(user: CurrentUser, db: DbSession) -> list[RecipeCard]:
-    """The signed-in user's recipes as gallery cards, by title. Never loads photo bytes."""
+def list_cards(db: Session, which: ColumnElement[bool]) -> list[tuple[RecipeCard, User]]:
+    """Recipes as cards with their owners, by title. Never loads photo bytes."""
     rows = db.execute(
-        select(
-            Recipe.id,
-            Recipe.slug,
-            Recipe.title,
-            Recipe.description,
-            Recipe.servings,
-            Recipe.prep_minutes,
-            Recipe.cook_minutes,
-            RecipeImage.updated_at.label("image_updated_at"),
-        )
+        select(Recipe, RecipeImage.updated_at, User)
+        .join(User, User.id == Recipe.owner_id)
         .outerjoin(RecipeImage, RecipeImage.recipe_id == Recipe.id)
-        .where(Recipe.owner_id == user.id)
-        .order_by(func.lower(Recipe.title), Recipe.slug)
+        .where(which)
+        .order_by(func.lower(Recipe.title), Recipe.code)
     )
     return [
-        RecipeCard(
-            id=row.id,
-            slug=row.slug,
-            title=row.title,
-            description=row.description,
-            servings=row.servings,
-            prep_minutes=row.prep_minutes,
-            cook_minutes=row.cook_minutes,
-            prep_time=format_minutes(row.prep_minutes),
-            cook_time=format_minutes(row.cook_minutes),
-            total_time=format_minutes(row.prep_minutes + row.cook_minutes),
-            image_url=image_url(row.id, row.image_updated_at) if row.image_updated_at else None,
+        (
+            RecipeCard(
+                id=recipe.id,
+                address=recipe.address,
+                total_time=format_minutes(recipe.prep_minutes + recipe.cook_minutes),
+                **basics(recipe, image_url(recipe.id, updated_at) if updated_at else None),
+            ),
+            owner,
         )
-        for row in rows
+        for recipe, updated_at, owner in rows
     ]
 
 
-def _in_full(db: Session, recipe: Recipe) -> RecipeDetail:
-    image_updated_at = db.scalar(
-        select(RecipeImage.updated_at).where(RecipeImage.recipe_id == recipe.id)
-    )
+def basics(recipe: Recipe, photo_url: str | None) -> dict[str, Any]:
+    """The fields of `RecipeBasics`."""
+    return {
+        "title": recipe.title,
+        "description": recipe.description,
+        "servings": recipe.servings,
+        "prep_minutes": recipe.prep_minutes,
+        "cook_minutes": recipe.cook_minutes,
+        "prep_time": format_minutes(recipe.prep_minutes),
+        "cook_time": format_minutes(recipe.cook_minutes),
+        "image_url": photo_url,
+    }
+
+
+def in_full(recipe: Recipe, photo_url: str | None) -> dict[str, Any]:
+    """The fields of `RecipeInFull`."""
+    return {
+        **basics(recipe, photo_url),
+        "ingredients": group_lines(recipe.ingredients),
+        "instructions": list(recipe.instructions),
+        "notes": list(recipe.notes) or None,
+    }
+
+
+def photo_updated_at(db: Session, recipe: Recipe) -> datetime | None:
+    return db.scalar(select(RecipeImage.updated_at).where(RecipeImage.recipe_id == recipe.id))
+
+
+def detail(db: Session, recipe: Recipe, user: User) -> RecipeDetail:
+    """The recipe as this user gets it. The caller checks that they may read it."""
+    updated_at = photo_updated_at(db, recipe)
     return RecipeDetail(
         id=recipe.id,
-        slug=recipe.slug,
-        title=recipe.title,
-        description=recipe.description,
-        servings=recipe.servings,
-        prep_minutes=recipe.prep_minutes,
-        cook_minutes=recipe.cook_minutes,
-        prep_time=format_minutes(recipe.prep_minutes),
-        cook_time=format_minutes(recipe.cook_minutes),
-        ingredients=group_lines(recipe.ingredients),
-        instructions=list(recipe.instructions),
-        notes=list(recipe.notes) or None,
-        image_url=image_url(recipe.id, image_updated_at) if image_updated_at else None,
+        address=recipe.address,
+        mine=recipe.owner_id == user.id,
+        owner_name=public_name(db.get_one(User, recipe.owner_id)),
+        **in_full(recipe, image_url(recipe.id, updated_at) if updated_at else None),
     )
 
 
-@router.get("/recipes/{slug}")
-def get_recipe(slug: str, user: CurrentUser, db: DbSession) -> RecipeDetail:
-    """The signed-in user's recipe with this slug; someone else's is 404, like a missing one."""
-    recipe = db.scalar(select(Recipe).where(Recipe.owner_id == user.id, Recipe.slug == slug))
-    if recipe is None:
-        raise RecipeNotFound
-    return _in_full(db, recipe)
-
-
-@router.get("/recipes/{recipe_id}/image")
-def recipe_image(
-    recipe_id: RecipeId,
-    user: CurrentUser,
-    db: DbSession,
-    if_none_match: Annotated[str | None, Header()] = None,
-) -> Response:
-    """The recipe's photo, only for its owner. 304 when the browser already has this version."""
-    owned = (
-        select(RecipeImage)
-        .join(Recipe, Recipe.id == RecipeImage.recipe_id)
-        .where(RecipeImage.recipe_id == recipe_id, Recipe.owner_id == user.id)
-    )
+def photo_response(db: Session, which: ColumnElement[bool], if_none_match: str | None) -> Response:
+    """The photo of the one recipe that `which` describes, access included. 304 when the browser
+    already has this version."""
+    photo = select(RecipeImage).join(Recipe, Recipe.id == RecipeImage.recipe_id).where(which)
     found = db.execute(
-        owned.with_only_columns(RecipeImage.updated_at, RecipeImage.content_type)
+        photo.with_only_columns(RecipeImage.updated_at, RecipeImage.content_type)
     ).first()
     if found is None:
         raise RecipeNotFound
@@ -209,10 +222,36 @@ def recipe_image(
     if _etag_matches(if_none_match, etag):
         return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
 
-    data = db.scalar(owned.with_only_columns(RecipeImage.data))
+    data = db.scalar(photo.with_only_columns(RecipeImage.data))
     if data is None:  # deleted between the two queries
         raise RecipeNotFound
     return Response(content=data, media_type=found.content_type, headers=headers)
+
+
+@router.get("/recipes")
+def list_recipes(user: CurrentUser, db: DbSession) -> list[RecipeCard]:
+    """The signed-in user's own recipes as gallery cards, by title."""
+    return [card for card, _ in list_cards(db, Recipe.owner_id == user.id)]
+
+
+@router.get("/recipes/{address}")
+def get_recipe(address: str, user: CurrentUser, db: DbSession) -> RecipeDetail:
+    """The recipe at this address, if the user may read it. Only the code at the end counts."""
+    recipe = db.scalar(select(Recipe).where(Recipe.code == code_in(address), can_read(user)))
+    if recipe is None:
+        raise RecipeNotFound
+    return detail(db, recipe, user)
+
+
+@router.get("/recipes/{recipe_id}/image")
+def recipe_image(
+    recipe_id: RecipeId,
+    user: CurrentUser,
+    db: DbSession,
+    if_none_match: Annotated[str | None, Header()] = None,
+) -> Response:
+    """The recipe's photo, for whoever may read the recipe."""
+    return photo_response(db, and_(Recipe.id == recipe_id, can_read(user)), if_none_match)
 
 
 @router.get("/ingredient-items")
@@ -234,15 +273,15 @@ def list_ingredient_items(user: CurrentUser, db: DbSession) -> list[str]:
 
 @router.post("/recipes", status_code=status.HTTP_201_CREATED)
 def create_recipe(content: RecipeContent, user: CurrentUser, db: DbSession) -> RecipeDetail:
-    return _in_full(db, saving.create_recipe(db, user.id, content))
+    return detail(db, saving.create_recipe(db, user.id, content), user)
 
 
 @router.put("/recipes/{recipe_id}")
 def update_recipe(
     recipe_id: RecipeId, content: RecipeContent, user: CurrentUser, db: DbSession
 ) -> RecipeDetail:
-    """Replaces the whole content; the slug and the photo stay."""
-    return _in_full(db, saving.update_recipe(db, user.id, recipe_id, content))
+    """Replaces the whole content; the code and the photo stay."""
+    return detail(db, saving.update_recipe(db, user.id, recipe_id, content), user)
 
 
 @router.delete("/recipes/{recipe_id}", status_code=status.HTTP_204_NO_CONTENT)

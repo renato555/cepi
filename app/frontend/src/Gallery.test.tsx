@@ -6,11 +6,11 @@ import type { RecipeCard } from './api'
 
 let nextId = 1
 
-function recipe(slug: string, title: string, image = true): RecipeCard {
+function recipe(address: string, title: string, image = true): RecipeCard {
   const id = `00000000-0000-4000-8000-${String(nextId++).padStart(12, '0')}`
   return {
     id,
-    slug,
+    address,
     title,
     description: `About ${title}.`,
     servings: 2,
@@ -57,7 +57,7 @@ function renderGallery({ onSignedOut = () => {}, url = '/' }: { onSignedOut?: ()
             </>
           }
         />
-        <Route path="/recipes/:slug" element={<LocationProbe />} />
+        <Route path="/recipes/:address" element={<LocationProbe />} />
       </Routes>
     </MemoryRouter>,
   )
@@ -127,7 +127,7 @@ test("a card's title links to its detail page", async () => {
   renderGallery()
   const link = await screen.findByRole('link', { name: 'Creamy Garlic Prawn Linguine' })
   expect(link).toHaveAttribute('href', '/recipes/creamy-garlic-prawn-linguine')
-  expect(screen.getAllByRole('link')).toHaveLength(RECIPES.length) // nothing else to go to
+  expect(within(screen.getAllByRole('list')[0]).getAllByRole('link')).toHaveLength(RECIPES.length) // nothing else to go to
 
   fireEvent.click(screen.getByRole('link', { name: 'Creamy Garlic Prawn Linguine' }))
   expect(currentUrl()).toBe('/recipes/creamy-garlic-prawn-linguine')

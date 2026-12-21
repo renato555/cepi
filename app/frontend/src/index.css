@@ -164,6 +164,37 @@ button,
 
 /* Gallery */
 
+.tabs {
+  display: flex;
+  gap: 1.5rem;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 1.25rem;
+}
+
+.tabs a {
+  padding: 0.5rem 0;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.tabs a:hover {
+  color: inherit;
+}
+
+.tabs a[aria-current='page'] {
+  color: inherit;
+  border-bottom-color: var(--accent);
+}
+
+.recipe-owner {
+  margin: 0;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
 .recipe-grid {
   list-style: none;
   margin: 0;
@@ -307,6 +338,12 @@ button,
   font-size: 2rem;
   line-height: 1.2;
   margin: 0 0 0.5rem;
+}
+
+.detail-owner {
+  margin: 0 0 0.5rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .detail-description {
@@ -493,6 +530,48 @@ button,
   background: #c0392b;
   border-color: #c0392b;
   color: white;
+}
+
+.share-dialog {
+  box-sizing: border-box;
+  width: min(32rem, calc(100vw - 2rem));
+  max-width: none;
+}
+
+.share-dialog section {
+  margin-top: 1.25rem;
+}
+
+.share-dialog h3 {
+  font-size: 1rem;
+  margin: 0;
+}
+
+.share-dialog p.hint {
+  margin: 0 0 0.6rem;
+}
+
+.share-dialog button {
+  min-height: 2.5rem;
+}
+
+.share-person {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.6rem;
+}
+
+.share-dialog .apps {
+  margin: 0.25rem 0 0;
+}
+
+.share-dialog .apps li {
+  padding: 0.4rem 0;
+}
+
+.share-dialog .copyable {
+  margin-bottom: 0.6rem;
 }
 
 /* Recipe form */

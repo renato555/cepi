@@ -11,6 +11,7 @@ import {
   type ConnectedApps,
 } from './api'
 import ConfirmDialog from './ConfirmDialog'
+import Copyable from './Copyable'
 import { useLeaveWarning } from './leave-warning'
 import LeaveQuestion from './LeaveQuestion'
 
@@ -150,30 +151,6 @@ function ConnectClaude({ url }: { url: string }) {
         Then type <code>/mcp</code> in Claude Code, choose <strong>cepi</strong> and sign in.
       </p>
     </section>
-  )
-}
-
-function Copyable({ text, what }: { text: string; what: string }) {
-  const [copied, setCopied] = useState(false)
-
-  useEffect(() => {
-    if (!copied) return
-    const timer = setTimeout(() => setCopied(false), 2000)
-    return () => clearTimeout(timer)
-  }, [copied])
-
-  return (
-    <div className="copyable">
-      <code>{text}</code>
-      <button
-        type="button"
-        aria-label={copied ? 'Copied' : `Copy the ${what}`}
-        // Without permission nothing happens, and the text can still be selected.
-        onClick={() => navigator.clipboard?.writeText(text).then(() => setCopied(true), () => {})}
-      >
-        {copied ? 'Copied' : 'Copy'}
-      </button>
-    </div>
   )
 }
 

@@ -8,11 +8,12 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from starlette.routing import Route
 
-from cepi_api import auth, connected_apps, mcp_server, preferences, recipes
+from cepi_api import auth, connected_apps, mcp_server, preferences, recipes, sharing
 from cepi_api.config import get_settings
 from cepi_api.db import get_session
 from cepi_api.photos import PhotoError
 from cepi_api.saving import RecipeNotFound
+from cepi_api.sharing import ShareError
 
 
 @asynccontextmanager
@@ -22,9 +23,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
 
 
+sharing.keep_tokens_out_of_logs()
+
 app = FastAPI(title="CEPI API", lifespan=lifespan)
 app.include_router(auth.router)
 app.include_router(recipes.router)
+app.include_router(sharing.router)
 app.include_router(preferences.router)
 app.include_router(connected_apps.router)
 for path in mcp_server.PATHS:
@@ -37,7 +41,8 @@ def recipe_not_found(_request: Request, _error: RecipeNotFound) -> JSONResponse:
 
 
 @app.exception_handler(PhotoError)
-def photo_refused(_request: Request, error: PhotoError) -> JSONResponse:
+@app.exception_handler(ShareError)
+def refused(_request: Request, error: Exception) -> JSONResponse:
     return JSONResponse({"detail": str(error)}, status.HTTP_422_UNPROCESSABLE_CONTENT)
 
 

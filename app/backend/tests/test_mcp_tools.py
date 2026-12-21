@@ -2,6 +2,7 @@
 
 import json
 import logging
+from urllib.parse import urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
@@ -117,9 +118,10 @@ def test_a_created_recipe_is_the_one_the_app_shows(ana: User, claude: Claude) ->
     saved = claude("create_recipe", recipe=STEW)
     assert saved["title"] == "Bean Stew"
     assert saved["version"] == 1
-    assert saved["url"] == "http://localhost/recipes/bean-stew"
+    assert saved["url"].startswith("http://localhost/recipes/bean-stew-")
 
-    shown = signed_in_client(ana).get("/api/recipes/bean-stew").json()
+    # The link's path is the API's, with /api in front.
+    shown = signed_in_client(ana).get("/api" + urlsplit(saved["url"]).path).json()
     assert shown["id"] == saved["id"]
     assert {field: shown[field] for field in STEW} == STEW
 
@@ -155,7 +157,7 @@ def test_a_recipe_too_long_for_claude_to_read_is_refused(claude: Claude) -> None
 
 
 def test_search_finds_words_in_title_description_and_ingredients(ana, claude: Claude) -> None:
-    make_recipe(ana, "tuna-salad", ingredients=[{"item": "canned tuna"}, {"item": "bean"}])
+    salad = make_recipe(ana, "tuna-salad", ingredients=[{"item": "canned tuna"}, {"item": "bean"}])
     make_recipe(ana, "bean-stew", ingredients=[{"item": "bean"}, {"item": "onion"}])
     make_recipe(ana, "pasta", title="100% Pasta")
 
@@ -172,7 +174,7 @@ def test_search_finds_words_in_title_description_and_ingredients(ana, claude: Cl
     [entry] = claude("search_recipes", query="canned")["recipes"]
     assert entry["items"] == ["canned tuna", "bean"]
     assert entry["total_minutes"] == 75
-    assert entry["url"] == "http://localhost/recipes/tuna-salad"
+    assert entry["url"] == f"http://localhost/recipes/{salad.address}"
     assert set(entry) == {
         "id",
         "title",
@@ -207,7 +209,7 @@ def test_even_the_longest_entries_fit_in_what_claude_takes(ana: User, claude: Cl
     assert len(json.dumps(claude("search_recipes"))) < 100_000
 
 
-def test_update_replaces_the_content_and_keeps_address_and_photo(ana, claude: Claude) -> None:
+def test_update_replaces_the_content_and_keeps_code_and_photo(ana, claude: Claude) -> None:
     recipe = make_recipe(ana, "bean-stew", photo=("image/jpeg", b"photo"))
     read = claude("get_recipe", id=str(recipe.id))
     saved = claude(
@@ -217,9 +219,9 @@ def test_update_replaces_the_content_and_keeps_address_and_photo(ana, claude: Cl
         "id": read["id"],
         "version": read["version"] + 1,
         "title": "Chili",
-        "url": "http://localhost/recipes/bean-stew",
+        "url": f"http://localhost/recipes/chili-{recipe.code}",
     }
-    shown = signed_in_client(ana).get("/api/recipes/bean-stew").json()
+    shown = signed_in_client(ana).get(f"/api/recipes/{recipe.address}").json()
     assert shown["title"] == "Chili"
     assert shown["ingredients"] == STEW["ingredients"]
     assert shown["image_url"]

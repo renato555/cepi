@@ -1,5 +1,5 @@
-"""The recipes API: GET /api/recipes, /api/recipes/{slug} and /api/recipes/{id}/image, scoped to
-their owner."""
+"""The recipes API: GET /api/recipes, /api/recipes/{address} and /api/recipes/{id}/image, for the
+owner. `test_sharing` has the other readers."""
 
 import uuid
 from datetime import UTC, datetime
@@ -45,10 +45,10 @@ def test_list_has_only_the_users_own_recipes_as_cards(ana: User, ben: User) -> N
 
     cards = signed_in_client(ana).get("/api/recipes").json()
 
-    assert [c["slug"] for c in cards] == ["cold-salad", "tuna-pasta"]  # by title
+    assert [c["title"] for c in cards] == ["Cold Salad", "Tuna Pasta"]  # by title
     card = cards[1]
     assert card["id"] == str(pasta.id)
-    assert card["title"] == "Tuna Pasta"
+    assert card["address"] == f"tuna-pasta-{pasta.code}"
     assert card["description"] == "About tuna-pasta."
     assert card["servings"] == 2
     assert (card["prep_minutes"], card["cook_minutes"]) == (10, 65)
@@ -60,7 +60,7 @@ def test_list_has_only_the_users_own_recipes_as_cards(ana: User, ben: User) -> N
     assert cards[0]["total_time"] == "5 min"
     assert set(card) == {
         "id",
-        "slug",
+        "address",
         "title",
         "description",
         "servings",
@@ -171,12 +171,12 @@ def test_image_needs_a_session(ana: User) -> None:
     assert TestClient(app).get(f"/api/recipes/{recipe.id}/image").status_code == 401
 
 
-# --- GET /api/recipes/{slug} --------------------------------------------------------------------
+# --- GET /api/recipes/{address} -----------------------------------------------------------------
 
 
 def test_detail_needs_a_session(ana: User) -> None:
-    make_recipe(ana, "tuna-pasta")
-    assert TestClient(app).get("/api/recipes/tuna-pasta").status_code == 401
+    recipe = make_recipe(ana, "tuna-pasta")
+    assert TestClient(app).get(f"/api/recipes/{recipe.address}").status_code == 401
 
 
 def test_detail_in_full_with_groups_and_notes(ana: User) -> None:
@@ -216,13 +216,15 @@ def test_detail_in_full_with_groups_and_notes(ana: User) -> None:
     )
     client = signed_in_client(ana)
 
-    response = client.get("/api/recipes/tuna-pasta")
+    response = client.get(f"/api/recipes/{recipe.address}")
 
     assert response.status_code == 200
     body = response.json()
     assert body == {
         "id": str(recipe.id),
-        "slug": "tuna-pasta",
+        "address": f"tuna-pasta-{recipe.code}",
+        "mine": True,
+        "owner_name": "ana",
         "title": "Tuna Pasta",
         "description": "About tuna-pasta.",
         "servings": 2,
@@ -241,9 +243,9 @@ def test_detail_in_full_with_groups_and_notes(ana: User) -> None:
 
 
 def test_detail_without_notes_or_photo_leaves_notes_out(ana: User) -> None:
-    make_recipe(ana, "cold-salad", ingredients=[{"item": "cucumber"}, {"item": "salt"}])
+    recipe = make_recipe(ana, "cold-salad", ingredients=[{"item": "cucumber"}, {"item": "salt"}])
 
-    body = signed_in_client(ana).get("/api/recipes/cold-salad").json()
+    body = signed_in_client(ana).get(f"/api/recipes/{recipe.address}").json()
 
     assert "notes" not in body
     assert body["image_url"] is None
@@ -262,7 +264,7 @@ def test_replacing_a_recipes_lines_keeps_the_new_order(ana: User) -> None:
         )
         s.commit()
 
-    body = signed_in_client(ana).get("/api/recipes/cold-salad").json()
+    body = signed_in_client(ana).get(f"/api/recipes/{recipe.address}").json()
 
     assert [line["item"] for line in body["ingredients"]] == ["c", "a", "b"]
 
@@ -270,25 +272,31 @@ def test_replacing_a_recipes_lines_keeps_the_new_order(ana: User) -> None:
 def test_detail_of_a_missing_recipe_is_404(ana: User) -> None:
     make_recipe(ana, "tuna-pasta")
     client = signed_in_client(ana)
-    assert client.get("/api/recipes/no-such-recipe").status_code == 404
-    assert client.get("/api/recipes/Tuna-Pasta").status_code == 404
+    for address in ("no-such-recipe", "tuna-pasta", "tuna-pasta-zzzzzz", "tuna-pasta-", "%00"):
+        assert client.get(f"/api/recipes/{address}").status_code == 404, address
+
+
+def test_only_the_code_in_an_address_counts(ana: User) -> None:
+    recipe = make_recipe(ana, "tuna-pasta")
+    client = signed_in_client(ana)
+    for address in (recipe.code, f"old-name-{recipe.code}", f"Tuna-Pasta-{recipe.code.upper()}"):
+        body = client.get(f"/api/recipes/{address}").json()
+        assert (body["id"], body["address"]) == (str(recipe.id), recipe.address)
 
 
 def test_detail_of_another_users_recipe_is_404(ana: User, ben: User) -> None:
-    make_recipe(ben, "bens-secret-stew", photo=("image/jpeg", JPEG))
-    assert signed_in_client(ben).get("/api/recipes/bens-secret-stew").status_code == 200
+    bens = make_recipe(ben, "bens-secret-stew", photo=("image/jpeg", JPEG))
+    assert signed_in_client(ben).get(f"/api/recipes/{bens.address}").status_code == 200
 
-    response = signed_in_client(ana).get("/api/recipes/bens-secret-stew")
+    response = signed_in_client(ana).get(f"/api/recipes/{bens.address}")
 
     assert response.status_code == 404
     assert response.json() == {"detail": "Not found"}
 
 
-def test_detail_with_the_same_slug_for_two_users_gives_each_their_own(ana: User, ben: User) -> None:
-    mine = make_recipe(ana, "stew", title="Ana's Stew")
-    make_recipe(ben, "stew", title="Ben's Stew")
-
-    body = signed_in_client(ana).get("/api/recipes/stew").json()
-
-    assert body["id"] == str(mine.id)
-    assert body["title"] == "Ana's Stew"
+def test_recipes_with_the_same_title_have_their_own_addresses(ana: User, ben: User) -> None:
+    stews = [make_recipe(owner, "stew") for owner in (ana, ana, ben)]
+    assert len({stew.address for stew in stews}) == 3
+    client = signed_in_client(ana)
+    for stew in stews[:2]:
+        assert client.get(f"/api/recipes/{stew.address}").json()["id"] == str(stew.id)

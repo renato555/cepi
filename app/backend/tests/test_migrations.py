@@ -1,6 +1,7 @@
 """The migrations that change recipes, on databases with recipes from before them."""
 
 import json
+import re
 import uuid
 from collections.abc import Iterator
 
@@ -11,6 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from cepi_api import db
+from cepi_api.addresses import CODE_CHARACTERS, CODE_LENGTH
 
 OWNER = uuid.uuid4()
 MIXED = [
@@ -179,3 +181,24 @@ def test_0006_drops_the_old_wording_once_every_line_is_converted(
 
     assert query(lines) == [(0, "cucumber", "old"), (1, "salt", None)]
     assert query("SELECT DISTINCT text, quantity FROM recipe_ingredients") == [(None, None)]
+
+
+def test_0008_gives_every_recipe_a_code_and_its_downgrade_a_slug(
+    old_database: None, alembic_cfg: Config
+) -> None:
+    for slug in ("toast", "toast-2", "stew"):
+        insert_old_recipe(slug, "2", [])
+    command.upgrade(alembic_cfg, "0007")
+    ids = "SELECT id FROM recipes ORDER BY id"
+    before = query(ids)
+
+    command.upgrade(alembic_cfg, "0008")
+
+    codes = [code for (code,) in query("SELECT code FROM recipes")]
+    assert len(set(codes)) == 3
+    assert all(re.fullmatch(f"[{CODE_CHARACTERS}]{{{CODE_LENGTH}}}", code) for code in codes)
+    assert query(ids) == before
+
+    command.downgrade(alembic_cfg, "0007")
+
+    assert {slug for (slug,) in query("SELECT slug FROM recipes")} == {f"t-{c}" for c in codes}

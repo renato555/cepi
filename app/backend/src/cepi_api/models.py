@@ -21,6 +21,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.orderinglist import ordering_list
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from cepi_api.addresses import address
 from cepi_api.db import Base
 
 
@@ -69,16 +70,17 @@ class UserSession(Base):
 
 
 class Recipe(Base):
-    """One row per recipe, private to its owner. Recipes live only here, not in files."""
+    """One row per recipe. It belongs to one person; `recipes.can_read` says who else may read it.
+    Recipes live only here, not in files."""
 
     __tablename__ = "recipes"
-    __table_args__ = (UniqueConstraint("owner_id", "slug"),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    # No index of its own: the (owner_id, slug) unique index serves "this owner's recipes".
-    owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    # Made from the title when the recipe is created (`saving.slugify`), then fixed; used in URLs.
-    slug: Mapped[str] = mapped_column(String(200))
+    owner_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    # Finds the recipe in its address (`addresses`); never changes. Knowing it gives no access.
+    code: Mapped[str] = mapped_column(String(20), unique=True)
     title: Mapped[str] = mapped_column(Text)
     # Empty when the recipe has none.
     description: Mapped[str] = mapped_column(Text)
@@ -108,6 +110,10 @@ class Recipe(Base):
     image: Mapped["RecipeImage | None"] = relationship(
         back_populates="recipe", cascade="all, delete-orphan", passive_deletes=True
     )
+
+    @property
+    def address(self) -> str:
+        return address(self.title, self.code)
 
 
 class RecipeIngredient(Base):
@@ -154,6 +160,32 @@ class RecipeImage(Base):
     )
 
     recipe: Mapped[Recipe] = relationship(back_populates="image")
+
+
+class RecipeShare(Base):
+    """A person who may read the recipe: whoever signs in with this address, now or later."""
+
+    __tablename__ = "recipe_shares"
+    __table_args__ = (UniqueConstraint("recipe_id", "email"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    recipe_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("recipes.id", ondelete="CASCADE"))
+    # In lower case.
+    email: Mapped[str] = mapped_column(String(320), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RecipeLink(Base):
+    """The recipe's public link, while it is on: whoever has the token may read the recipe."""
+
+    __tablename__ = "recipe_links"
+
+    recipe_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("recipes.id", ondelete="CASCADE"), primary_key=True
+    )
+    # As it is in the link, not hashed: the owner can copy the link again.
+    token: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 # --- apps connected to CEPI (`oauth`) -------------------------------------------------------------
@@ -243,6 +275,8 @@ __all__ = [
     "Recipe",
     "RecipeImage",
     "RecipeIngredient",
+    "RecipeLink",
+    "RecipeShare",
     "User",
     "UserSession",
 ]

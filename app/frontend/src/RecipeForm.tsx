@@ -5,7 +5,8 @@ import {
   fetchRecipe,
   InvalidRecipeError,
   NotFoundError,
-  PhotoRefusedError,
+  recipePage,
+  RefusedError,
   removePhoto,
   setPhoto,
   SIGN_IN_URL,
@@ -53,15 +54,15 @@ type Load =
   | { kind: 'error'; message: string }
   | { kind: 'loaded'; recipe: RecipeDetail }
 
-/** `/recipes/:slug/edit` */
+/** `/recipes/:address/edit` */
 export function EditRecipe({ onSignedOut }: { onSignedOut: () => void }) {
-  const { slug = '' } = useParams()
+  const { address = '' } = useParams()
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
 
   useEffect(() => {
     let active = true
-    fetchRecipe(slug)
-      .then((recipe) => active && setLoad({ kind: 'loaded', recipe }))
+    fetchRecipe(address)
+      .then((recipe) => active && setLoad(recipe.mine ? { kind: 'loaded', recipe } : { kind: 'not-found' }))
       .catch((error: unknown) => {
         if (!active) return
         if (error instanceof SignedOutError) onSignedOut()
@@ -71,7 +72,7 @@ export function EditRecipe({ onSignedOut }: { onSignedOut: () => void }) {
     return () => {
       active = false
     }
-  }, [slug, onSignedOut])
+  }, [address, onSignedOut])
 
   if (load.kind === 'loaded') return <RecipeForm key={load.recipe.id} recipe={load.recipe} />
   return (
@@ -95,8 +96,6 @@ export function EditRecipe({ onSignedOut }: { onSignedOut: () => void }) {
 type Photo = { kind: 'saved'; url: string | null } | { kind: 'new'; url: string; file: File } | { kind: 'removed'; url: null }
 
 type Failure = { message: string; signedOut?: boolean }
-
-const pageOf = (slug: string) => `/recipes/${encodeURIComponent(slug)}`
 
 function RecipeForm({ recipe }: { recipe: RecipeDetail }) {
   const navigate = useNavigate()
@@ -203,13 +202,13 @@ function RecipeForm({ recipe }: { recipe: RecipeDetail }) {
     } catch (error) {
       const message = "The recipe is saved, but the change to its photo isn't."
       if (error instanceof SignedOutError) return fail({ message: `${message} You have been signed out.`, signedOut: true })
-      if (error instanceof PhotoRefusedError) return fail({ message }, { photo: error.message })
+      if (error instanceof RefusedError) return fail({ message }, { photo: error.message })
       return fail({ message: `${message} ${messageOf(error)}` })
     }
 
     allowLeaving()
     if (cameFrom === 'recipe') navigate(-1)
-    else navigate(pageOf(recipe.slug), { replace: true })
+    else navigate(recipePage(recipe.address), { replace: true })
   }
 
   /** What every input needs to show its problem. */
@@ -264,7 +263,7 @@ function RecipeForm({ recipe }: { recipe: RecipeDetail }) {
 
   return (
     <main className="page form-page">
-      <BackLink to={pageOf(recipe.slug)} from="recipe">
+      <BackLink to={recipePage(recipe.address)} from="recipe">
         Cancel
       </BackLink>
       <h1>Edit recipe</h1>

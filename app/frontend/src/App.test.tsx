@@ -12,7 +12,9 @@ const ana: User = {
 
 const LINGUINE: RecipeDetail = {
   id: '00000000-0000-4000-8000-000000000001',
-  slug: 'creamy-garlic-prawn-linguine',
+  address: 'creamy-garlic-prawn-linguine-k3v9x2',
+  mine: true,
+  owner_name: 'Ana Kovač',
   title: 'Creamy Garlic Prawn Linguine',
   description: 'Quick pasta with prawns in a garlic cream sauce.',
   servings: 2,
@@ -31,7 +33,7 @@ const LINGUINE: RecipeDetail = {
 
 const LINGUINE_CARD: RecipeCard = {
   id: LINGUINE.id,
-  slug: LINGUINE.slug,
+  address: LINGUINE.address,
   title: LINGUINE.title,
   description: LINGUINE.description,
   servings: LINGUINE.servings,
@@ -45,7 +47,7 @@ const LINGUINE_CARD: RecipeCard = {
 
 /**
  * Answers /api/me with `me` (null → 401), /api/recipes with `recipes` (none by default) and
- * /api/recipes/{slug} from them, and records every request.
+ * /api/recipes/{address} from them, and records every request.
  */
 function fakeApi(me: User | null, recipes: RecipeDetail[] = []) {
   let current = me
@@ -57,9 +59,9 @@ function fakeApi(me: User | null, recipes: RecipeDetail[] = []) {
       return Response.json({ detail: 'Not signed in' }, { status: 401 })
     }
     if (url === '/api/recipes') {
-      return Response.json(recipes.map((r) => (r.slug === LINGUINE.slug ? LINGUINE_CARD : r)))
+      return Response.json(recipes.map((r) => (r.address === LINGUINE.address ? LINGUINE_CARD : r)))
     }
-    const found = recipes.find((r) => url === `/api/recipes/${r.slug}`)
+    const found = recipes.find((r) => url === `/api/recipes/${r.address}`)
     if (found) return Response.json(found)
     if (url === '/api/auth/logout' && init?.method === 'POST') {
       current = null
@@ -175,7 +177,7 @@ test('a card opens the recipe, and Back returns to the gallery', async () => {
   render(<App />)
   fireEvent.click(await screen.findByRole('link', { name: LINGUINE.title }))
   expect(await screen.findByRole('heading', { level: 1, name: LINGUINE.title })).toBeInTheDocument()
-  expect(window.location.pathname).toBe('/recipes/creamy-garlic-prawn-linguine')
+  expect(window.location.pathname).toBe('/recipes/creamy-garlic-prawn-linguine-k3v9x2')
   expect(screen.getByRole('heading', { name: 'Notes' })).toBeInTheDocument()
 
   fireEvent.click(screen.getByRole('link', { name: 'Back' }))
@@ -184,7 +186,7 @@ test('a card opens the recipe, and Back returns to the gallery', async () => {
 })
 
 test('a direct link to a recipe opens it once signed in', async () => {
-  window.history.replaceState(null, '', '/recipes/creamy-garlic-prawn-linguine')
+  window.history.replaceState(null, '', '/recipes/creamy-garlic-prawn-linguine-k3v9x2')
   fakeApi(ana, [LINGUINE])
   render(<App />)
   expect(await screen.findByRole('heading', { level: 1, name: LINGUINE.title })).toBeInTheDocument()
@@ -210,7 +212,7 @@ test('there is no form for a new recipe', async () => {
 })
 
 test('Sign out from a form with unsaved changes asks first', async () => {
-  window.history.replaceState(null, '', `/recipes/${LINGUINE.slug}/edit`)
+  window.history.replaceState(null, '', `/recipes/${LINGUINE.address}/edit`)
   const fetchMock = fakeApi(ana, [LINGUINE])
   render(<App />)
   fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Toast' } })

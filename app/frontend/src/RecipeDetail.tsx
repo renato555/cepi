@@ -1,19 +1,25 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import {
+  copyRecipe,
   deleteRecipe,
   fetchRecipe,
   NotFoundError,
+  recipePage,
+  removeFromMyList,
   SignedOutError,
   type IngredientGroup,
   type IngredientLine,
   type RecipeDetail as Recipe,
+  type RecipeInFull,
 } from './api'
 import BackLink from './BackLink'
 import { useCameFrom, type CameFrom } from './came-from'
 import ConfirmDialog from './ConfirmDialog'
 import { writeLine } from './line'
 import RecipePhoto from './RecipePhoto'
+import SaveCopy from './SaveCopy'
+import ShareDialog from './ShareDialog'
 
 const MAX_SERVINGS = 100
 
@@ -28,28 +34,30 @@ type Props = {
   onSignedOut: () => void
 }
 
-/** `/recipes/:slug`: one recipe, with **Edit** and **Delete**. */
+/** `/recipes/:address`: one recipe. Its owner can change, share and delete it; others keep a copy. */
 export default function RecipeDetail({ onSignedOut }: Props) {
-  const { slug = '' } = useParams()
-  // Keyed by slug, so another recipe's page never shows the previous one while it loads.
-  const [load, setLoad] = useState<{ slug: string; load: Load } | null>(null)
-  const current: Load = load?.slug === slug ? load.load : { kind: 'loading' }
+  const { address = '' } = useParams()
+  // Keyed by address, so another recipe's page never shows the previous one while it loads.
+  const [load, setLoad] = useState<{ address: string; load: Load } | null>(null)
+  const current: Load = load?.address === address ? load.load : { kind: 'loading' }
+  const cameFrom = useCameFrom()
+  const inShared = current.kind === 'loaded' ? !current.recipe.mine : cameFrom === 'shared'
 
   useEffect(() => {
     let active = true
     window.scrollTo(0, 0)
-    fetchRecipe(slug)
-      .then((recipe) => active && setLoad({ slug, load: { kind: 'loaded', recipe } }))
+    fetchRecipe(address)
+      .then((recipe) => active && setLoad({ address, load: { kind: 'loaded', recipe } }))
       .catch((error: unknown) => {
         if (!active) return
         if (error instanceof SignedOutError) onSignedOut()
-        else if (error instanceof NotFoundError) setLoad({ slug, load: { kind: 'not-found' } })
-        else setLoad({ slug, load: { kind: 'error', message: String(error) } })
+        else if (error instanceof NotFoundError) setLoad({ address, load: { kind: 'not-found' } })
+        else setLoad({ address, load: { kind: 'error', message: String(error) } })
       })
     return () => {
       active = false
     }
-  }, [slug, onSignedOut])
+  }, [address, onSignedOut])
 
   const title = current.kind === 'loaded' ? current.recipe.title : null
   useEffect(() => {
@@ -62,8 +70,8 @@ export default function RecipeDetail({ onSignedOut }: Props) {
 
   return (
     <main className="page">
-      {/* Opened from a card, Back keeps the gallery's scroll position. */}
-      <BackLink to="/" from="gallery">
+      {/* Opened from a card, Back keeps the list's scroll position. */}
+      <BackLink to={inShared ? '/shared-with-you' : '/'} from={inShared ? 'shared' : 'gallery'}>
         Back
       </BackLink>
       {current.kind === 'loading' && <p className="status">Loading the recipe…</p>}
@@ -71,15 +79,77 @@ export default function RecipeDetail({ onSignedOut }: Props) {
       {current.kind === 'not-found' && (
         <section className="empty">
           <h2>Recipe not found</h2>
-          <p>There is no recipe at this address among yours.</p>
+          <p>There is no recipe at this address, or it isn't shared with you.</p>
         </section>
       )}
-      {current.kind === 'loaded' && <RecipeView recipe={current.recipe} onSignedOut={onSignedOut} />}
+      {current.kind === 'loaded' && (
+        <RecipeView recipe={current.recipe} shared={!current.recipe.mine}>
+          {current.recipe.mine ? (
+            <OwnerActions recipe={current.recipe} onSignedOut={onSignedOut} />
+          ) : (
+            <ReaderActions recipe={current.recipe} onSignedOut={onSignedOut} />
+          )}
+        </RecipeView>
+      )}
     </main>
   )
 }
 
-function RecipeView({ recipe, onSignedOut }: { recipe: Recipe } & Props) {
+function OwnerActions({ recipe, onSignedOut }: { recipe: Recipe } & Props) {
+  const [sharing, setSharing] = useState(false)
+  return (
+    <>
+      <Link
+        className="button-quiet"
+        to={`${recipePage(recipe.address)}/edit`}
+        state={{ from: 'recipe' } satisfies CameFrom}
+      >
+        Edit
+      </Link>
+      <button type="button" onClick={() => setSharing(true)}>
+        Share
+      </button>
+      <RemoveRecipe
+        label="Delete"
+        question={`Delete “${recipe.title}”?`}
+        remove={() => deleteRecipe(recipe.id)}
+        list="gallery"
+        onSignedOut={onSignedOut}
+      >
+        <p>The recipe and its photo will be gone for good, also for the people you share it with.</p>
+      </RemoveRecipe>
+      {sharing && <ShareDialog recipe={recipe} onClose={() => setSharing(false)} onSignedOut={onSignedOut} />}
+    </>
+  )
+}
+
+function ReaderActions({ recipe, onSignedOut }: { recipe: Recipe } & Props) {
+  return (
+    <>
+      <SaveCopy save={() => copyRecipe(recipe.id)} onSignedOut={onSignedOut} />
+      <RemoveRecipe
+        label="Remove"
+        question={`Remove “${recipe.title}” from your list?`}
+        remove={() => removeFromMyList(recipe.id)}
+        list="shared"
+        onSignedOut={onSignedOut}
+      >
+        <p>You can't open it any more, unless it is shared with you again. A copy you saved stays.</p>
+      </RemoveRecipe>
+    </>
+  )
+}
+
+type RecipeViewProps = {
+  recipe: RecipeInFull
+  /** Whether it is someone else's; then it says whose. */
+  shared: boolean
+  /** What the user can do with it. */
+  children: ReactNode
+}
+
+/** The recipe as the cook reads it. */
+export function RecipeView({ recipe, shared, children }: RecipeViewProps) {
   const notes = recipe.notes ?? []
   // How many the user cooks for; starts at the recipe's own number and isn't saved.
   const [servings, setServings] = useState(recipe.servings)
@@ -89,6 +159,7 @@ function RecipeView({ recipe, onSignedOut }: { recipe: Recipe } & Props) {
         <RecipePhoto url={recipe.image_url} className="detail-photo" loading="eager" />
         <div className="detail-intro">
           <h1>{recipe.title}</h1>
+          {shared && recipe.owner_name && <p className="detail-owner">Shared by {recipe.owner_name}</p>}
           {recipe.description && <p className="detail-description">{recipe.description}</p>}
           <dl className="detail-facts">
             <div>
@@ -104,16 +175,7 @@ function RecipeView({ recipe, onSignedOut }: { recipe: Recipe } & Props) {
               <dd>{recipe.cook_time}</dd>
             </div>
           </dl>
-          <div className="detail-actions">
-            <Link
-              className="button-quiet"
-              to={`/recipes/${encodeURIComponent(recipe.slug)}/edit`}
-              state={{ from: 'recipe' } satisfies CameFrom}
-            >
-              Edit
-            </Link>
-            <DeleteRecipe recipe={recipe} onSignedOut={onSignedOut} />
-          </div>
+          <div className="detail-actions">{children}</div>
         </div>
       </header>
 
@@ -147,19 +209,28 @@ function RecipeView({ recipe, onSignedOut }: { recipe: Recipe } & Props) {
   )
 }
 
-/** The **Delete** button and its question. Deleting is for good, so it always asks. */
-function DeleteRecipe({ recipe, onSignedOut }: { recipe: Recipe } & Props) {
+type RemoveRecipeProps = Props & {
+  label: string
+  question: string
+  remove: () => Promise<void>
+  /** The list the recipe is in, which is where to go afterwards. */
+  list: 'gallery' | 'shared'
+  children: ReactNode
+}
+
+/** A button that takes the recipe away from the user. There is no undo, so it always asks. */
+function RemoveRecipe({ label, question, remove, list, onSignedOut, children }: RemoveRecipeProps) {
   const navigate = useNavigate()
   const cameFrom = useCameFrom()
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  async function handleDelete() {
+  async function handleRemove() {
     setBusy(true)
     setError(null)
     try {
-      await deleteRecipe(recipe.id)
+      await remove()
     } catch (failure) {
       if (failure instanceof SignedOutError) return onSignedOut()
       // Not found: it is gone already, e.g. deleted in another tab.
@@ -169,30 +240,30 @@ function DeleteRecipe({ recipe, onSignedOut }: { recipe: Recipe } & Props) {
         return
       }
     }
-    // Don't leave the deleted recipe's page behind in the history.
-    if (cameFrom === 'gallery') navigate(-1)
-    else navigate('/', { replace: true })
+    // Don't leave the page of a recipe that is gone behind in the history.
+    if (cameFrom === list) navigate(-1)
+    else navigate(list === 'shared' ? '/shared-with-you' : '/', { replace: true })
   }
 
   return (
     <>
       <button type="button" onClick={() => setAsking(true)}>
-        Delete
+        {label}
       </button>
       {asking && (
         <ConfirmDialog
-          title={`Delete “${recipe.title}”?`}
-          confirm="Delete"
+          title={question}
+          confirm={label}
           cancel="Cancel"
           busy={busy}
-          onConfirm={handleDelete}
+          onConfirm={handleRemove}
           onCancel={() => {
             setAsking(false)
             setError(null)
           }}
         >
-          <p>The recipe and its photo will be gone for good.</p>
-          {error && <p role="alert">Couldn't delete it: {error}</p>}
+          {children}
+          {error && <p role="alert">That didn't work: {error}</p>}
         </ConfirmDialog>
       )}
     </>

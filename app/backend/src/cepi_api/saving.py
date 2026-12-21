@@ -4,8 +4,6 @@ The API's routes and the MCP's tools call these. Each one takes the owner, touch
 recipes, and commits. See docs/plans/recipe-editor.md, Solution → API and save logic.
 """
 
-import re
-import unicodedata
 import uuid
 from typing import Annotated, Self
 
@@ -13,9 +11,9 @@ from pydantic import BaseModel, Field, StringConstraints, model_validator
 from pydantic_core import PydanticCustomError
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from cepi_api.addresses import new_code
 from cepi_api.ingredients import (
     MAX_LINES,
     WRITE_CONFIG,
@@ -128,44 +126,10 @@ def ingredient_rows(content: RecipeContent) -> list[RecipeIngredient]:
     return rows
 
 
-# --- slugs --------------------------------------------------------------------------------------
-
-MAX_SLUG = 100
-# Letters that don't come apart into a plain letter and an accent.
-PLAIN_LETTERS = str.maketrans({"đ": "d", "ß": "ss", "ł": "l", "ø": "o", "æ": "ae", "œ": "oe"})
-
-
-def slugify(title: str) -> str:
-    """'Čobanac & Đuveč' → 'cobanac-duvec'."""
-    plain = unicodedata.normalize("NFKD", title.lower().translate(PLAIN_LETTERS))
-    plain = "".join(c for c in plain if not unicodedata.combining(c))
-    plain = re.sub(r"['’]", "", plain)
-    slug = re.sub(r"[^a-z0-9]+", "-", plain).strip("-")
-    if len(slug) > MAX_SLUG:
-        slug = slug[: MAX_SLUG + 1].rpartition("-")[0] or slug[:MAX_SLUG]
-    return slug or "recipe"
-
-
-def _free_slug(db: Session, owner_id: uuid.UUID, title: str) -> str:
-    base = slugify(title)
-    taken = set(
-        db.scalars(
-            select(Recipe.slug).where(
-                Recipe.owner_id == owner_id, Recipe.slug.startswith(base, autoescape=True)
-            )
-        )
-    )
-    slug, n = base, 1
-    while slug in taken:
-        n += 1
-        slug = f"{base}-{n}"
-    return slug
-
-
 # --- save, change, delete -----------------------------------------------------------------------
 
 
-def _lock_recipe(db: Session, owner_id: uuid.UUID, recipe_id: uuid.UUID) -> Recipe:
+def lock_recipe(db: Session, owner_id: uuid.UUID, recipe_id: uuid.UUID) -> Recipe:
     """The owner's recipe, locked so that two writes to it come one after the other."""
     recipe = db.scalar(
         select(Recipe).where(Recipe.id == recipe_id, Recipe.owner_id == owner_id).with_for_update()
@@ -186,22 +150,51 @@ def _fill(recipe: Recipe, content: RecipeContent) -> None:
     recipe.ingredients = ingredient_rows(content)
 
 
+def _add(db: Session, recipe: Recipe) -> Recipe:
+    """Save a new recipe under a code that no other recipe has."""
+    recipe.code = new_code()
+    while db.scalar(select(Recipe.id).where(Recipe.code == recipe.code)):
+        recipe.code = new_code()
+    db.add(recipe)
+    db.commit()
+    return recipe
+
+
 def create_recipe(db: Session, owner_id: uuid.UUID, content: RecipeContent) -> Recipe:
-    """Save a new recipe. Its slug comes from the title and never changes afterwards."""
-    attempts = 5
-    while True:
-        attempts -= 1
-        recipe = Recipe(owner_id=owner_id, slug=_free_slug(db, owner_id, content.title))
-        _fill(recipe, content)
-        try:
-            with db.begin_nested():
-                db.add(recipe)
-        except IntegrityError:  # another request took the slug in the meantime
-            if not attempts:
-                raise
-            continue
-        db.commit()
-        return recipe
+    """Save a new recipe."""
+    recipe = Recipe(owner_id=owner_id)
+    _fill(recipe, content)
+    return _add(db, recipe)
+
+
+def copy_recipe(db: Session, owner_id: uuid.UUID, source: Recipe) -> Recipe:
+    """Save the recipe as it is now, photo included, as a new one of this owner. The caller checks
+    that they may read it. The two have nothing to do with each other afterwards."""
+    copy = Recipe(
+        owner_id=owner_id,
+        title=source.title,
+        description=source.description,
+        servings=source.servings,
+        prep_minutes=source.prep_minutes,
+        cook_minutes=source.cook_minutes,
+        instructions=list(source.instructions),
+        notes=list(source.notes),
+        ingredients=[
+            RecipeIngredient(
+                group_name=line.group_name,
+                item=line.item,
+                amount=line.amount,
+                amount_max=line.amount_max,
+                unit=line.unit,
+                note=line.note,
+                optional=line.optional,
+            )
+            for line in source.ingredients
+        ],
+    )
+    if source.image:
+        copy.image = RecipeImage(content_type=source.image.content_type, data=source.image.data)
+    return _add(db, copy)
 
 
 def update_recipe(
@@ -212,11 +205,11 @@ def update_recipe(
     *,
     version: int | None = None,
 ) -> Recipe:
-    """Replace the recipe's whole content. Its slug and photo stay.
+    """Replace the recipe's whole content. Its code and photo stay.
 
     With `version`, only if that is still the recipe's version; raises `OutOfDate` otherwise.
     """
-    recipe = _lock_recipe(db, owner_id, recipe_id)
+    recipe = lock_recipe(db, owner_id, recipe_id)
     if version is not None and version != recipe.version:
         raise OutOfDate
     # The old lines go first: a new line in an old one's position would otherwise be merged with it.
@@ -231,7 +224,7 @@ def update_recipe(
 
 def delete_recipe(db: Session, owner_id: uuid.UUID, recipe_id: uuid.UUID) -> None:
     """Delete the recipe for good, with its lines and photo."""
-    db.delete(_lock_recipe(db, owner_id, recipe_id))
+    db.delete(lock_recipe(db, owner_id, recipe_id))
     db.commit()
 
 
@@ -241,7 +234,7 @@ def set_photo(db: Session, owner_id: uuid.UUID, recipe_id: uuid.UUID, upload: by
     Raises `photos.PhotoError` when the file can't be used.
     """
     photo = prepare_photo(upload)
-    _lock_recipe(db, owner_id, recipe_id)
+    lock_recipe(db, owner_id, recipe_id)
     values = {"content_type": STORED_TYPE, "data": photo}
     db.execute(
         insert(RecipeImage)
@@ -255,6 +248,6 @@ def set_photo(db: Session, owner_id: uuid.UUID, recipe_id: uuid.UUID, upload: by
 
 def remove_photo(db: Session, owner_id: uuid.UUID, recipe_id: uuid.UUID) -> None:
     """Remove the recipe's photo; fine when it has none."""
-    _lock_recipe(db, owner_id, recipe_id)
+    lock_recipe(db, owner_id, recipe_id)
     db.execute(delete(RecipeImage).where(RecipeImage.recipe_id == recipe_id))
     db.commit()

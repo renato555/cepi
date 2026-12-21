@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createBrowserRouter, Link, Outlet } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
-import { authErrorMessage, fetchMe, signOut, type User } from './api'
+import { authErrorMessage, fetchMe, signInUrl, signOut, type User } from './api'
 import ConnectApp from './ConnectApp'
-import Gallery from './Gallery'
+import Gallery, { SharedWithYou } from './Gallery'
 import Header from './Header'
 import Landing from './Landing'
 import { UnsavedChanges } from './leave-warning'
 import LeaveQuestion from './LeaveQuestion'
+import PublicRecipe, { PublicRecipePage } from './PublicRecipe'
 import RecipeDetail from './RecipeDetail'
 import { EditRecipe } from './RecipeForm'
 import Settings from './Settings'
@@ -59,8 +60,10 @@ export default function App() {
   switch (state.kind) {
     case 'loading':
       return null
-    case 'signed-out':
-      return <Landing error={authError} />
+    case 'signed-out': {
+      const token = publicToken()
+      return token === null ? <Landing error={authError} /> : <SignedOutReader token={token} authError={authError} />
+    }
     case 'signed-in':
       return <SignedIn user={state.user} onSignOut={handleSignOut} onSignedOut={handleSignedOut} />
     case 'error':
@@ -71,6 +74,28 @@ export default function App() {
         </main>
       )
   }
+}
+
+/** The token when the page that is open is a recipe's public link, which needs no signing in. */
+function publicToken(): string | null {
+  return /^\/shared\/([\w-]+)\/?$/.exec(window.location.pathname)?.[1] ?? null
+}
+
+function SignedOutReader({ token, authError }: { token: string; authError: string | null }) {
+  return (
+    <>
+      <header className="site-header">
+        <a className="brand" href="/">
+          CEPI
+        </a>
+      </header>
+      <PublicRecipe token={token} notice={authError}>
+        <a className="button-quiet" href={signInUrl()}>
+          Sign in to save a copy
+        </a>
+      </PublicRecipe>
+    </>
+  )
 }
 
 type SignedInProps = {
@@ -89,8 +114,10 @@ function SignedIn({ user, onSignOut, onSignedOut }: SignedInProps) {
         element: <Layout user={user} onSignOut={onSignOut} />,
         children: [
           { path: '/', element: <Gallery onSignedOut={onSignedOut} /> },
-          { path: '/recipes/:slug', element: <RecipeDetail onSignedOut={onSignedOut} /> },
-          { path: '/recipes/:slug/edit', element: <EditRecipe onSignedOut={onSignedOut} /> },
+          { path: '/recipes/:address', element: <RecipeDetail onSignedOut={onSignedOut} /> },
+          { path: '/recipes/:address/edit', element: <EditRecipe onSignedOut={onSignedOut} /> },
+          { path: '/shared-with-you', element: <SharedWithYou onSignedOut={onSignedOut} /> },
+          { path: '/shared/:token', element: <PublicRecipePage onSignedOut={onSignedOut} /> },
           { path: '/settings', element: <Settings onSignedOut={onSignedOut} /> },
           { path: '/connect', element: <ConnectApp user={user} onSignedOut={onSignedOut} /> },
           { path: '*', element: <PageNotFound /> },

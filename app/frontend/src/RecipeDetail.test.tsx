@@ -8,7 +8,9 @@ const line = (item: string, amount?: number, unit?: string) => ({ item, amount, 
 
 const LINGUINE: Recipe = {
   id: '00000000-0000-4000-8000-000000000001',
-  slug: 'creamy-garlic-prawn-linguine',
+  address: 'creamy-garlic-prawn-linguine-k3v9x2',
+  mine: true,
+  owner_name: 'Ana Kovač',
   title: 'Creamy Garlic Prawn Linguine',
   description: 'Quick pasta with prawns in a garlic cream sauce.',
   servings: 2,
@@ -28,7 +30,9 @@ const LINGUINE: Recipe = {
 
 const POKE: Recipe = {
   id: '00000000-0000-4000-8000-000000000002',
-  slug: 'salmon-poke-bowl',
+  address: 'salmon-poke-bowl-w7tq4m',
+  mine: true,
+  owner_name: 'Ana Kovač',
   title: 'Salmon Poke Bowl',
   description: 'Sweet and sour salmon over rice.',
   servings: 4,
@@ -46,7 +50,7 @@ const POKE: Recipe = {
   image_url: null,
 }
 
-/** Answers GET /api/recipes/{slug} with `answer` (a recipe or a status code). */
+/** Answers GET /api/recipes/{address} with `answer` (a recipe or a status code). */
 function serve(answer: Recipe | number) {
   const fetchMock = vi.fn(async () =>
     typeof answer === 'number' ? new Response(null, { status: answer }) : Response.json(answer),
@@ -68,7 +72,7 @@ function renderDetail({
     <MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}>
       <Routes>
         <Route path="/" element={<GalleryProbe />} />
-        <Route path="/recipes/:slug" element={<RecipeDetail onSignedOut={onSignedOut} />} />
+        <Route path="/recipes/:address" element={<RecipeDetail onSignedOut={onSignedOut} />} />
       </Routes>
     </MemoryRouter>,
   )
@@ -245,7 +249,7 @@ test('Edit goes to the form', async () => {
   renderDetail()
   expect(await screen.findByRole('link', { name: 'Edit' })).toHaveAttribute(
     'href',
-    '/recipes/creamy-garlic-prawn-linguine/edit',
+    '/recipes/creamy-garlic-prawn-linguine-k3v9x2/edit',
   )
 })
 

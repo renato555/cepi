@@ -9,10 +9,11 @@ from helpers import make_recipe, signed_in_client
 from PIL import Image
 from sqlalchemy import func, select
 
-from cepi_api import db, saving
+from cepi_api import db
+from cepi_api.addresses import slugify
 from cepi_api.main import app
 from cepi_api.models import Recipe, RecipeImage, RecipeIngredient, User
-from cepi_api.saving import RecipeContent, slugify
+from cepi_api.saving import RecipeContent
 
 STEW = {
     "title": "Bean Stew",
@@ -71,11 +72,11 @@ def test_a_created_recipe_reads_back_as_written(ana: User) -> None:
 
     assert response.status_code == 201
     created = response.json()
-    assert created["slug"] == "bean-stew"
+    assert created["address"].startswith("bean-stew-")
     assert (created["prep_time"], created["cook_time"]) == ("15 min", "1 hr 15 min")
     assert created["image_url"] is None
     assert {key: created[key] for key in STEW} == STEW
-    assert client.get("/api/recipes/bean-stew").json() == created
+    assert client.get(f"/api/recipes/{created['address']}").json() == created
     assert [card["id"] for card in client.get("/api/recipes").json()] == [created["id"]]
 
 
@@ -146,7 +147,7 @@ def test_writing_needs_a_session(ana: User) -> None:
     assert (count(Recipe), count(RecipeImage)) == (1, 1)
 
 
-# --- slugs --------------------------------------------------------------------------------------
+# --- addresses----------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -167,46 +168,22 @@ def test_slugify(title: str, slug: str) -> None:
     assert slugify(title) == slug
 
 
-def test_a_taken_slug_gets_a_number(ana: User, ben: User) -> None:
-    client = signed_in_client(ana)
-
-    def slug_of(title: str) -> str:
-        return client.post("/api/recipes", json={**SMALLEST, "title": title}).json()["slug"]
-
-    assert [slug_of("Toast"), slug_of("Toast!"), slug_of("toast")] == [
-        "toast",
-        "toast-2",
-        "toast-3",
-    ]
-    # Another user's slugs don't count.
-    bens = signed_in_client(ben).post("/api/recipes", json=SMALLEST).json()
-    assert bens["slug"] == "toast"
-
-
-def test_a_slug_taken_at_the_same_moment_is_retried(
-    ana: User, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    make_recipe(ana, "toast")
-    real, calls = saving._free_slug, []
-
-    def late(*args: object) -> str:
-        calls.append(args)
-        return "toast" if len(calls) == 1 else real(*args)
-
-    monkeypatch.setattr(saving, "_free_slug", late)
+def test_a_taken_code_is_not_used_again(ana: User, monkeypatch: pytest.MonkeyPatch) -> None:
+    taken = make_recipe(ana, "toast").code
+    codes = iter([taken, taken, "k3v9x2"])
+    monkeypatch.setattr("cepi_api.saving.new_code", lambda: next(codes))
     created = signed_in_client(ana).post("/api/recipes", json=SMALLEST)
-    assert created.json()["slug"] == "toast-2"
-    assert (count(Recipe), count(RecipeIngredient)) == (2, 2)
+    assert created.json()["address"] == "toast-k3v9x2"
 
 
 # --- change -------------------------------------------------------------------------------------
 
 
-def test_an_update_replaces_the_content_and_keeps_slug_and_photo(ana: User) -> None:
+def test_an_update_replaces_the_content_and_keeps_the_code_and_photo(ana: User) -> None:
     client = signed_in_client(ana)
     old = client.post("/api/recipes", json=STEW).json()
     client.put(f"/api/recipes/{old['id']}/image", content=image_file())
-    photo = client.get("/api/recipes/bean-stew").json()["image_url"]
+    photo = client.get(f"/api/recipes/{old['address']}").json()["image_url"]
     base = STEW["ingredients"][1]
     changed = {
         **STEW,
@@ -220,8 +197,12 @@ def test_an_update_replaces_the_content_and_keeps_slug_and_photo(ana: User) -> N
     assert response.status_code == 200
     updated = response.json()
     assert {key: updated[key] for key in changed} == changed
-    assert (updated["id"], updated["slug"], updated["image_url"]) == (old["id"], "bean-stew", photo)
-    assert client.get("/api/recipes/bean-stew").json() == updated
+    assert (updated["id"], updated["image_url"]) == (old["id"], photo)
+    # The readable part follows the title; the old address still works.
+    code = old["address"].removeprefix("bean-stew-")
+    assert updated["address"] == f"smoky-bean-stew-{code}"
+    for address in (old["address"], updated["address"]):
+        assert client.get(f"/api/recipes/{address}").json() == updated
     assert count(RecipeIngredient) == 3
 
 
@@ -238,7 +219,7 @@ def test_an_update_clears_what_the_old_lines_had(ana: User) -> None:
 
     client.put(f"/api/recipes/{recipe.id}", json=SMALLEST)
 
-    body = client.get("/api/recipes/toast").json()
+    body = client.get(f"/api/recipes/{recipe.address}").json()
     assert body["ingredients"] == [{"item": "bread", "optional": False}]
     assert "notes" not in body
     with db._session_factory()() as s:
@@ -251,22 +232,22 @@ def test_a_refused_update_changes_nothing(ana: User) -> None:
     old = client.post("/api/recipes", json=STEW).json()
     response = client.put(f"/api/recipes/{old['id']}", json={**STEW, "instructions": []})
     assert response.status_code == 422
-    assert client.get("/api/recipes/bean-stew").json() == old
+    assert client.get(f"/api/recipes/{old['address']}").json() == old
 
 
 # --- delete -------------------------------------------------------------------------------------
 
 
 def test_delete_removes_the_recipe_its_lines_and_its_photo(ana: User) -> None:
-    make_recipe(ana, "keep", photo=("image/png", b"photo"))
+    keep = make_recipe(ana, "keep", photo=("image/png", b"photo"))
     gone = make_recipe(ana, "gone", photo=("image/png", b"photo"))
     client = signed_in_client(ana)
 
     response = client.delete(f"/api/recipes/{gone.id}")
 
     assert (response.status_code, response.content) == (204, b"")
-    assert client.get("/api/recipes/gone").status_code == 404
-    assert [card["slug"] for card in client.get("/api/recipes").json()] == ["keep"]
+    assert client.get(f"/api/recipes/{gone.address}").status_code == 404
+    assert [card["id"] for card in client.get("/api/recipes").json()] == [str(keep.id)]
     assert (count(RecipeIngredient), count(RecipeImage)) == (1, 1)
     assert client.delete(f"/api/recipes/{gone.id}").status_code == 404
 
@@ -280,18 +261,18 @@ def test_a_photo_is_stored_replaced_and_removed(ana: User) -> None:
     url = f"/api/recipes/{recipe.id}/image"
 
     assert client.put(url, content=image_file("PNG")).status_code == 204
-    first = client.get("/api/recipes/stew").json()["image_url"]
+    first = client.get(f"/api/recipes/{recipe.address}").json()["image_url"]
     response = client.get(first)
     assert response.headers["content-type"] == "image/jpeg"
     assert Image.open(io.BytesIO(response.content)).size == (40, 30)
 
     assert client.put(url, content=image_file("WEBP", "blue")).status_code == 204
-    second = client.get("/api/recipes/stew").json()["image_url"]
+    second = client.get(f"/api/recipes/{recipe.address}").json()["image_url"]
     assert second != first
     assert client.get(second).content != response.content
 
     assert client.delete(url).status_code == 204
-    assert client.get("/api/recipes/stew").json()["image_url"] is None
+    assert client.get(f"/api/recipes/{recipe.address}").json()["image_url"] is None
     assert client.delete(url).status_code == 204  # already gone is fine
 
 
@@ -316,7 +297,7 @@ def test_a_refused_photo_keeps_the_old_one(ana: User, monkeypatch: pytest.Monkey
 def test_no_write_reaches_another_users_recipe(ana: User, ben: User) -> None:
     bens = make_recipe(ben, "stew", photo=("image/png", b"photo"))
     ben_client, ana_client = signed_in_client(ben), signed_in_client(ana)
-    before = ben_client.get("/api/recipes/stew").json()
+    before = ben_client.get(f"/api/recipes/{bens.address}").json()
 
     for recipe_id in (bens.id, uuid.uuid4(), "not-an-id"):
         url = f"/api/recipes/{recipe_id}"
@@ -329,7 +310,7 @@ def test_no_write_reaches_another_users_recipe(ana: User, ben: User) -> None:
             # The same answer whether it is someone else's or doesn't exist.
             assert (response.status_code, response.json()) == (404, {"detail": "Not found"})
 
-    assert ben_client.get("/api/recipes/stew").json() == before
+    assert ben_client.get(f"/api/recipes/{bens.address}").json() == before
     assert ben_client.get(before["image_url"]).content == b"photo"
 
 
