@@ -6,6 +6,7 @@ from collections.abc import Callable
 import pytest
 from fastapi.testclient import TestClient
 from helpers import (
+    TODAY,
     FakeImageModel,
     at_once,
     image_file,
@@ -116,11 +117,15 @@ def test_an_invitation_gives_nothing_until_it_is_accepted(
     # It is only for Ben.
     for other in (ana, cleo):
         url = f"/api/invitations/{invitation['id']}"
-        assert signed_in_client(other).post(f"{url}/accept").status_code == 404
+        assert (
+            signed_in_client(other).post(f"{url}/accept", json={"today": TODAY}).status_code == 404
+        )
         assert signed_in_client(other).delete(url).status_code == 204
     assert received(ben) == [invitation]
 
-    accepted = signed_in_client(ben).post(f"/api/invitations/{invitation['id']}/accept")
+    accepted = signed_in_client(ben).post(
+        f"/api/invitations/{invitation['id']}/accept", json={"today": TODAY}
+    )
 
     assert [member["name"] for member in accepted.json()["members"]] == ["ben", "ana"]
     assert accepted.json()["invitations"] == []
@@ -128,7 +133,9 @@ def test_an_invitation_gives_nothing_until_it_is_accepted(
     assert can_load(ben, stew) and can_load(ana, soup)
     assert not can_load(cleo, stew)
     assert received(ben) == []
-    again = signed_in_client(ben).post(f"/api/invitations/{invitation['id']}/accept")
+    again = signed_in_client(ben).post(
+        f"/api/invitations/{invitation['id']}/accept", json={"today": TODAY}
+    )
     assert again.status_code == 404
     check_homes()
 
@@ -147,7 +154,9 @@ def test_an_invitation_waits_for_someone_who_signs_in_later(ana: User, stew: Rec
 
     [invitation] = received(dora)
     assert not can_load(dora, stew)
-    signed_in_client(dora).post(f"/api/invitations/{invitation['id']}/accept")
+    signed_in_client(dora).post(
+        f"/api/invitations/{invitation['id']}/accept", json={"today": TODAY}
+    )
     assert can_load(dora, stew)
 
 
@@ -168,7 +177,9 @@ def test_declining_and_withdrawing(ana: User, ben: User, cleo: User, stew: Recip
     assert len(received(cleo)) == 1
     assert signed_in_client(ben).delete(url).json()["invitations"] == []
     assert received(cleo) == []
-    late = signed_in_client(cleo).post(f"/api/invitations/{sent['id']}/accept")
+    late = signed_in_client(cleo).post(
+        f"/api/invitations/{sent['id']}/accept", json={"today": TODAY}
+    )
     assert late.status_code == 404
     assert not can_load(cleo, stew)
 
@@ -205,7 +216,7 @@ def test_someone_who_lives_with_others_has_to_leave_first(
     [invitation] = received(ben)
     url = f"/api/invitations/{invitation['id']}/accept"
 
-    refused = signed_in_client(ben).post(url)
+    refused = signed_in_client(ben).post(url, json={"today": TODAY})
 
     assert refused.status_code == 422
     assert "Leave it first" in refused.json()["detail"]
@@ -213,7 +224,7 @@ def test_someone_who_lives_with_others_has_to_leave_first(
     assert not can_load(ben, stew)
 
     move_out(ben)
-    assert signed_in_client(ben).post(url).status_code == 200
+    assert signed_in_client(ben).post(url, json={"today": TODAY}).status_code == 200
     assert names(ana) == ["ana", "ben"]
     assert names(cleo) == ["cleo"]
     check_homes()
@@ -242,7 +253,7 @@ def test_household_routes_need_a_session(ana: User) -> None:
         nobody.delete(f"/api/household/invitations/{some_id}"),
         nobody.delete(f"/api/household/members/{ana.id}"),
         nobody.get("/api/invitations"),
-        nobody.post(f"/api/invitations/{some_id}/accept"),
+        nobody.post(f"/api/invitations/{some_id}/accept", json={"today": TODAY}),
         nobody.delete(f"/api/invitations/{some_id}"),
     ):
         assert response.status_code == 401
@@ -430,7 +441,9 @@ def test_sharing_stays_as_it_is_whoever_joins_or_leaves(
 
 def accepting(user: User, invitation_id: str) -> Callable[[], int]:
     client = signed_in_client(user)
-    return lambda: client.post(f"/api/invitations/{invitation_id}/accept").status_code
+    return lambda: (
+        client.post(f"/api/invitations/{invitation_id}/accept", json={"today": TODAY}).status_code
+    )
 
 
 def leaving(user: User, person: User | None = None) -> Callable[[], int]:

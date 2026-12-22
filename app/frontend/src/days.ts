@@ -20,6 +20,11 @@ export function addDays(day: string, count: number): string {
   return new Date(Date.parse(`${day}T00:00:00Z`) + count * DAY_MS).toISOString().slice(0, 10)
 }
 
+/** The Monday of the day's week. */
+export function mondayOf(day: string): string {
+  return addDays(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7))
+}
+
 const LONG = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
 const SHORT = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
 const YEAR = new Intl.DateTimeFormat('en-GB', { dateStyle: 'full', timeZone: 'UTC' })
@@ -35,6 +40,17 @@ export function nearName(day: string): string | null {
 /** "Tuesday 22 December", with the year when it isn't this one. */
 export function writeDay(day: string): string {
   return (day.slice(0, 4) === today().slice(0, 4) ? LONG : YEAR).format(Date.parse(day))
+}
+
+const RANGE = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })
+const RANGE_YEAR = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' })
+
+/** "21–27 December", with the year when it isn't all in this one. */
+export function writeWeek(monday: string): string {
+  const sunday = addDays(monday, 6)
+  const year = today().slice(0, 4)
+  const format = monday.startsWith(year) && sunday.startsWith(year) ? RANGE : RANGE_YEAR
+  return format.formatRange(Date.parse(monday), Date.parse(sunday))
 }
 
 /** "Tue 22 Dec" */

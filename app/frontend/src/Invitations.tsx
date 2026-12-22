@@ -9,6 +9,7 @@ import {
   type Household,
   type Invitation,
 } from './api'
+import { today } from './days'
 
 const LIST = new Intl.ListFormat('en-GB', { type: 'conjunction' })
 
@@ -24,6 +25,10 @@ export function WhatMembersSee() {
       <li>
         Everyone in a household shares one pantry, and they and their Claudes can change it. Whoever joins brings along
         what is in their own; what the household already has stays as it is. Whoever leaves starts with an empty one.
+      </li>
+      <li>
+        Everyone in a household shares one meal plan too. Whoever joins brings along the meals they planned from that
+        day on, next to the household's; their earlier ones are dropped. Whoever leaves starts with an empty one.
       </li>
       <li>Only you can change your recipes and your preferences, and you can leave at any time.</li>
     </ul>
@@ -184,7 +189,7 @@ function InvitationDialog({ invitation, onAnswered, onClose, onSignedOut }: Dial
           type="button"
           className="button"
           disabled={busy}
-          onClick={() => void answer(() => acceptInvitation(invitation.id))}
+          onClick={() => void answer(() => acceptInvitation(invitation.id, today()))}
         >
           Accept
         </button>

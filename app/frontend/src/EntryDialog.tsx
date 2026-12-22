@@ -26,6 +26,8 @@ type Props = {
   entry?: LogEntry
   /** The day for a new entry. */
   day: string
+  /** The name a new entry starts with. */
+  name?: string
   onClose: () => void
   /** Called with the entry's day once it is saved. */
   onSaved: (day: string) => void
@@ -50,8 +52,8 @@ function numbersIn(typed: typeof NOTHING_TYPED): SomeNutrition {
 }
 
 /** Adds an entry to the log, or corrects one. */
-export default function EntryDialog({ entry, day: initialDay, onClose, onSaved, onSignedOut }: Props) {
-  const [name, setName] = useState(entry?.name ?? '')
+export default function EntryDialog({ entry, day: initialDay, name: initialName = '', onClose, onSaved, onSignedOut }: Props) {
+  const [name, setName] = useState(entry?.name ?? initialName)
   const [day, setDay] = useState(entry?.day ?? initialDay)
   const [nutrition, setNutrition] = useState(() => toTyped(entry?.nutrition ?? null))
   // Only when it comes from a recipe.

@@ -381,3 +381,58 @@ test('Ate this refuses unreadable servings and says when logging fails', async (
   await waitFor(() => expect(dialog.getByRole('alert')).toHaveTextContent('This recipe is gone'))
   expect(sent).toHaveLength(2)
 })
+
+// --- Add to plan ----------------------------------------------------------------------------------
+
+test('Add to plan puts the recipe on a day, with the servings to cook or as leftovers', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 22, 0, 30) })
+  try {
+    const sent = [] as unknown[]
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method !== 'PATCH') return Response.json(LINGUINE)
+        sent.push([url, JSON.parse(String(init.body))])
+        return Response.json({ added: [], changed: [], removed: [], not_found: [] })
+      }),
+    )
+    renderDetail()
+    fireEvent.click(await screen.findByRole('button', { name: 'Add to plan' }))
+    const dialog = within(screen.getByRole('dialog', { name: `Plan “${LINGUINE.title}”` }))
+    expect(dialog.queryByLabelText('What')).toBeNull()
+    expect(dialog.getByLabelText('Day')).toHaveValue('2026-12-22')
+    expect(dialog.getByLabelText('Servings to cook')).toHaveValue('2')
+    fireEvent.change(dialog.getByLabelText('Day'), { target: { value: '2026-12-23' } })
+    fireEvent.change(dialog.getByLabelText('Servings to cook'), { target: { value: '4' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Add' }))
+    expect(await screen.findByText(/Planned for tomorrow/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'See the plan' })).toHaveAttribute('href', '/plan/2026-12-23')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add to plan' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /Leftovers/ }))
+    expect(screen.queryByLabelText('Servings to cook')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    await waitFor(() => expect(sent).toHaveLength(2))
+    const recipe = { recipe_id: LINGUINE.id, label: 'dinner' }
+    expect(sent).toEqual([
+      ['/api/plan', { add: [{ ...recipe, day: '2026-12-23', leftovers: false, servings: 4 }] }],
+      ['/api/plan', { add: [{ ...recipe, day: '2026-12-22', leftovers: true }] }],
+    ])
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('a recipe from outside the household has to be saved as a copy before it can be planned', async () => {
+  serve({ ...LINGUINE, mine: false, in_household: false })
+  renderDetail()
+  expect(await screen.findByRole('button', { name: 'Save a copy' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Add to plan' })).toBeNull()
+})
+
+test('opened from the plan, Back goes there', async () => {
+  serve(LINGUINE)
+  renderDetail({ entries: [{ pathname: '/recipes/x', state: { from: 'plan' } }] })
+  await screen.findByRole('heading', { level: 1 })
+  expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/plan')
+})

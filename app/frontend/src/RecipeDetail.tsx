@@ -13,6 +13,7 @@ import {
   type RecipeDetail as Recipe,
   type RecipeInFull,
 } from './api'
+import AddToPlan from './AddToPlan'
 import AteThis from './AteThis'
 import BackLink from './BackLink'
 import { useCameFrom, type CameFrom } from './came-from'
@@ -107,9 +108,15 @@ export default function RecipeDetail({ onSignedOut }: Props) {
   return (
     <main className="page">
       {/* Opened from a card, Back keeps the list's scroll position. */}
-      <BackLink to={inShared ? '/shared-with-you' : '/'} from={inShared ? 'shared' : 'gallery'}>
-        Back
-      </BackLink>
+      {cameFrom === 'plan' ? (
+        <BackLink to="/plan" from="plan">
+          Back
+        </BackLink>
+      ) : (
+        <BackLink to={inShared ? '/shared-with-you' : '/'} from={inShared ? 'shared' : 'gallery'}>
+          Back
+        </BackLink>
+      )}
       {current.kind === 'loading' && <p className="status">Loading the recipe…</p>}
       {current.kind === 'error' && <p role="alert">Couldn't load this recipe: {current.message}</p>}
       {current.kind === 'not-found' && (
@@ -131,6 +138,8 @@ export default function RecipeDetail({ onSignedOut }: Props) {
           }
         >
           <AteThis key={current.recipe.id} recipe={current.recipe} onSignedOut={onSignedOut} />
+          {/* Others have to save a copy first, so that everyone in the household can open it. */}
+          {current.recipe.in_household && <AddToPlan recipe={current.recipe} onSignedOut={onSignedOut} />}
           {current.recipe.mine ? (
             <OwnerActions recipe={current.recipe} onSignedOut={onSignedOut} />
           ) : (

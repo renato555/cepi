@@ -1,7 +1,7 @@
 ---
 name: week
-description: Plan meals for the full week. Ask about dietary constraints and available cook time, use what is in the household's pantry, then draft a 5–7 dinner plan that balances protein variety and ingredient reuse, and ends with a consolidated shopping list cross-referenced against the local market. Use this when the user wants to plan ahead and minimize shopping trips.
-allowed-tools: Read Glob Grep Bash mcp__konzum__search_items mcp__cepi__search_recipes mcp__cepi__get_recipe mcp__cepi__get_preferences mcp__cepi__create_recipe mcp__cepi__get_pantry
+description: Plan meals for the full week. Ask about dietary constraints and available cook time, use what is in the household's pantry, then draft a 5–7 dinner plan that balances protein variety and ingredient reuse, and can be saved in the household's meal plan, and ends with a consolidated shopping list cross-referenced against the local market. Use this when the user wants to plan ahead and minimize shopping trips.
+allowed-tools: Read Glob Grep Bash mcp__konzum__search_items mcp__cepi__search_recipes mcp__cepi__get_recipe mcp__cepi__get_preferences mcp__cepi__create_recipe mcp__cepi__get_pantry mcp__cepi__get_meal_plan
 ---
 
 # Skill: /week — Weekly Meal Plan
@@ -10,9 +10,10 @@ You are helping the user plan meals for the full week. The goal is a balanced, r
 
 ## Process
 
-1. **Look at what CEPI knows**: read the food preferences (`get_preferences`) and the household's pantry (`get_pantry`), and look through the saved recipes (`search_recipes`) with the `cepi` MCP.
+1. **Look at what CEPI knows**: read the food preferences (`get_preferences`) and the household's pantry (`get_pantry`), and look through the saved recipes (`search_recipes`) with the `cepi` MCP. Read what the household has already planned for those days (`get_meal_plan`), and say what is there: plan around it, unless the user wants it changed.
 
-2. **Ask clarifying questions** upfront; skip what the preferences and the pantry already answer:
+2. **Ask clarifying questions** upfront; skip what the preferences, the pantry and the plan already answer:
+   - Which days, when it is not clear?
    - How many people? Any dietary constraints?
    - Which meals to plan (dinners only, or also lunches)?
    - How much time available on weekdays vs. weekends?
@@ -24,6 +25,7 @@ You are helping the user plan meals for the full week. The goal is a balanced, r
    - Protein variety (not chicken every day)
    - At least one quick meal (<30 min) for busy weekdays
    - Ingredient overlap across meals to reduce waste (e.g. use the same spinach in two recipes)
+   - Cooking once and eating twice where it suits the user: more servings on the first day, leftovers on a later one
    - Saved recipes and dishes the user mentions or already likes, where they fit
 
 4. **Present the plan** as a simple table, with a link for every saved recipe:
@@ -32,18 +34,22 @@ You are helping the user plan meals for the full week. The goal is a balanced, r
 
 5. **Refine** — iterate based on feedback until the user is happy with the plan.
 
-6. **Generate a shopping list** — once the plan is confirmed, produce a consolidated shopping list. Take the ingredients of saved recipes from `get_recipe`, for the number of people planned:
+6. **Offer to save the plan**, so that everyone in the household sees it in CEPI, and wait for a yes. Then:
+   - First save the new recipes that the user wants to keep (`create_recipe`, one call per recipe). A dish that isn't kept is planned as a text.
+   - Put the meals in with one `update_meal_plan` call: the day, the label (dinner, lunch …), and the recipe with the servings to cook for everyone together, or as `leftovers`.
+   - Ask before replacing or removing a meal that is already there. New meals are added next to it.
+   - Say what was saved, with the links of new recipes.
+
+7. **Generate a shopping list** — once the plan is confirmed, produce a consolidated shopping list. Take the ingredients of saved recipes from `get_recipe`, scaled to the servings to cook; nothing is bought for leftovers:
    - Group by category (produce, meat, dairy, pantry, etc.)
    - Deduplicate and combine quantities across recipes
    - Leave out what the pantry has in stock, and say what you left out: it has no amounts, so the user may still need more. Offer what is low or out there and not on the list yet
    - Search Konzum with the `konzum` MCP's `search_items` tool, all items in one call — show prices and flag items not found
 
-7. **Save new recipes when the user asks** (`create_recipe`), one call per recipe, and answer with their links. Offering to save is fine; saving unasked is not.
-
 ## Notes
 
-- The plan itself stays in the conversation; CEPI has no meal plans yet.
-- If the `cepi` MCP is not connected, say once that CEPI's Settings page (click your name in the app) has the command that connects it, and that `/mcp` then signs in. Carry on without it: ask about preferences and what is at home instead, and the recipes stay in this conversation.
+- Offering to save the plan or a recipe is fine; saving unasked is not.
+- If the `cepi` MCP is not connected, say once that CEPI's Settings page (click your name in the app) has the command that connects it, and that `/mcp` then signs in. Carry on without it: ask about preferences and what is at home instead, and the plan and the recipes stay in this conversation.
 - When the user says what is at home or what changed ("we're out of rice"), update the pantry (`update_pantry`) and say what you changed. After planning or shopping, offering an update is fine; wait for a yes.
 - Prioritize ingredient reuse to minimize shopping — the fewer unique items the better.
 - Translate ingredient names to Croatian before searching the store.

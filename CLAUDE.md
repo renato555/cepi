@@ -11,8 +11,8 @@ Core goals:
 - **Minimize time in the market** with shopping lists matched to real store products and prices
 - Keep recipes in a consistent, searchable format in the app's database
 
-The CEPI web app and the CEPI MCP, which gives Claude the person's recipes, food preferences, pantry and
-food log, live in `app/` (see **App** below). Hosting, meal plans and more come as epics
+The CEPI web app and the CEPI MCP, which gives Claude the person's recipes, food preferences, pantry, meal
+plan and food log, live in `app/` (see **App** below). Hosting, the shopping list and more come as epics
 (`docs/plans/roadmap.md`).
 
 ---
@@ -31,8 +31,8 @@ its photo goes through `can_read` in `cepi_api/recipes.py` or a link's token in 
 People who cook together form a **household**: one invites the other's email address in Settings, and they
 accept in the app. Its members read all of each other's recipes, in one list with a "just mine" filter,
 and their Claudes read each other's food preferences; changing stays with the owner. Everyone is always in
-exactly one household, alone at first (`users.household_id`), and the pantry belongs to it; meal plans and
-shopping list will. Only `cepi_api/households.py` changes who is in which, under its lock.
+exactly one household, alone at first (`users.household_id`), and the pantry and the meal plan belong to
+it; the shopping list will. Only `cepi_api/households.py` changes who is in which, under its lock.
 
 A recipe's address is `/recipes/<readable title>-<code>`; only the code counts (`cepi_api/addresses.py`).
 
@@ -53,16 +53,16 @@ mention them keeps them.
 
 **The CEPI MCP** (server name `cepi`) finds, reads, adds and changes recipes, sets their nutrition, starts
 generated photos, reads and changes the person's food preferences, one markdown text that the app's Settings
-page edits too, reads and changes the household's pantry, and keeps the person's food log and targets
-(below). It can't delete or share recipes. It also reads the recipes and preferences of the other members of
+page edits too, reads and changes the household's pantry and meal plan, and keeps the person's food log and
+targets (below). It can't delete or share recipes. It also reads the recipes and preferences of the other members of
 the person's household, and says whose they are, but can't change them; recipes shared from outside the
 household it doesn't see.
 Create or change something only when the user asked for it, then give the link. The command that connects
 it is on the Settings page (click your name in the app). Without it a recipe agreed in a conversation
 stays there.
 
-Recipe content (titles, ingredient lines, photos), preferences, food logs and targets, what is in a pantry,
-the email addresses recipes are shared with or households invite, and the tokens of share links never go into
+Recipe content (titles, ingredient lines, photos), preferences, food logs and targets, what is in a pantry
+or a meal plan, the email addresses recipes are shared with or households invite, and the tokens of share links never go into
 git or logs.
 
 ---
@@ -72,8 +72,8 @@ git or logs.
 Each person has a log of what they ate, on the app's **Food log** page, and optional daily targets, under
 Settings. Both are personal health data: only their owner reads or changes them, whatever is shared and
 whoever is in their household.
-Entries come from a recipe's page (**Ate this**), are typed in, or are sent by Claude (`add_log_entry`, only
-when asked). An entry keeps its own numbers when its recipe changes or goes; the link to the recipe works
+Entries come from a recipe's page or a planned meal (**Ate this**), are typed in, or are sent by Claude
+(`add_log_entry`, only when asked). An entry keeps its own numbers when its recipe changes or goes; the link to the recipe works
 while `can_read` allows it. A value nobody knows stays unknown, and totals with one say they are incomplete.
 Days are calendar dates sent by the browser or Claude; the server never works out what "today" is.
 `cepi_api/log.py` has the rules and the routes, `cepi_api/nutrition.py` the four values.
@@ -87,13 +87,32 @@ in the fridge, freezer or cupboard, with an optional short note and no amounts. 
 the app's **Pantry** page or through Claude (`get_pantry`, `update_pantry`). An item goes by its name, written
 like a recipe's `item`, and is in a pantry once.
 
-`cepi_api/pantry.py` has the rules and does every write. A change takes `households.hold_household` first, so
-that it lands in the household the person is in at that moment; use that for anything else a household will
-own. Joining merges the person's pantry into the household's, whose version of an item wins; leaving starts
+`cepi_api/pantry.py` has the rules and does every write. A change takes `households.hold_household_alone`
+first, so that it lands in the household the person is in at that moment and other changes to that household's
+things wait; use that for anything else a household will own. Joining merges the person's pantry into the household's, whose version of an item wins; leaving starts
 an empty one. Both happen in `households.py`.
 
 Read the pantry before suggesting meals. Change it when the user says what changed; otherwise offer it and
 wait for a yes.
+
+---
+
+## Meal plan
+
+What the household plans to eat: one running calendar with any number of meals on a day, on the app's **Meal
+plan** page, by week, or through Claude (`get_meal_plan`, `update_meal_plan`). A meal has an optional label
+(breakfast, lunch, dinner, snack) and is a recipe of someone in the household with the servings to cook,
+leftovers of one (nothing is cooked or bought), or free text. Every member changes it.
+
+`cepi_api/plan.py` has the rules and does every write except joining and leaving, which are in
+`households.py`. A recipe in the plan is a link that `can_read` decides about; the meal keeps its title when
+the recipe goes. A removed meal is only marked, and kept for about an hour so that removing can be undone:
+every query of meals has to leave those out. Joining brings the person's meals from that day on along
+(whoever accepts sends their date), leaving starts an empty plan. The plan says how much is cooked; each
+person logs their own portion, and the plan never shows that they did.
+
+Read what is planned before planning days. Change it when the user asks or agrees, and ask before replacing
+meals that are there.
 
 ---
 

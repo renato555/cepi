@@ -134,10 +134,25 @@ button,
   white-space: nowrap;
 }
 
-/* No room next to the pages; the picture still opens Settings. */
-@media (max-width: 30rem) {
+/* No room for the name, whose picture still opens Settings, nor for the pages, which get a row. */
+@media (max-width: 36rem) {
   .account-name {
     display: none;
+  }
+
+  .site-header {
+    flex-wrap: wrap;
+    row-gap: 0.4rem;
+  }
+
+  .site-nav {
+    order: 1;
+    flex-basis: 100%;
+    gap: 1.5rem;
+  }
+
+  .site-nav a {
+    padding: 0.35rem 0;
   }
 }
 
@@ -1191,6 +1206,112 @@ button,
 .week tfoot :is(th, td) {
   border-bottom: none;
   font-weight: 600;
+}
+
+/* Meal plan */
+
+.plan-page {
+  max-width: 60rem;
+  /* Room below the last day for the offer to undo. */
+  padding-bottom: 6rem;
+}
+
+.plan-page h1 {
+  font-size: 1.8rem;
+  line-height: 1.2;
+  margin: 0 0 1rem;
+}
+
+.plan-page a:not(.button-quiet) {
+  color: var(--accent);
+}
+
+.plan-page button {
+  min-height: 2.5rem;
+}
+
+.plan-day {
+  display: grid;
+  grid-template-columns: 17rem minmax(0, 1fr);
+  gap: 0 1.5rem;
+  border-top: 1px solid var(--line);
+  padding: 0.75rem;
+}
+
+.day-nav ~ .plan-day:first-of-type {
+  margin-top: 1.25rem;
+}
+
+.plan-day[aria-current] {
+  border-radius: 0.75rem;
+  border-top-color: transparent;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.plan-day[aria-current] + .plan-day {
+  border-top-color: transparent;
+}
+
+.plan-day-head {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.plan-day h2 {
+  font-size: 1rem;
+  margin: 0.45rem 0 0;
+}
+
+.plan-day h2 span {
+  display: inline-block;
+}
+
+.meals {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.meals li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.35rem 0;
+}
+
+.meals li + li {
+  border-top: 1px dashed var(--line);
+}
+
+.meals li > div:first-child {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.meals p {
+  margin: 0;
+}
+
+.meal-label {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.meal-when {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+@media (max-width: 48rem) {
+  .plan-day {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* Recipe form */

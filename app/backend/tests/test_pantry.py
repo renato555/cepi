@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 from helpers import (
+    TODAY,
     at_once,
     live_together,
     make_recipe,
@@ -313,7 +314,7 @@ def test_a_change_while_joining_or_leaving_is_never_lost() -> None:
         [invitation] = guest.get("/api/invitations").json()
 
         def accept(client=guest, id=invitation["id"]) -> int:
-            return client.post(f"/api/invitations/{id}/accept").status_code
+            return client.post(f"/api/invitations/{id}/accept", json={"today": TODAY}).status_code
 
         assert at_once(accept, changing(b, item("pea"))) == [200, 200]
         # Added before or after, it is in the household Ben is in now.

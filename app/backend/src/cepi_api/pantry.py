@@ -18,9 +18,9 @@ from sqlalchemy.orm import Session
 
 from cepi_api.auth import CurrentUser
 from cepi_api.db import get_session
-from cepi_api.households import hold_household
+from cepi_api.households import hold_household_alone
 from cepi_api.ingredients import WRITE_CONFIG, IngredientLine, Name, Storable
-from cepi_api.models import Household, PantryItem, Recipe, RecipeIngredient, User
+from cepi_api.models import PantryItem, Recipe, RecipeIngredient, User
 from cepi_api.recipes import is_in_household
 
 router = APIRouter(prefix="/api/pantry")
@@ -124,10 +124,7 @@ def read_pantry(db: Session, user_id: uuid.UUID) -> list[Item]:
 def _open(db: Session, user_id: uuid.UUID) -> tuple[uuid.UUID, dict[str, PantryItem]]:
     """The person's household and its items by name, for a change. Until the transaction ends the
     person stays in it, and other changes to this pantry wait."""
-    household_id = hold_household(db, user_id)
-    db.execute(
-        select(Household.id).where(Household.id == household_id).with_for_update(key_share=True)
-    )
+    household_id = hold_household_alone(db, user_id)
     rows = db.scalars(select(PantryItem).where(PantryItem.household_id == household_id))
     return household_id, {row.name: row for row in rows}
 

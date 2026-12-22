@@ -82,6 +82,10 @@ def signed_in_client(user: User) -> TestClient:
     return client
 
 
+# The date that people accept invitations on.
+TODAY = "2026-12-22"
+
+
 def live_together(*people: User) -> None:
     """The first one invites the others, and they accept."""
     host = signed_in_client(people[0])
@@ -90,7 +94,7 @@ def live_together(*people: User) -> None:
         assert invited.status_code == 200, invited.text
         guest = signed_in_client(person)
         [invitation] = guest.get("/api/invitations").json()
-        accepted = guest.post(f"/api/invitations/{invitation['id']}/accept")
+        accepted = guest.post(f"/api/invitations/{invitation['id']}/accept", json={"today": TODAY})
         assert accepted.status_code == 200, accepted.text
 
 

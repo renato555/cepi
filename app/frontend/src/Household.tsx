@@ -139,13 +139,14 @@ export default function Household({ household, onChange, invitations }: Props) {
           {asking.me ? (
             <p>
               You and the others won't see each other's recipes and preferences any more. Your own recipes and the
-              copies you saved stay yours. The pantry stays with the others: you and your Claude start with an empty one.
+              copies you saved stay yours. The pantry and the meal plan stay with the others: you and your
+              Claude start with empty ones.
             </p>
           ) : (
             <p>
               {asking.name} and the rest of you won't see each other's recipes and preferences any more. Everyone keeps
-              their own recipes and the copies they saved. The pantry stays with you: {asking.name} starts with an empty
-              one.
+              their own recipes and the copies they saved. The pantry and the meal plan stay with you: {asking.name}{' '}
+              starts with empty ones.
             </p>
           )}
         </ConfirmDialog>

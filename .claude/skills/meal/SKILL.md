@@ -1,7 +1,7 @@
 ---
 name: meal
 description: Brainstorm a single meal interactively. Ask clarifying questions about protein, cook time and dietary constraints, use what is in the household's pantry, then propose 2–3 options, and refine through conversation into a full recipe. Use this when the user wants to decide what to cook for one meal.
-allowed-tools: Read Glob Grep mcp__cepi__search_recipes mcp__cepi__get_recipe mcp__cepi__get_preferences mcp__cepi__create_recipe mcp__cepi__get_pantry
+allowed-tools: Read Glob Grep mcp__cepi__search_recipes mcp__cepi__get_recipe mcp__cepi__get_preferences mcp__cepi__create_recipe mcp__cepi__get_pantry mcp__cepi__get_meal_plan
 ---
 
 # Skill: /meal — Single Meal Brainstorm
@@ -27,9 +27,11 @@ You are helping the user brainstorm a single meal. Your goal is to understand ex
 
 6. **Save it when the user asks** (`create_recipe`), and answer with the link to its page. Offering to save is fine; saving unasked is not. For a change to a saved recipe use `update_recipe`.
 
+7. **Offer to plan it** when it is clear which day it is for: look at that day with `get_meal_plan`, and after a yes add it with `update_meal_plan`, as the saved recipe with the servings to cook, or as a text when it isn't saved. If something is planned there already, ask whether to replace it or to add the meal next to it.
+
 ## Notes
 
-- If the `cepi` MCP is not connected, say once that CEPI's Settings page (click your name in the app) has the command that connects it, and that `/mcp` then signs in. Carry on without it: ask about preferences and what is at home instead, and the recipe stays in this conversation.
+- If the `cepi` MCP is not connected, say once that CEPI's Settings page (click your name in the app) has the command that connects it, and that `/mcp` then signs in. Carry on without it: ask about preferences and what is at home instead, and the recipe stays in this conversation; there is no plan to put it in.
 - Don't write the recipe to a file unless the user asks.
 - When the user says something lasting about their food ("I don't like coriander"), offer to add it to their preferences.
 - When the user says what is at home or what changed ("we're out of rice"), update the pantry (`update_pantry`) and say what you changed. Once a recipe is settled or cooked, offering an update is fine; wait for a yes.

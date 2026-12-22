@@ -314,3 +314,42 @@ def test_0012_gives_every_household_an_empty_pantry(
 
     assert query("SELECT to_regclass('pantry_items')::text") == [(None,)]
     assert [query(table) for table in tables] == before
+
+
+def test_0013_gives_every_household_an_empty_plan(old_database: None, alembic_cfg: Config) -> None:
+    insert_old_recipe("toast", "2", [])
+    command.upgrade(alembic_cfg, "0012")
+    with db.get_engine().begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO pantry_items SELECT id, 'egg', 'low', 'fridge', '', now()"
+                " FROM households"
+            )
+        )
+        c.execute(
+            text(
+                "INSERT INTO log_entries (id, user_id, day, name, calories)"
+                " SELECT gen_random_uuid(), id, '2026-12-22', 'Toast', 200 FROM users"
+            )
+        )
+    names = ("users", "households", "recipes", "pantry_items", "log_entries")
+    tables = [f"SELECT * FROM {name}" for name in names]
+    before = [query(table) for table in tables]
+
+    command.upgrade(alembic_cfg, "0013")
+
+    assert query("SELECT * FROM planned_meals") == []
+    assert [query(table) for table in tables] == before
+    meal = (
+        "INSERT INTO planned_meals SELECT gen_random_uuid(), id, '2026-12-22', 'dinner', 'Toast',"
+        " {}, NULL, {}, false, now(), NULL FROM households"
+    )
+    with db.get_engine().begin() as c:
+        c.execute(text(meal.format("true", "2")))
+    with pytest.raises(DBAPIError, match="ck_planned_meals_kind"), db.get_engine().begin() as c:
+        c.execute(text(meal.format("false", "2")))
+
+    command.downgrade(alembic_cfg, "0012")
+
+    assert query("SELECT to_regclass('planned_meals')::text") == [(None,)]
+    assert [query(table) for table in tables] == before

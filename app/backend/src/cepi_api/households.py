@@ -2,8 +2,9 @@
 
 Members read each other's recipes (`recipes.can_read`) and, through the MCP, food preferences.
 Both follow from `users.household_id` alone, so access begins and ends with it. So does access to
-what the household owns, its pantry (`pantry`): joining merges the person's own into it, and leaving
-leaves it behind. See docs/plans/households.md and docs/plans/pantry.md.
+what the household owns, its pantry (`pantry`) and its meal plan (`plan`): joining merges the
+person's own into them, and leaving leaves them behind. See docs/plans/households.md,
+docs/plans/pantry.md and docs/plans/meal-plan.md.
 """
 
 import uuid
@@ -17,7 +18,8 @@ from sqlalchemy.orm import Session, joinedload
 
 from cepi_api.auth import CurrentUser
 from cepi_api.db import get_session
-from cepi_api.models import Household, HouseholdInvitation, PantryItem, User
+from cepi_api.log import Day
+from cepi_api.models import Household, HouseholdInvitation, PantryItem, PlannedMeal, User
 from cepi_api.people import email_address, member_name, public_name
 
 router = APIRouter(prefix="/api")
@@ -44,6 +46,15 @@ def hold_household(db: Session, user_id: uuid.UUID) -> uuid.UUID:
     leaves one until the transaction ends. Such changes don't wait for each other."""
     db.execute(select(func.pg_advisory_xact_lock_shared(_LOCK)))
     return db.scalars(select(User.household_id).where(User.id == user_id)).one()
+
+
+def hold_household_alone(db: Session, user_id: uuid.UUID) -> uuid.UUID:
+    """The same, and other such changes to this household wait until the transaction ends."""
+    household_id = hold_household(db, user_id)
+    db.execute(
+        select(Household.id).where(Household.id == household_id).with_for_update(key_share=True)
+    )
+    return household_id
 
 
 def _members(db: Session, household_id: uuid.UUID) -> list[User]:
@@ -148,7 +159,8 @@ def withdraw(invitation_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Hous
 @router.delete("/household/members/{member_id}")
 def remove_member(member_id: uuid.UUID, user: CurrentUser, db: DbSession) -> HouseholdInfo:
     """Takes a member out of the user's household, or the user themself, who leaves that way. They
-    go on in a household of their own, with an empty pantry. Fine when they are already gone."""
+    go on in a household of their own, with an empty pantry and meal plan. Fine when they are
+    already gone."""
     _lock(db, user)
     members = _members(db, user.household_id)
     leaving = next((member for member in members if member.id == member_id), None)
@@ -209,10 +221,17 @@ def list_received_invitations(user: CurrentUser, db: DbSession) -> list[Received
     ]
 
 
+class Acceptance(BaseModel):
+    today: Day = Field(description="The calendar date where the user is.")
+
+
 @router.post("/invitations/{invitation_id}/accept")
-def accept(invitation_id: uuid.UUID, user: CurrentUser, db: DbSession) -> HouseholdInfo:
+def accept(
+    invitation_id: uuid.UUID, acceptance: Acceptance, user: CurrentUser, db: DbSession
+) -> HouseholdInfo:
     """Moves the user into the household. Theirs, where they were alone, is gone then, with the
-    invitations they had sent. Their pantry comes along, except for what the household has too."""
+    invitations they had sent. Their pantry comes along, except for what the household has too, and
+    so do the meals they planned from today on."""
     _lock(db, user)
     invitation = _find_received(db, user, invitation_id)
     left = user.household_id
@@ -224,6 +243,16 @@ def accept(invitation_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Househ
     db.execute(
         update(PantryItem)
         .where(PantryItem.household_id == left, PantryItem.name.not_in(theirs))
+        .values(household_id=invitation.household_id)
+        .execution_options(synchronize_session=False)
+    )
+    db.execute(
+        update(PlannedMeal)
+        .where(
+            PlannedMeal.household_id == left,
+            PlannedMeal.day >= acceptance.today,
+            PlannedMeal.removed_at.is_(None),
+        )
         .values(household_id=invitation.household_id)
         .execution_options(synchronize_session=False)
     )

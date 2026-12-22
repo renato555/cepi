@@ -79,7 +79,7 @@ export default function ConnectApp({ user, onSignedOut }: Props) {
           <ul>
             <li>read, add and change your recipes</li>
             <li>read and change your food preferences</li>
-            <li>read and change your household's pantry</li>
+            <li>read and change your household's pantry and meal plan</li>
             <li>read the recipes and food preferences of everyone in your household</li>
             <li>read, add, change and delete what is in your food log, and set your daily targets</li>
           </ul>

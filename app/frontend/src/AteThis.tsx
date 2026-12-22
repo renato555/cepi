@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
-import { addLogEntry, NotFoundError, SignedOutError, type RecipeDetail } from './api'
+import { addLogEntry, NotFoundError, SignedOutError, type RecipeDetail, type RecipeNutrition } from './api'
 import { isDay, nearName, today, writeDay } from './days'
 import Dialog from './Dialog'
 import Field from './Field'
@@ -27,7 +27,7 @@ export default function AteThis({ recipe, onSignedOut }: Props) {
       </button>
       {open && (
         <AteDialog
-          recipe={recipe}
+          recipe={{ ...recipe, nutrition: recipe.nutrition }}
           onClose={() => setOpen(false)}
           onLogged={(day) => {
             setOpen(false)
@@ -38,22 +38,34 @@ export default function AteThis({ recipe, onSignedOut }: Props) {
       )}
       {/* Always there, so that screen readers announce what appears in it. */}
       <p className="logged" role="status">
-        {logged && (
-          <>
-            Logged for {nearName(logged)?.toLowerCase() ?? writeDay(logged)}.{' '}
-            <Link to={`/log/${logged}`}>See the log</Link>
-          </>
-        )}
+        {logged && <Logged day={logged} />}
       </p>
     </>
   )
 }
 
-type DialogProps = Props & { onClose: () => void; onLogged: (day: string) => void }
+/** Says that something was logged, with a link to its day. */
+export function Logged({ day }: { day: string }) {
+  return (
+    <>
+      Logged for {nearName(day)?.toLowerCase() ?? writeDay(day)}. <Link to={`/log/${day}`}>See the log</Link>
+    </>
+  )
+}
 
-function AteDialog({ recipe, onClose, onLogged, onSignedOut }: DialogProps) {
+type DialogProps = {
+  recipe: { id: string; title: string; nutrition: RecipeNutrition }
+  /** The day to start with; today without one. */
+  day?: string
+  onClose: () => void
+  onLogged: (day: string) => void
+  onSignedOut: () => void
+}
+
+/** Asks how many servings were eaten and when, starting with one, and logs them. */
+export function AteDialog({ recipe, day: initialDay, onClose, onLogged, onSignedOut }: DialogProps) {
   const [typed, setTyped] = useState('1')
-  const [day, setDay] = useState(today)
+  const [day, setDay] = useState(initialDay ?? today)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const servings = readServings(typed)
@@ -87,7 +99,7 @@ function AteDialog({ recipe, onClose, onLogged, onSignedOut }: DialogProps) {
           <input id="ate-day" type="date" value={day} onChange={(event) => setDay(event.target.value)} />
         </Field>
         <p className="eaten" aria-live="polite">
-          {servings !== null && `About ${writeNutrition(scale(recipe.nutrition!, servings))}`}
+          {servings !== null && `About ${writeNutrition(scale(recipe.nutrition, servings))}`}
         </p>
         {error && <p role="alert">Not logged: {error}</p>}
         <div className="dialog-actions">

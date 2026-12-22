@@ -195,8 +195,8 @@ export class InvalidFormError extends Error {
 }
 
 /**
- * Thrown when the API refuses a photo, an email address, a change to the pantry or a log entry; the message is for the
- * user.
+ * Thrown when the API refuses a photo, an email address, a change to the pantry or the meal plan, or a log entry; the
+ * message is for the user.
  */
 export class RefusedError extends Error {}
 
@@ -332,9 +332,9 @@ export type Invitation = {
 
 export const fetchInvitations = () => load<Invitation[]>('/api/invitations')
 
-/** Returns the household the user is in from now on. */
-export async function acceptInvitation(id: string): Promise<Household> {
-  return (await send('POST', `/api/invitations/${id}/accept`)).json()
+/** Returns the household the user is in from now on. What they planned from `today` on comes along. */
+export async function acceptInvitation(id: string, today: string): Promise<Household> {
+  return (await send('POST', `/api/invitations/${id}/accept`, { json: { today } })).json()
 }
 
 export async function declineInvitation(id: string): Promise<void> {
@@ -462,6 +462,65 @@ export async function restorePantryItem(item: PantryItem): Promise<PantryItem[]>
 /** Names to suggest for an item: those in the household's recipes and in its pantry. */
 export const fetchPantrySuggestions = () => load<string[]>('/api/pantry/suggestions')
 
+// --- the meal plan --------------------------------------------------------------------------------
+
+/** In the order of a day. */
+export const MEAL_LABELS = ['breakfast', 'lunch', 'dinner', 'snack'] as const
+export type MealLabel = (typeof MEAL_LABELS)[number]
+
+/** A meal in the household's plan: a recipe to cook, leftovers of one, or a text. */
+export type Meal = {
+  id: string
+  /** A calendar date: "2026-12-22". */
+  day: string
+  label: MealLabel | null
+  /** The recipe's title, or the text. */
+  title: string
+  from_recipe: boolean
+  /** Null for a text, and when the recipe is gone or the user can't read it. */
+  recipe: { id: string; address: string; nutrition: RecipeNutrition | null } | null
+  /** How many are cooked, for everyone together; null for leftovers and texts. */
+  servings: number | null
+  leftovers: boolean
+}
+
+/** What a meal may have at most (the backend's `NewMeal`). */
+export const MAX_MEAL_TEXT = 200
+export const MAX_SERVINGS_TO_COOK = 100
+
+/** What is planned: a recipe, with servings or as leftovers, or a text. */
+export type MealContent = { recipe_id?: string; text?: string; servings?: number; leftovers?: boolean }
+
+export type NewMeal = MealContent & { day: string; label: MealLabel | null }
+/** What is left out stays. */
+export type MealChange = MealContent & { id: string; day?: string; label?: MealLabel | 'none' }
+
+export type PlanChanges = { add?: NewMeal[]; change?: MealChange[]; remove?: string[] }
+
+export type ChangedPlan = {
+  added: Meal[]
+  changed: Meal[]
+  /** They can be restored for a while. */
+  removed: Meal[]
+  /** Meals to change or remove that aren't there. */
+  not_found: string[]
+}
+
+export type PlannedDay = { day: string; meals: Meal[] }
+
+/** The days from `first` to `last`, each with its meals in order. */
+export const fetchPlan = async (first: string, last: string) =>
+  (await load<{ days: PlannedDay[] }>(`/api/plan?${new URLSearchParams({ first, last })}`)).days
+
+export async function changePlan(changes: PlanChanges): Promise<ChangedPlan> {
+  return (await send('PATCH', '/api/plan', { json: changes })).json()
+}
+
+/** Brings a meal back that was just removed. */
+export async function restoreMeal(id: string): Promise<void> {
+  await send('POST', `/api/plan/${id}/restore`)
+}
+
 // --- settings -------------------------------------------------------------------------------------
 
 /** What `text` in the preferences may have at most (the backend's `PreferencesText`). */
@@ -476,7 +535,7 @@ export async function savePreferences(text: string): Promise<void> {
   await send('PUT', '/api/preferences', { json: { text } })
 }
 
-/** An app, such as Claude, that can use the user's recipes, preferences, pantry and food log. */
+/** An app, such as Claude, that can use the user's recipes, preferences, pantry, meal plan and food log. */
 export type ConnectedApp = { id: string; name: string; connected_at: string; last_used_at: string }
 
 /** `mcp_url` is the address to give to Claude. */
