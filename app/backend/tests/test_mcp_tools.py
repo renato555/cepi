@@ -263,6 +263,35 @@ def test_search_limits_the_total_time(ana: User, claude: Claude) -> None:
     assert titles(claude("search_recipes", max_total_minutes=30)) == ["Quick"]
 
 
+def test_search_by_meal_calories_and_protein(ana: User, claude: Claude) -> None:
+    def values(calories: float, protein: float) -> dict[str, float]:
+        return {"calories": calories, "protein": protein, "carbs": 10, "fat": 5}
+
+    make_recipe(ana, "oats", prep=5, cook=5, meals=["breakfast"], nutrition=values(450, 12))
+    omelette = {"meals": ["breakfast", "dinner"], "nutrition": values(450.1, 30)}
+    make_recipe(ana, "omelette", prep=5, cook=10, **omelette)
+    make_recipe(ana, "stew", meals=["dinner"], nutrition=values(700, 29.9))
+    make_recipe(ana, "unknown")
+
+    def found(**arguments) -> list[str]:
+        return titles(claude("search_recipes", **arguments))
+
+    assert found(meal="breakfast") == ["Oats", "Omelette"]
+    assert found(meal="snack") == []
+    assert found(max_calories=450) == ["Oats"]
+    assert found(min_protein=30) == ["Omelette"]
+    assert found(max_calories=0) == []
+    # A limit that everything keeps still needs a number to compare with.
+    assert found(min_protein=0) == ["Oats", "Omelette", "Stew"]
+    assert found(meal="dinner", min_protein=20, max_total_minutes=15) == ["Omelette"]
+    assert found(query="oat", meal="breakfast", max_calories=500) == ["Oats"]
+    assert found(query="oat", meal="dinner") == []
+
+    oats, unknown = claude("search_recipes")["recipes"][::3]
+    assert oats["meals"] == ["breakfast"] and "meals" not in unknown
+    assert "snack" in claude.fails("search_recipes", meal="brunch")
+
+
 def test_search_gives_pages(ana: User, claude: Claude) -> None:
     for n in range(mcp_server.PAGE_SIZE + 1):
         make_recipe(ana, f"dish-{n:02}")
@@ -403,11 +432,11 @@ def test_claude_finds_and_fills_in_what_is_missing_and_changes_nothing_else(
     browser = signed_in_client(ana)
     before = browser.get(f"/api/recipes/{recipe.address}").json()
 
-    found = claude("search_recipes", needs_nutrition=True)
+    found = claude("search_recipes", missing="nutrition")
     assert titles(found) == ["Bean Stew", "Old Stew"]
     assert found["recipes"][0]["nutrition_outdated"] is True
     assert "nutrition" not in found["recipes"][1]
-    assert titles(claude("search_recipes", query="old", needs_nutrition=True)) == ["Old Stew"]
+    assert titles(claude("search_recipes", query="old", missing="nutrition")) == ["Old Stew"]
 
     for entry in found["recipes"]:
         version = claude("get_recipe", id=entry["id"])["version"]
@@ -415,9 +444,66 @@ def test_claude_finds_and_fills_in_what_is_missing_and_changes_nothing_else(
         result = claude("update_recipe", id=entry["id"], version=version, changes=changes)
         assert result["version"] == version + 1
 
-    assert claude("search_recipes", needs_nutrition=True)["total"] == 0
+    assert claude("search_recipes", missing="nutrition")["total"] == 0
     after = browser.get(f"/api/recipes/{recipe.address}").json()
     assert after == before | {"nutrition": PER_SERVING | {"outdated": False}}
+
+
+def test_claude_saves_changes_and_fills_in_meals(ana: User, claude: Claude) -> None:
+    saved = claude("create_recipe", recipe=STEW | {"meals": ["dinner", "lunch", "dinner"]})
+    id = saved["id"]
+
+    def read() -> dict:
+        return claude("get_recipe", id=id)["recipe"]
+
+    assert read() == STEW | {"meals": ["lunch", "dinner"]}  # in the order of a day
+    claude("update_recipe", id=id, version=1, changes={"title": "Chili"})
+    assert read()["meals"] == ["lunch", "dinner"]
+    claude("update_recipe", id=id, version=2, changes={"meals": ["snack"]})
+    assert read() == STEW | {"title": "Chili", "meals": ["snack"]}
+    wrong = {"meals": ["snack", "brunch"]}
+    assert "meals" in claude.fails("update_recipe", id=id, version=3, changes=wrong)
+    assert "meals" in claude.fails("create_recipe", recipe=STEW | wrong)
+    claude("update_recipe", id=id, version=3, changes={"meals": []})
+    assert "meals" not in read()
+
+
+def test_claude_finds_what_lacks_meals_nutrition_or_either(ana: User, claude: Claude) -> None:
+    make_recipe(ana, "both", nutrition=PER_SERVING, meals=["lunch"])
+    make_recipe(ana, "fed", nutrition=PER_SERVING)
+    make_recipe(ana, "neither")
+    make_recipe(ana, "timed", meals=["lunch"])
+
+    def missing(what: str) -> list[str]:
+        return titles(claude("search_recipes", missing=what))
+
+    assert missing("meals") == ["Fed", "Neither"]
+    assert missing("nutrition") == ["Neither", "Timed"]
+    assert missing("either") == ["Fed", "Neither", "Timed"]
+    [fed, _] = claude("search_recipes", missing="meals")["recipes"]
+    claude("update_recipe", id=fed["id"], version=1, changes={"meals": ["dinner"]})
+    assert missing("either") == ["Neither", "Timed"]
+    assert "nutrition_outdated" not in claude("get_recipe", id=fed["id"])
+
+
+def test_the_new_filters_find_only_what_the_person_can_read(
+    web, ana: User, ben: User, claude: Claude
+) -> None:
+    theirs = make_recipe(ben, "toast", nutrition=PER_SERVING, meals=["breakfast"])
+    make_recipe(ben, "plain")
+    fitting = {"meal": "breakfast", "max_calories": 600, "min_protein": 20}
+    assert claude("search_recipes", **fitting)["total"] == 0
+
+    live_together(ana, ben)
+
+    [found] = claude("search_recipes", **fitting)["recipes"]
+    assert (found["title"], found["owner"], found["meals"]) == ("Toast", "ben", ["breakfast"])
+    # Only what the person can fill in themself, and change.
+    for what in ("meals", "nutrition", "either"):
+        assert claude("search_recipes", missing=what)["total"] == 0
+    changes = {"meals": ["snack"]}
+    message = claude.fails("update_recipe", id=str(theirs.id), version=1, changes=changes)
+    assert "Nothing was changed: this recipe belongs to ben" in message
 
 
 def test_nutrition_is_checked(ana: User, claude: Claude) -> None:
@@ -715,7 +801,7 @@ def test_nutrition_in_a_household(web, ana, ben, claude: Claude) -> None:
     live_together(ana, ben)
 
     # Only what the person can fill in themself.
-    assert titles(claude("search_recipes", needs_nutrition=True)) == ["Bean Pie"]
+    assert titles(claude("search_recipes", missing="nutrition")) == ["Bean Pie"]
     assert claude("get_recipe", id=str(stew.id))["recipe"]["nutrition"] == values
     changes = {"nutrition": values}
     message = claude.fails("update_recipe", id=str(stew.id), version=1, changes=changes)

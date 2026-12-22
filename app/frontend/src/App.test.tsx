@@ -31,6 +31,7 @@ const LINGUINE: RecipeDetail = {
   notes: ['Frozen prawns work too.'],
   image_url: null,
   nutrition: null,
+  meals: [],
   photo_generation: null,
 }
 
@@ -49,6 +50,7 @@ const LINGUINE_CARD: RecipeCard = {
   mine: true,
   owner_name: LINGUINE.owner_name,
   nutrition: null,
+  meals: [],
 }
 
 /**

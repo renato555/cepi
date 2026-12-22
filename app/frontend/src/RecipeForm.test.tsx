@@ -31,6 +31,7 @@ const STEW: RecipeDetail = {
   notes: ['Better the next day.'],
   image_url: '/api/recipes/00000000-0000-4000-8000-000000000001/image?v=1',
   nutrition: null,
+  meals: [],
   photo_generation: null,
 }
 
@@ -62,6 +63,7 @@ const TOAST: RecipeDetail = {
   notes: undefined,
   image_url: null,
   nutrition: null,
+  meals: [],
   photo_generation: null,
 }
 
@@ -399,6 +401,37 @@ test('nutrition can be corrected, and is not sent when nothing was done about it
   save()
   await screen.findByTestId('recipe')
   expect(nutritionIn(sent[1])).toEqual({ nutrition: { ...PER_SERVING, protein: 28.5 } })
+})
+
+test('the meals are ticked, sent in the order of a day, and only when they were changed', async () => {
+  const sent = serve(ok(), ok(), ok())
+  const meals = () => within(screen.getByRole('group', { name: /^Good for/ }))
+  const mealsIn = ({ body }: Sent) => (body as { meals?: string[] }).meals
+  await renderEdit({ ...STEW, meals: ['lunch'] })
+  expect(meals().getAllByRole('checkbox').map((box) => (box as HTMLInputElement).checked)).toEqual([
+    false, true, false, false,
+  ])
+  type(screen.getByLabelText('Title'), 'Smoky Stew')
+  save()
+  await screen.findByTestId('recipe')
+  // Claude may have changed them in the meantime.
+  expect(sent[0].body).not.toHaveProperty('meals')
+  cleanup()
+
+  await renderEdit({ ...STEW, meals: ['lunch'] })
+  fireEvent.click(meals().getByRole('checkbox', { name: 'Dinner' }))
+  fireEvent.click(meals().getByRole('checkbox', { name: 'Breakfast' }))
+  expect(closingAsks()).toBe(true)
+  save()
+  await screen.findByTestId('recipe')
+  expect(mealsIn(sent[1])).toEqual(['breakfast', 'lunch', 'dinner'])
+  cleanup()
+
+  await renderEdit({ ...STEW, meals: ['lunch'] })
+  fireEvent.click(meals().getByRole('checkbox', { name: 'Lunch' }))
+  save()
+  await screen.findByTestId('recipe')
+  expect(mealsIn(sent[2])).toEqual([])
 })
 
 test('changed ingredients or servings ask whether the values are still right', async () => {

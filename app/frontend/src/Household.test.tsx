@@ -20,6 +20,7 @@ const recipe = (id: string, title: string, mine: boolean): RecipeDetail & Recipe
   instructions: ['Cook it.'],
   image_url: null,
   nutrition: null,
+  meals: [],
   mine,
   owner_name: mine ? 'Ben' : 'Ana',
   photo_generation: null,

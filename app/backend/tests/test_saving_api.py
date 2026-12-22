@@ -221,6 +221,27 @@ def test_an_update_clears_what_the_old_lines_had(ana: User) -> None:
         assert after.updated_at > after.created_at
 
 
+def test_meals_are_kept_until_a_save_mentions_them(ana: User, ben: User) -> None:
+    client = signed_in_client(ana)
+    # Each once, in the order of a day.
+    given = {"meals": ["snack", "breakfast", "snack"]}
+    created = client.post("/api/recipes", json=STEW | given).json()
+    assert created["meals"] == ["breakfast", "snack"]
+    url = f"/api/recipes/{created['id']}"
+
+    for silent in ({}, {"meals": None}):
+        assert client.put(url, json=STEW | silent).json()["meals"] == ["breakfast", "snack"]
+    assert client.put(url, json=STEW | {"meals": ["lunch"]}).json()["meals"] == ["lunch"]
+    for wrong in (["brunch"], ["lunch", ""], "lunch", ["Lunch"]):
+        assert client.put(url, json=STEW | {"meals": wrong}).status_code == 422
+        assert client.post("/api/recipes", json=STEW | {"meals": wrong}).status_code == 422
+    changed = signed_in_client(ben).put(url, json=STEW | {"meals": ["dinner"]})
+    assert changed.status_code == 404
+    assert [card["meals"] for card in client.get("/api/recipes").json()] == [["lunch"]]
+    assert client.put(url, json=STEW | {"meals": []}).json()["meals"] == []
+    assert client.post("/api/recipes", json=SMALLEST).json()["meals"] == []
+
+
 def test_a_refused_update_changes_nothing(ana: User) -> None:
     client = signed_in_client(ana)
     old = client.post("/api/recipes", json=STEW).json()

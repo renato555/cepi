@@ -22,6 +22,7 @@ from cepi_api.auth import CurrentUser
 from cepi_api.db import get_session
 from cepi_api.generation import PhotoGenerationInfo, Wish
 from cepi_api.ingredients import IngredientGroup, IngredientLine
+from cepi_api.meals import MealName
 from cepi_api.models import Recipe, RecipeImage, RecipeIngredient, User
 from cepi_api.nutrition import Nutrition, values_of
 from cepi_api.people import household_of, member_name
@@ -86,6 +87,9 @@ class RecipeCard(RecipeBasics):
     id: uuid.UUID
     address: str = Field(description="The last part of its page's address, `/recipes/<address>`.")
     total_time: str = Field(description="Prep and cook time together.")
+    meals: list[MealName] = Field(
+        description="The meals it suits, in the order of a day; empty when nobody said."
+    )
     mine: bool = Field(description="Whether it is the user's own.")
     owner_name: str = Field(
         description="Whose recipe it is; their email address when CEPI has no name."
@@ -97,6 +101,9 @@ class RecipeDetail(RecipeInFull):
 
     id: uuid.UUID
     address: str = Field(description="The last part of its page's address, `/recipes/<address>`.")
+    meals: list[MealName] = Field(
+        description="The meals it suits, in the order of a day; empty when nobody said."
+    )
     mine: bool = Field(description="Whether it is the user's own; only then they can change it.")
     owner_name: str = Field(
         description="Whose recipe it is; their email address when CEPI has no name."
@@ -197,6 +204,7 @@ def detail(db: Session, recipe: Recipe, user: User) -> RecipeDetail:
     return RecipeDetail(
         id=recipe.id,
         address=recipe.address,
+        meals=recipe.meals,
         mine=owner.id == user.id,
         owner_name=member_name(owner),
         **in_full(recipe, image_url(recipe.id, updated_at) if updated_at else None),
@@ -243,6 +251,7 @@ def list_recipes(user: CurrentUser, db: DbSession) -> list[RecipeCard]:
             id=recipe.id,
             address=recipe.address,
             total_time=format_minutes(recipe.prep_minutes + recipe.cook_minutes),
+            meals=recipe.meals,
             mine=owner.id == user.id,
             owner_name=member_name(owner),
             **basics(recipe, image_url(recipe.id, updated_at) if updated_at else None),
@@ -297,8 +306,8 @@ def create_recipe(content: RecipeContent, user: CurrentUser, db: DbSession) -> R
 def update_recipe(
     recipe_id: RecipeId, change: RecipeChange, user: CurrentUser, db: DbSession
 ) -> RecipeDetail:
-    """Replaces the whole content; the code and the photo stay, and the nutrition if it isn't
-    mentioned."""
+    """Replaces the whole content; the code and the photo stay, and the meals and the nutrition if
+    they aren't mentioned."""
     return detail(db, saving.update_recipe(db, user.id, recipe_id, change), user)
 
 

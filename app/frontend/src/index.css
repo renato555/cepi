@@ -901,13 +901,21 @@ button:disabled {
   gap: 0.9rem;
 }
 
-.suggestions {
+.suggestions,
+.recipe-suggestions {
   display: grid;
   gap: 0.15rem;
   margin-inline: -0.4rem;
 }
 
-.suggestions button {
+/* They can be many: they scroll, and the rest of the form stays in reach. */
+.recipe-suggestions {
+  max-height: 15.5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+:is(.suggestions, .recipe-suggestions) button {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   justify-content: stretch;
@@ -922,28 +930,32 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
-.suggestions button:hover {
+:is(.suggestions, .recipe-suggestions) button:hover {
   background: var(--chosen);
 }
 
-.suggestions button:has(img) {
-  grid-template-columns: auto minmax(0, 1fr);
-}
-
-.suggestions button:not(:has(img)) {
+.suggestions button {
   padding-left: 0.8rem;
 }
 
-.suggestions img {
-  grid-row: 1;
-  width: 2.9rem;
-  height: 2.9rem;
-  border-radius: 0.95rem;
-  object-fit: cover;
+.recipe-suggestions button {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
 }
 
-.suggestions img:has(~ .hint) {
-  grid-row: 1 / 3;
+.recipe-suggestions .hint {
+  display: block;
+}
+
+.suggestion-photo {
+  display: block;
+  width: 3.25rem;
+  overflow: hidden;
+  border-radius: 0.95rem;
+}
+
+.suggestion-photo .recipe-photo {
+  aspect-ratio: 1;
 }
 
 @media (max-width: 40rem) {
@@ -1262,7 +1274,7 @@ section.empty::before {
     padding-bottom: calc(3rem + var(--bar-bottom));
   }
 
-  .page > :is(h1, .section-head, .day-nav, .list-bar, .back-link, .notice, .status),
+  .page > :is(h1, .section-head, .day-nav, .list-bar, .recipe-filters, .left-out, .back-link, .notice, .status),
   .page > section > .section-head,
   .plan-head {
     margin-inline: 0.4rem;
@@ -2433,6 +2445,51 @@ section.empty::before {
   margin-left: auto;
 }
 
+.recipe-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1.75rem;
+  margin-bottom: 1.75rem;
+  border-radius: 1.4rem;
+}
+
+/* Each on or off by itself. */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.chips button {
+  min-height: 2.75rem;
+  padding-inline: 1.1rem;
+  background: var(--sunken);
+}
+
+.chips button:hover {
+  background: var(--chosen);
+}
+
+.chips button[aria-pressed='true'] {
+  background: var(--main);
+  color: var(--on-main);
+}
+
+.chip-limit {
+  font-size: 0.88rem;
+  font-weight: 500;
+}
+
+.left-out {
+  margin: 0 0 1.75rem;
+  color: var(--muted);
+}
+
+/* It stays in the page, so that a screen reader says what comes into it. */
+.left-out:empty {
+  margin: 0;
+}
+
 .recipe-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
@@ -2573,6 +2630,24 @@ section.empty::before {
 
   .search-field {
     max-width: none;
+  }
+
+  /* Two rows, so that the recipes are still in sight. */
+  .chips {
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+  }
+
+  .chips button {
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 0.1rem;
+    padding: 0.4rem 0.35rem;
+    font-size: 0.95rem;
+  }
+
+  .chip-limit {
+    font-size: 0.8rem;
   }
 }
 
@@ -3059,6 +3134,22 @@ img.detail-photo {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: end;
   gap: 0.75rem;
+}
+
+.meal-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.75rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.meal-choices legend {
+  padding: 0;
+  font-size: 0.95rem;
+  font-weight: 650;
 }
 
 .form-photo {

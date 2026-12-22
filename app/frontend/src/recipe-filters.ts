@@ -1,0 +1,94 @@
+// The filters on the Recipes page: what each asks of a recipe, and how they are written in the address.
+
+import { MEAL_LABELS, type MealLabel, type RecipeCard } from './api'
+
+/** What a recipe may lack, so that a filter can't say whether it fits. */
+type Lacking = 'meals' | 'nutrition'
+
+type NumberFilter = {
+  /** Also its name in the address. */
+  key: 'quick' | 'light' | 'protein'
+  name: string
+  limit: string
+  /** Null when the recipe doesn't say. */
+  fits: (recipe: RecipeCard) => boolean | null
+}
+
+/** They follow from a recipe's numbers; the limits are the same for everyone. */
+export const NUMBER_FILTERS: NumberFilter[] = [
+  {
+    key: 'quick',
+    name: 'Quick',
+    limit: 'up to 20 min',
+    fits: ({ prep_minutes, cook_minutes }) => prep_minutes + cook_minutes <= 20,
+  },
+  {
+    key: 'light',
+    name: 'Light',
+    limit: 'up to 450 kcal',
+    fits: ({ nutrition }) => nutrition && nutrition.calories <= 450,
+  },
+  {
+    key: 'protein',
+    name: 'High protein',
+    limit: '30 g or more',
+    fits: ({ nutrition }) => nutrition && nutrition.protein >= 30,
+  },
+]
+
+const MEAL = 'meal'
+
+/** One meal at most, and any of the others. */
+export type Filters = { meal: MealLabel | null; numbers: NumberFilter[] }
+
+export const readFilters = (params: URLSearchParams): Filters => ({
+  meal: MEAL_LABELS.find((meal) => meal === params.get(MEAL)) ?? null,
+  numbers: NUMBER_FILTERS.filter(({ key }) => params.has(key)),
+})
+
+/** The address's parameters with this meal, or without one. */
+export function withMeal(params: URLSearchParams, meal: MealLabel | null): URLSearchParams {
+  const changed = new URLSearchParams(params)
+  if (meal) changed.set(MEAL, meal)
+  else changed.delete(MEAL)
+  return changed
+}
+
+/** The address's parameters with this one switched on or off. */
+export function withSwitch(params: URLSearchParams, key: string, on: boolean): URLSearchParams {
+  const changed = new URLSearchParams(params)
+  if (on) changed.set(key, '')
+  else changed.delete(key)
+  return changed
+}
+
+export function withoutFilters(params: URLSearchParams): URLSearchParams {
+  const changed = withMeal(params, null)
+  for (const { key } of NUMBER_FILTERS) changed.delete(key)
+  return changed
+}
+
+export type Filtered = {
+  shown: RecipeCard[]
+  /** Those that may fit, but lack what a filter asks about. */
+  unknown: RecipeCard[]
+  /** What they lack. */
+  lacking: Lacking[]
+}
+
+/** A recipe has to match every filter. One that fails any of them is out, whatever else it lacks. */
+export function applyFilters(recipes: RecipeCard[], { meal, numbers }: Filters): Filtered {
+  const shown: RecipeCard[] = []
+  const unknown: RecipeCard[] = []
+  const lacking = new Set<Lacking>()
+  for (const recipe of recipes) {
+    const mealFits = meal === null || (recipe.meals.length === 0 ? null : recipe.meals.includes(meal))
+    const numbersFit = numbers.map(({ fits }) => fits(recipe))
+    if (mealFits === false || numbersFit.includes(false)) continue
+    if (mealFits === null) lacking.add('meals')
+    if (numbersFit.includes(null)) lacking.add('nutrition')
+    if (mealFits === null || numbersFit.includes(null)) unknown.push(recipe)
+    else shown.push(recipe)
+  }
+  return { shown, unknown, lacking: (['meals', 'nutrition'] as const).filter((each) => lacking.has(each)) }
+}

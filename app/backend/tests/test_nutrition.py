@@ -71,6 +71,7 @@ def test_a_change_to_the_basis_marks_untouched_values(stew: Stew, change, mentio
     "change",
     [
         {},
+        {"meals": ["dinner"]},
         {"title": "Chili", "cook_minutes": 5, "instructions": ["Wait."], "notes": ["Nice."]},
         {"ingredients": STEW["ingredients"][::-1]},
         {"ingredients": [*STEW["ingredients"][:1], *STEW["ingredients"][1]["items"]]},

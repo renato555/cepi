@@ -9,6 +9,7 @@ import {
   SignedOutError,
   type IngredientGroup,
   type IngredientLine,
+  type MealLabel,
   type RecipeDetail as Recipe,
   type RecipeInFull,
 } from './api'
@@ -21,6 +22,7 @@ import ConfirmDialog from './ConfirmDialog'
 import { writeLine } from './line'
 import Icon from './Icon'
 import GeneratePhoto from './GeneratePhoto'
+import { LABEL_NAMES } from './meal-labels'
 import Menu from './Menu'
 import NutritionFacts from './NutritionFacts'
 import RecipePhoto from './RecipePhoto'
@@ -132,6 +134,7 @@ export default function RecipeDetail({ onSignedOut }: Props) {
           recipe={current.recipe}
           ownerLine={current.recipe.mine ? null : `From ${current.recipe.owner_name}`}
           mine={current.recipe.mine}
+          meals={current.recipe.meals}
           making={making}
           underPhoto={
             current.recipe.mine && (
@@ -177,6 +180,8 @@ type RecipeViewProps = {
   ownerLine: string | null
   /** Whether the reader can change it. */
   mine?: boolean
+  /** The meals it suits; a public page doesn't say. */
+  meals?: MealLabel[]
   /** Whether its photo is being made; only its owner gets to know. */
   making?: boolean
   /** Only for its owner. */
@@ -186,7 +191,15 @@ type RecipeViewProps = {
 }
 
 /** The recipe as the cook reads it. */
-export function RecipeView({ recipe, ownerLine, mine = false, making, underPhoto, children }: RecipeViewProps) {
+export function RecipeView({
+  recipe,
+  ownerLine,
+  mine = false,
+  meals = [],
+  making,
+  underPhoto,
+  children,
+}: RecipeViewProps) {
   const notes = recipe.notes ?? []
   // How many the user cooks for; starts at the recipe's own number and isn't saved.
   const [servings, setServings] = useState(recipe.servings)
@@ -209,6 +222,12 @@ export function RecipeView({ recipe, ownerLine, mine = false, making, underPhoto
             <dt>Cook</dt>
             <dd>{recipe.cook_time}</dd>
           </div>
+          {meals.length > 0 && (
+            <div>
+              <dt>Good for</dt>
+              <dd>{meals.map((meal) => LABEL_NAMES[meal]).join(', ')}</dd>
+            </div>
+          )}
         </dl>
         <RecipePhoto url={recipe.image_url} className="detail-photo" loading="eager" making={making} />
       </header>

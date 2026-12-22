@@ -150,7 +150,7 @@ class PlannedMeal(Base):
     household_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("households.id", ondelete="CASCADE"))
     # The calendar date as the people see it; whoever plans the meal says it.
     day: Mapped[date] = mapped_column(Date)
-    # One of `plan.Label`, or none.
+    # One of `meals.MEALS`, or none.
     label: Mapped[str | None] = mapped_column(String(10))
     # The text, or the recipe's title when it was planned: what stays when the recipe goes.
     title: Mapped[str] = mapped_column(Text)
@@ -226,6 +226,8 @@ class Recipe(NutritionColumns, Base):
     instructions: Mapped[list[str]] = mapped_column(ARRAY(Text))
     # Empty when the recipe has none (the API then omits the field).
     notes: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    # The meals it suits, some of `meals.MEALS`; empty when nobody said.
+    meals: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list, server_default=text("'{}'"))
     # The ingredient lines or the servings changed after the nutrition was last set or confirmed.
     nutrition_outdated: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # One more with every save of the content; the photo isn't part of it.

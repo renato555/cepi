@@ -24,6 +24,7 @@ function soup(changes: Partial<PhotoGeneration> | null, image_url: string | null
     instructions: ['Simmer.'],
     image_url,
     nutrition: null,
+    meals: [],
     photo_generation: changes && { ...OFFER, ...changes },
   }
 }

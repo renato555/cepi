@@ -3,6 +3,7 @@
 
 import type {
   IngredientLine,
+  MealLabel,
   NutritionChange,
   Problem,
   RecipeContent,
@@ -34,6 +35,7 @@ export type Form = {
   sections: Section[]
   steps: TextRow[]
   notes: TextRow[]
+  meals: MealLabel[]
   nutrition: TypedNutrition
   /** The user says the values are right although what they were estimated from changed. */
   nutritionConfirmed: boolean
@@ -75,6 +77,7 @@ export function toForm(recipe: RecipeDetail): Form {
     sections: withPlainSection(sections),
     steps: recipe.instructions.map(newText),
     notes: (recipe.notes ?? []).map(newText),
+    meals: recipe.meals,
     nutrition: toTyped(recipe.nutrition),
     nutritionConfirmed: false,
   }
@@ -121,6 +124,7 @@ export function toContent(form: Form): RecipeContent {
     ingredients,
     instructions: form.steps.filter(isWritten).map((row) => row.text.trim()),
     notes: form.notes.filter(isWritten).map((row) => row.text.trim()),
+    meals: form.meals,
   }
 }
 

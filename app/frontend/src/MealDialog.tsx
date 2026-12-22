@@ -16,11 +16,12 @@ import DayField from './DayField'
 import Dialog from './Dialog'
 import Field from './Field'
 import { LABEL_NAMES } from './meal-labels'
+import RecipeSuggestions from './RecipeSuggestions'
 
 const SHOWN_SUGGESTIONS = 5
 
 /** A recipe to plan. */
-type Choice = Pick<RecipeCard, 'id' | 'title' | 'servings' | 'mine' | 'image_url'> & { owner_name: string | null }
+type Choice = Pick<RecipeCard, 'id' | 'title' | 'servings'>
 
 /** Null when it isn't a number of servings that can be cooked. */
 function readCount(typed: string): number | null {
@@ -53,7 +54,7 @@ export default function MealDialog({ day: initialDay, meal, recipe, onClose, onS
   const [servings, setServings] = useState(String(meal?.servings ?? recipe?.servings ?? ''))
   const [leftovers, setLeftovers] = useState(meal?.leftovers ?? false)
 
-  const [recipes, setRecipes] = useState<Choice[]>([])
+  const [recipes, setRecipes] = useState<RecipeCard[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -64,8 +65,18 @@ export default function MealDialog({ day: initialDay, meal, recipe, onClose, onS
   }, [fixed])
 
   const wanted = text.trim().toLowerCase()
-  const suggestions =
-    chosen || !wanted ? [] : recipes.filter((r) => r.title.toLowerCase().includes(wanted)).slice(0, SHOWN_SUGGESTIONS)
+  const suiting = recipes.filter((each) => label !== null && each.meals.includes(label))
+  // Nothing typed yet: all that suit the meal, or all there are when none does. Then what has the title, those that
+  // suit the meal first.
+  const suggestions = chosen
+    ? []
+    : wanted
+      ? [...suiting, ...recipes.filter((each) => !suiting.includes(each))]
+          .filter((each) => each.title.toLowerCase().includes(wanted))
+          .slice(0, SHOWN_SUGGESTIONS)
+      : suiting.length > 0
+        ? suiting
+        : recipes
 
   const count = readCount(servings)
   const cooked = chosen !== null && !leftovers
@@ -129,10 +140,29 @@ export default function MealDialog({ day: initialDay, meal, recipe, onClose, onS
   return (
     <Dialog title={meal ? 'Change meal' : fixed ? `Plan “${recipe.title}”` : 'Add a meal'} busy={busy} onClose={onClose}>
       <form noValidate onSubmit={(event) => void handleSubmit(event)}>
+        {/* Before what depends on the meal, so that it stays where it is when the suggestions change. */}
+        <div className="meal-when">
+          <DayField id="meal-day" coming value={day} onChange={setDay} />
+          <Field id="meal-label" label="Meal">
+            <select
+              id="meal-label"
+              value={label ?? ''}
+              onChange={(event) => setLabel((event.target.value || null) as MealLabel | null)}
+            >
+              {MEAL_LABELS.map((each) => (
+                <option key={each} value={each}>
+                  {LABEL_NAMES[each]}
+                </option>
+              ))}
+              <option value="">Any time</option>
+            </select>
+          </Field>
+        </div>
         {!fixed && (
           <Field id="meal-what" label="What">
             <input
               id="meal-what"
+              data-focus-first
               autoComplete="off"
               maxLength={MAX_MEAL_TEXT}
               aria-describedby="meal-what-hint"
@@ -151,34 +181,13 @@ export default function MealDialog({ day: initialDay, meal, recipe, onClose, onS
             </p>
           </Field>
         )}
-        {suggestions.length > 0 && (
-          <div className="suggestions" role="group" aria-label="Recipes">
-            {suggestions.map((choice) => (
-              <button type="button" key={choice.id} onClick={() => choose(choice)}>
-                {choice.image_url && <img src={choice.image_url} alt="" />}
-                <span>{choice.title}</span>
-                {!choice.mine && choice.owner_name && <span className="hint"> From {choice.owner_name}</span>}
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="meal-when">
-          <DayField id="meal-day" coming value={day} onChange={setDay} />
-          <Field id="meal-label" label="Meal">
-            <select
-              id="meal-label"
-              value={label ?? ''}
-              onChange={(event) => setLabel((event.target.value || null) as MealLabel | null)}
-            >
-              {MEAL_LABELS.map((each) => (
-                <option key={each} value={each}>
-                  {LABEL_NAMES[each]}
-                </option>
-              ))}
-              <option value="">Any time</option>
-            </select>
-          </Field>
-        </div>
+        <RecipeSuggestions
+          // Another list starts at its top.
+          key={wanted ? 'found' : label}
+          label={wanted || !label || suiting.length === 0 ? 'Recipes' : `Recipes for ${LABEL_NAMES[label].toLowerCase()}`}
+          recipes={suggestions}
+          onChoose={choose}
+        />
         {chosen && (
           <>
             {!leftovers && (

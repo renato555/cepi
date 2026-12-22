@@ -5,6 +5,7 @@ import {
   fetchRecipe,
   generatePhoto,
   InvalidFormError,
+  MEAL_LABELS,
   NotFoundError,
   recipePage,
   RefusedError,
@@ -24,6 +25,7 @@ import Icon from './Icon'
 import { useLeaveWarning } from './leave-warning'
 import LeaveQuestion from './LeaveQuestion'
 import { writeLine, UNITS } from './line'
+import { LABEL_NAMES } from './meal-labels'
 import NutritionFields from './NutritionFields'
 import {
   fieldId,
@@ -195,8 +197,10 @@ function RecipeForm({ recipe }: { recipe: RecipeDetail }) {
     }
 
     const content = toContent(form)
+    // Like the nutrition: when the user left them alone, ones that Claude saved in the meantime stay.
+    const meals = String(content.meals) === String(saved.meals) ? undefined : content.meals
     try {
-      setSavedNutrition((await updateRecipe(recipe.id, { ...content, ...nutritionChange })).nutrition)
+      setSavedNutrition((await updateRecipe(recipe.id, { ...content, meals, ...nutritionChange })).nutrition)
     } catch (error) {
       if (error instanceof InvalidFormError) {
         const found = placeProblems(form, error.problems)
@@ -321,6 +325,27 @@ function RecipeForm({ recipe }: { recipe: RecipeDetail }) {
             {textField('prep', 'Prep time (minutes)', true)}
             {textField('cook', 'Cook time (minutes)', true)}
           </div>
+          <fieldset className="meal-choices">
+            <legend>
+              Good for <span className="hint">(optional)</span>
+            </legend>
+            {MEAL_LABELS.map((meal) => (
+              <label key={meal} className="check">
+                <input
+                  type="checkbox"
+                  checked={form.meals.includes(meal)}
+                  onChange={(event) => {
+                    const { checked } = event.target
+                    change((f) => ({
+                      ...f,
+                      meals: MEAL_LABELS.filter((each) => (each === meal ? checked : f.meals.includes(each))),
+                    }))
+                  }}
+                />
+                {LABEL_NAMES[meal]}
+              </label>
+            ))}
+          </fieldset>
 
           <section className="photo-field" aria-labelledby="photo-heading">
             <h2 id="photo-heading">

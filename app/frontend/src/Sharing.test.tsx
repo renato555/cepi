@@ -24,6 +24,7 @@ const ANAS: RecipeDetail = {
   ...STEW,
   id: 'anas-id',
   address: 'stew-k3v9x2',
+  meals: [],
   mine: false,
   photo_generation: null,
 }
@@ -31,6 +32,7 @@ const OWN: RecipeDetail = {
   ...STEW,
   id: 'own-id',
   address: 'stew-w7tq4m',
+  meals: [],
   mine: true,
   owner_name: 'Ben',
   photo_generation: null,

@@ -21,7 +21,10 @@ export default function Modal({ title, className = '', busy = false, onClose, ch
     const before = document.activeElement
     if (!element.open) element.showModal()
     // To what the dialog is about, not to the button that closes it.
-    element.querySelector<HTMLElement>(':is(input, select, textarea, .dialog-actions button):not(:disabled)')?.focus()
+    const first =
+      element.querySelector<HTMLElement>('[data-focus-first]') ??
+      element.querySelector<HTMLElement>(':is(input, select, textarea, .dialog-actions button):not(:disabled)')
+    first?.focus()
     return () => {
       // The keyboard goes on where it was.
       if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true })

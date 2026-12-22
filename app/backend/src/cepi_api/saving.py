@@ -23,6 +23,7 @@ from cepi_api.ingredients import (
     NewIngredientGroup,
     Storable,
 )
+from cepi_api.meals import SuitedMeals
 from cepi_api.models import Recipe, RecipeImage, RecipeIngredient
 from cepi_api.nutrition import NUTRIENTS, Nutrition, values_of, write_values
 from cepi_api.photos import STORED_TYPE, prepare_photo
@@ -119,6 +120,13 @@ class RecipeContent(BaseModel):
         "instructions, common mistakes and how to avoid them, scaling advice if it does not scale "
         "linearly, suggested pairings or serving ideas.",
     )
+    meals: SuitedMeals | None = Field(
+        default=None,
+        description="The meals people would eat the dish for, one or several: a filling main dish "
+        "often suits lunch and dinner, porridge only breakfast. Always include it when you write "
+        "a recipe. Left out of a change, the recipe keeps the meals it has.",
+        examples=[["lunch", "dinner"]],
+    )
     nutrition: Nutrition | None = Field(
         default=None,
         description="What one serving contains, estimated from the ingredient lines and the "
@@ -181,6 +189,10 @@ class RecipePatch(BaseModel):
     notes: Notes | None = Field(
         default=None, description="All notes as they should be; an empty list removes them."
     )
+    meals: SuitedMeals | None = Field(
+        default=None,
+        description="All meals it suits, as they should be; an empty list removes them.",
+    )
     nutrition: Nutrition | None = Field(
         default=None,
         description="Your estimate for one serving of the recipe as it is after this change. "
@@ -231,7 +243,7 @@ def lock_recipe(db: Session, owner_id: uuid.UUID, recipe_id: uuid.UUID) -> Recip
     return recipe
 
 
-_TEXT_AND_NUMBERS = (
+_PLAIN_FIELDS = (
     "title",
     "description",
     "servings",
@@ -239,12 +251,13 @@ _TEXT_AND_NUMBERS = (
     "cook_minutes",
     "instructions",
     "notes",
+    "meals",
 )
 
 
 def _fill(recipe: Recipe, content: RecipeContent | RecipePatch) -> None:
-    """Writes the parts that `content` has: a `RecipePatch` can leave some out."""
-    for field in _TEXT_AND_NUMBERS:
+    """Writes the parts that `content` has: a `RecipePatch` can leave any out, others the meals."""
+    for field in _PLAIN_FIELDS:
         if (value := getattr(content, field)) is not None:
             setattr(recipe, field, value)
     if content.ingredients is not None:
@@ -286,7 +299,7 @@ def _change_nutrition(
 
 def _length(recipe: Recipe) -> int:
     """About how many characters it has as JSON, as for `MAX_CHARACTERS`."""
-    content = {field: getattr(recipe, field) for field in _TEXT_AND_NUMBERS}
+    content = {field: getattr(recipe, field) for field in _PLAIN_FIELDS}
     lines = [
         {
             "group": line.group_name,
@@ -333,6 +346,7 @@ def copy_recipe(db: Session, owner_id: uuid.UUID, source: Recipe) -> Recipe:
         cook_minutes=source.cook_minutes,
         instructions=list(source.instructions),
         notes=list(source.notes),
+        meals=list(source.meals),
         ingredients=[
             RecipeIngredient(
                 group_name=line.group_name,
@@ -362,7 +376,8 @@ def update_recipe(
     version: int | None = None,
 ) -> Recipe:
     """Replace the recipe's whole content, or with a `RecipePatch` the parts it has. The code and
-    photo stay, and so does the nutrition when the change doesn't mention it (`_change_nutrition`).
+    photo stay, and so do the meals and the nutrition when the change doesn't mention them
+    (`_change_nutrition`).
 
     With `version`, only if that is still the recipe's version; raises `OutOfDate` otherwise.
     """

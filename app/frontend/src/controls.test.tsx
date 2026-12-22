@@ -105,7 +105,7 @@ test('the recipes can be searched', async () => {
   fireEvent.change(search, { target: { value: 'BEAN' } })
   expect(screen.getAllByRole('article')).toHaveLength(1)
   expect(screen.getByRole('link', { name: 'Stew' })).toBeInTheDocument()
-  expect(screen.getByRole('status')).toHaveTextContent('1 recipe')
+  expect(screen.getByText('1 recipe')).toBeInTheDocument()
   fireEvent.change(search, { target: { value: 'cake' } })
   expect(screen.getByText(/No recipe has “cake”/)).toBeInTheDocument()
 })

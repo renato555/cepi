@@ -10,7 +10,7 @@ See docs/plans/meal-plan.md.
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
-from typing import Annotated, Literal, NamedTuple, Self, get_args
+from typing import Annotated, Literal, NamedTuple, Self
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field, StringConstraints, model_validator
@@ -23,6 +23,7 @@ from cepi_api.db import get_session
 from cepi_api.households import hold_household_alone
 from cepi_api.ingredients import WRITE_CONFIG, Storable
 from cepi_api.log import Day, LinkedRecipe
+from cepi_api.meals import MEALS, MealName
 from cepi_api.models import PlannedMeal, Recipe, User
 from cepi_api.recipes import RecipeNutrition, can_read, nutrition_of
 from cepi_api.saving import MAX_SERVINGS
@@ -39,9 +40,8 @@ MAX_CHANGES = MAX_DAYS * MAX_MEALS_PER_DAY
 # How long a removed meal can be brought back, at least.
 KEEP_REMOVED = timedelta(hours=1)
 
-Label = Literal["breakfast", "lunch", "dinner", "snack"]
 # The order of a day; meals without a label come last.
-LABELS: tuple[str | None, ...] = (*get_args(Label), None)
+LABELS: tuple[str | None, ...] = (*MEALS, None)
 
 
 class PlanError(ValueError):
@@ -94,7 +94,7 @@ class NewMeal(BaseModel):
     model_config = WRITE_CONFIG
 
     day: Day
-    label: Label | None = Field(
+    label: MealName | None = Field(
         default=None, description="Which meal of the day it is, when that is known."
     )
     recipe_id: uuid.UUID | None = Field(default=None, description=_RECIPE)
@@ -121,7 +121,7 @@ class MealChange(BaseModel):
 
     id: uuid.UUID = Field(description="The meal's id.")
     day: Day | None = Field(default=None, description="The day to move it to.")
-    label: Label | Literal["none"] | None = Field(
+    label: MealName | Literal["none"] | None = Field(
         default=None, description="'none' takes the label away."
     )
     recipe_id: uuid.UUID | None = Field(
@@ -170,7 +170,7 @@ class MealRecipe(LinkedRecipe):
 class Meal(BaseModel):
     id: uuid.UUID
     day: date
-    label: Label | None
+    label: MealName | None
     title: str = Field(
         description="The recipe's title, or the text. When the recipe can't be read any more, the "
         "title it was planned under."

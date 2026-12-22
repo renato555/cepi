@@ -28,6 +28,7 @@ const LINGUINE: Recipe = {
   notes: ['Frozen prawns work too.', 'Pull the prawns out as soon as they turn pink.'],
   image_url: '/api/recipes/00000000-0000-4000-8000-000000000001/image?v=1',
   nutrition: null,
+  meals: [],
   photo_generation: null,
 }
 
@@ -52,6 +53,7 @@ const POKE: Recipe = {
   instructions: ['Cook the rice.', 'Glaze the salmon.'],
   image_url: null,
   nutrition: null,
+  meals: [],
   photo_generation: null,
 }
 
@@ -428,4 +430,15 @@ test('opened from the plan, Back goes there', async () => {
   renderDetail({ entries: [{ pathname: '/recipes/x', state: { from: 'plan' } }] })
   await screen.findByRole('heading', { level: 1 })
   expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/plan')
+})
+
+test('the page says which meals the recipe suits, when someone said', async () => {
+  serve({ ...POKE, meals: ['lunch', 'dinner'] })
+  const { unmount } = renderDetail()
+  expect((await screen.findByText('Good for')).nextElementSibling).toHaveTextContent('Lunch, Dinner')
+  unmount()
+  serve(POKE)
+  renderDetail()
+  await screen.findByRole('heading', { level: 1 })
+  expect(screen.queryByText('Good for')).not.toBeInTheDocument()
 })

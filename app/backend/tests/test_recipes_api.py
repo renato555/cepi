@@ -39,7 +39,7 @@ def test_list_is_empty_without_recipes(ana: User) -> None:
 
 
 def test_list_has_only_the_users_own_recipes_as_cards(ana: User, ben: User) -> None:
-    pasta = make_recipe(ana, "tuna-pasta", prep=10, cook=65, photo=("image/jpeg", JPEG))
+    pasta = make_recipe(ana, "tuna-pasta", photo=("image/jpeg", JPEG), meals=["lunch"])
     make_recipe(ana, "cold-salad", prep=5, cook=0)
     make_recipe(ben, "bens-secret-stew")
 
@@ -58,6 +58,7 @@ def test_list_has_only_the_users_own_recipes_as_cards(ana: User, ben: User) -> N
     assert card["image_url"].startswith(f"/api/recipes/{pasta.id}/image?v=")
     assert cards[0]["image_url"] is None
     assert cards[0]["total_time"] == "5 min"
+    assert (card["meals"], cards[0]["meals"]) == (["lunch"], [])
     assert set(card) == {
         "id",
         "address",
@@ -73,6 +74,7 @@ def test_list_has_only_the_users_own_recipes_as_cards(ana: User, ben: User) -> N
         "mine",
         "owner_name",
         "nutrition",
+        "meals",
     }
     assert (card["mine"], card["owner_name"]) == (True, "ana")
 
@@ -217,6 +219,7 @@ def test_detail_in_full_with_groups_and_notes(ana: User) -> None:
         ingredients=ingredients,
         instructions=["Boil the pasta.", "Make the sauce.", "Toss together."],
         notes=["Use good tuna.", "Keeps for a day."],
+        meals=["lunch", "dinner"],
     )
     client = signed_in_client(ana)
 
@@ -240,6 +243,7 @@ def test_detail_in_full_with_groups_and_notes(ana: User) -> None:
         "instructions": ["Boil the pasta.", "Make the sauce.", "Toss together."],
         "notes": ["Use good tuna.", "Keeps for a day."],
         "image_url": body["image_url"],
+        "meals": ["lunch", "dinner"],
         "nutrition": None,
         "photo_generation": None,
     }

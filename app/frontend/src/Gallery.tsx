@@ -1,10 +1,20 @@
-import { useEffect, useId, useLayoutEffect, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigationType, useSearchParams } from 'react-router'
-import { fetchRecipes, recipePage, SignedOutError, type RecipeCard } from './api'
+import { fetchRecipes, MEAL_LABELS, recipePage, SignedOutError, type RecipeCard } from './api'
 import type { CameFrom } from './came-from'
 import Icon from './Icon'
 import { InvitationNotice } from './Invitations'
+import { LABEL_NAMES } from './meal-labels'
 import { writeNutrition } from './nutrition'
+import {
+  applyFilters,
+  NUMBER_FILTERS,
+  readFilters,
+  withMeal,
+  withoutFilters,
+  withSwitch,
+  type Filtered,
+} from './recipe-filters'
 import RecipePhoto from './RecipePhoto'
 import { recipeTint, tintStyle } from './tint'
 
@@ -67,14 +77,18 @@ const JUST_MINE = 'mine'
 function RecipeGrid({ recipes }: { recipes: RecipeCard[] }) {
   const navigationType = useNavigationType()
   const [params, setParams] = useSearchParams()
-  // Someone whose list has only their own recipes has nothing to filter.
+  const change = (changed: URLSearchParams) => setParams(changed, { replace: true })
+  const filterBar = useRef<HTMLDivElement>(null)
+  // Someone whose list has only their own recipes has no use for this one.
   const canFilter = recipes.some((recipe) => !recipe.mine)
   const justMine = canFilter && params.has(JUST_MINE)
   const searchId = useId()
   const [search, setSearch] = useState('')
   const wanted = search.trim().toLowerCase()
   const listed = justMine ? recipes.filter((recipe) => recipe.mine) : recipes
-  const shown = listed.filter(({ title, description }) => `${title} ${description}`.toLowerCase().includes(wanted))
+  const found = listed.filter(({ title, description }) => `${title} ${description}`.toLowerCase().includes(wanted))
+  const filters = readFilters(params)
+  const { shown, ...leftOut } = applyFilters(found, filters)
 
   // Coming back (browser Back or the detail page's Back): return to where the user was. The value
   // is used once; opening the list any other way starts at the top.
@@ -105,16 +119,64 @@ function RecipeGrid({ recipes }: { recipes: RecipeCard[] }) {
         </p>
         {canFilter && (
           <div className="filter" role="group" aria-label="Whose recipes">
-            <button type="button" aria-pressed={!justMine} onClick={() => setParams({}, { replace: true })}>
+            <button type="button" aria-pressed={!justMine} onClick={() => change(withSwitch(params, JUST_MINE, false))}>
               Everyone's
             </button>
-            <button type="button" aria-pressed={justMine} onClick={() => setParams({ [JUST_MINE]: '' }, { replace: true })}>
+            <button type="button" aria-pressed={justMine} onClick={() => change(withSwitch(params, JUST_MINE, true))}>
               Just mine
             </button>
           </div>
         )}
       </div>
-      {listed.length > 0 && shown.length === 0 && (
+      <div className="recipe-filters" role="group" aria-label="Filters" ref={filterBar} tabIndex={-1}>
+        <div className="chips" role="group" aria-label="Meal">
+          {MEAL_LABELS.map((meal) => (
+            <button
+              key={meal}
+              type="button"
+              aria-pressed={filters.meal === meal}
+              onClick={() => change(withMeal(params, filters.meal === meal ? null : meal))}
+            >
+              {LABEL_NAMES[meal]}
+            </button>
+          ))}
+        </div>
+        <div className="chips" role="group" aria-label="Time and nutrition">
+          {NUMBER_FILTERS.map((filter) => {
+            const on = filters.numbers.includes(filter)
+            return (
+              <button
+                key={filter.key}
+                type="button"
+                aria-pressed={on}
+                onClick={() => change(withSwitch(params, filter.key, !on))}
+              >
+                {filter.name} <span className="chip-limit">{filter.limit}</span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+      <p className="left-out" role="status">
+        {writeLeftOut(leftOut)}
+      </p>
+      {found.length > 0 && shown.length === 0 && (
+        <section className="empty">
+          <h2>No recipe matches</h2>
+          <p>{wanted ? `None that has “${search.trim()}” fits these filters.` : 'None fits all of these filters.'}</p>
+          <button
+            type="button"
+            onClick={() => {
+              change(withoutFilters(params))
+              // This button goes away; the keyboard goes on where the filters are.
+              filterBar.current?.focus()
+            }}
+          >
+            Clear filters
+          </button>
+        </section>
+      )}
+      {listed.length > 0 && found.length === 0 && (
         <p className="empty">No recipe has “{search.trim()}” in its title or description.</p>
       )}
       {listed.length === 0 && (
@@ -132,6 +194,15 @@ function RecipeGrid({ recipes }: { recipes: RecipeCard[] }) {
       </ul>
     </>
   )
+}
+
+/** Says how many recipes the filters can't judge, and what to do about it; empty when there are none. */
+function writeLeftOut({ unknown, lacking }: Omit<Filtered, 'shown'>): string {
+  if (unknown.length === 0) return ''
+  const [count, they] = unknown.length === 1 ? ['1 recipe is', 'it has'] : [`${unknown.length} recipes are`, 'they have']
+  // Only the owner of a recipe can have it filled in.
+  const ask = unknown.every((recipe) => recipe.mine) ? 'Ask Claude' : "Each recipe's owner can ask Claude"
+  return `${count} left out because ${they} no ${lacking.join(' or ')} yet. ${ask} to fill that in.`
 }
 
 function Card({ recipe }: { recipe: RecipeCard }) {

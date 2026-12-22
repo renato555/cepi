@@ -8,12 +8,13 @@ import { choose } from './test-menu'
 const ben: User = { id: 'ben', email: 'ben@example.com', name: 'Ben', picture_url: null }
 const NUTRITION = { calories: 520, protein: 31.5, carbs: 60, fat: 4.2, outdated: false }
 
-const card = (id: string, title: string, servings: number, mine = true) => ({
+const card = (id: string, title: string, servings: number, mine = true, meals: string[] = []) => ({
   id,
   title,
   servings,
   mine,
   owner_name: mine ? 'Ben' : 'Ana',
+  meals,
 })
 const RECIPES = [card('pie-id', 'Leek Pie', 4, false), card('soup-id', 'Leek Soup', 3), card('stew-id', 'Stew', 2)]
 
@@ -35,8 +36,15 @@ const OUT = meal('m3', '2026-12-22', 'eating out', { label: 'dinner' })
 const GONE = meal('m4', '2026-12-24', 'Old Pie', { from_recipe: true, servings: 1 })
 const FULL = [STEW, AGAIN, OUT, GONE]
 
+const SUITED = [
+  card('oats-id', 'Apple Oats', 1, true, ['breakfast']),
+  card('cake-id', 'Leek Cake', 4, false, ['snack']),
+  card('eggs-id', 'Leek Eggs', 2, false, ['breakfast', 'dinner']),
+  ...Array.from({ length: 6 }, (_, n) => card(`dish-${n}`, `Dish ${n}`, 2, true, ['breakfast'])),
+]
+
 /** The backend's plan, as far as the page can tell. `status` makes every change fail with it. */
-function fakeApi(start: Meal[]) {
+function fakeApi(start: Meal[], recipes = RECIPES) {
   const api = {
     meals: start,
     removed: [] as Meal[],
@@ -46,7 +54,7 @@ function fakeApi(start: Meal[]) {
     loadStatus: 200,
   }
   const planned = (new_: NewMeal | MealChange, old?: Meal): Meal => {
-    const recipe = RECIPES.find((each) => each.id === new_.recipe_id)
+    const recipe = recipes.find((each) => each.id === new_.recipe_id)
     return {
       ...(old ?? meal(`new-${api.meals.length}`, new_.day!, new_.text ?? '')),
       ...(new_.day && { day: new_.day }),
@@ -60,7 +68,7 @@ function fakeApi(start: Meal[]) {
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       if (url === '/api/me') return Response.json(ben)
-      if (url === '/api/recipes') return Response.json(RECIPES)
+      if (url === '/api/recipes') return Response.json(recipes)
       if (url === '/api/log/recent') return Response.json([])
       if (url.startsWith('/api/plan?')) {
         if (api.loadStatus !== 200) return new Response(null, { status: api.loadStatus })
@@ -102,9 +110,9 @@ function fakeApi(start: Meal[]) {
   return api
 }
 
-async function open(start: Meal[] = FULL, path = '/plan') {
+async function open(start: Meal[] = FULL, path = '/plan', recipes = RECIPES) {
   window.history.replaceState(null, '', path)
-  const api = fakeApi(start)
+  const api = fakeApi(start, recipes)
   render(<App />)
   await screen.findByRole('heading', { name: 'Meal plan' })
   await waitFor(() => expect(screen.queryByText('Loading the plan…')).toBeNull())
@@ -203,6 +211,46 @@ test('a recipe is found by its title and planned with the servings to cook', asy
   await waitFor(() => expect(rows(/Wednesday/)).toHaveLength(1))
   expect(api.changes).toEqual([
     { add: [{ day: '2026-12-23', label: 'dinner', recipe_id: 'soup-id', leftovers: false, servings: 6 }] },
+  ])
+})
+
+test('before anything is typed, the dialog shows what suits the chosen meal', async () => {
+  const api = await open([], '/plan', SUITED)
+  press('Add a meal on Wednesday 23 December')
+  const listed = (name: string) =>
+    within(dialog().getByRole('group', { name }))
+      .getAllByRole('button')
+      .map((each) => each.textContent)
+  await dialog().findByRole('group', { name: 'Recipes for dinner' })
+  expect(dialog().getByLabelText('What')).toHaveFocus()
+  expect(listed('Recipes for dinner')).toEqual(['Leek Eggs From Ana'])
+  // All of them, not only the first few.
+  type('Meal', 'breakfast')
+  expect(listed('Recipes for breakfast')).toHaveLength(8)
+  expect(dialog().queryByRole('group', { name: 'Recipes for dinner' })).toBeNull()
+  // No recipe suits, or any time: all of the household's.
+  for (const other of ['lunch', '']) {
+    type('Meal', other)
+    expect(listed('Recipes')).toHaveLength(9)
+  }
+
+  // Typing finds every recipe, those that suit the meal first.
+  type('What', 'leek')
+  expect(listed('Recipes')).toEqual(['Leek Cake From Ana', 'Leek Eggs From Ana'])
+  type('Meal', 'breakfast')
+  expect(listed('Recipes')).toEqual(['Leek Eggs From Ana', 'Leek Cake From Ana'])
+  type('What', 'dish')
+  expect(listed('Recipes')).toHaveLength(5)
+
+  type('What', '')
+  fireEvent.click(dialog().getByRole('button', { name: 'Apple Oats' }))
+  expect(dialog().queryByRole('group', { name: /^Recipes/ })).toBeNull()
+  // It can be planned for any other meal.
+  type('Meal', 'snack')
+  press('Add')
+  await closed()
+  expect(api.changes).toEqual([
+    { add: [{ day: '2026-12-23', label: 'snack', recipe_id: 'oats-id', leftovers: false, servings: 1 }] },
   ])
 })
 

@@ -33,6 +33,7 @@ def stew(ana: User) -> Recipe:
             {"group": "To serve", "items": [{"item": "basil", "optional": True}]},
         ],
         notes=["Keeps for a day."],
+        meals=["lunch", "dinner"],
     )
 
 
@@ -135,7 +136,7 @@ def test_a_link_opens_the_recipe_and_photo_without_signing_in(ana: User, stew: R
     body = response.json()
     own = signed_in_client(ana).get(f"/api/recipes/{stew.address}").json()
     # Everything the recipe says, and nothing that leads anywhere else.
-    assert set(body) == set(own) - {"id", "address", "mine", "photo_generation"}
+    assert set(body) == set(own) - {"id", "address", "mine", "photo_generation", "meals"}
     assert body == {field: own[field] for field in body} | {"image_url": body["image_url"]}
     assert body["owner_name"] == "ana"
     for private in ("ana@example.com", str(stew.id), str(ana.id), stew.code):

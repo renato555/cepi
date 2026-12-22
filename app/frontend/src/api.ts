@@ -50,6 +50,8 @@ export type RecipeCard = {
   prep_time: string
   cook_time: string
   total_time: string
+  /** The meals it suits, in the order of a day; empty when nobody said. */
+  meals: MealLabel[]
   /** Same-origin URL of the photo, or null when the recipe has none. */
   image_url: string | null
   /** Null when the recipe has none. */
@@ -135,6 +137,8 @@ export type RecipeDetail = RecipeInFull & {
   id: string
   /** The last part of its page's address (`recipePage`). */
   address: string
+  /** The meals it suits, in the order of a day; empty when nobody said. */
+  meals: MealLabel[]
   /** Only then can they change, delete and share it. */
   mine: boolean
   /** Whose recipe it is; their email address when CEPI has no name. */
@@ -169,6 +173,8 @@ export type RecipeContent = {
   ingredients: (NewLine | { group: string; items: NewLine[] })[]
   instructions: string[]
   notes: string[]
+  /** A save that leaves them out keeps them. */
+  meals?: MealLabel[]
 }
 
 /** What a save does to the nutrition; one that says nothing keeps it. */
@@ -241,7 +247,7 @@ async function send(
   return response
 }
 
-/** Replaces the recipe's whole content; its photo stays, and so does nutrition it doesn't mention. */
+/** Replaces the recipe's whole content; its photo stays, and so do meals and nutrition it doesn't mention. */
 export async function updateRecipe(id: string, content: RecipeContent & NutritionChange): Promise<RecipeDetail> {
   return (await send('PUT', `/api/recipes/${id}`, { json: content })).json()
 }

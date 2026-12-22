@@ -521,3 +521,20 @@ def test_0015_moves_the_pantry_and_the_list_into_the_groceries(
     assert query("SELECT name, state FROM pantry_items") == [("rice", "in stock")]
     assert query("SELECT meal_id FROM shopping_meals") == [(meal,)]
     assert query("SELECT * FROM recipe_shares") == []
+
+
+def test_0016_leaves_recipes_as_they_were_without_meals(
+    old_database: None, alembic_cfg: Config
+) -> None:
+    insert_old_recipe("toast", "2", [])
+    command.upgrade(alembic_cfg, "0015")
+    before = query("SELECT * FROM recipes")
+
+    command.upgrade(alembic_cfg, "0016")
+
+    assert query("SELECT meals FROM recipes") == [([],)]
+    assert [row[:-1] for row in query("SELECT * FROM recipes")] == before
+
+    command.downgrade(alembic_cfg, "0015")
+
+    assert query("SELECT * FROM recipes") == before

@@ -51,6 +51,7 @@ def make_recipe(
     instructions: list[str] | None = None,
     notes: list[str] | None = None,
     nutrition: dict[str, float] | None = None,
+    meals: list[str] | None = None,
 ) -> Recipe:
     with db._session_factory()() as s:
         recipe = Recipe(
@@ -64,6 +65,7 @@ def make_recipe(
             ingredients=make_lines(ingredients or [{"item": "pasta", "amount": 200, "unit": "g"}]),
             instructions=instructions or ["Cook it."],
             notes=notes or [],
+            meals=meals or [],
             **(nutrition or {}),
         )
         if photo:

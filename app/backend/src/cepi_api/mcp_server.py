@@ -55,6 +55,7 @@ from cepi_api.log import (
     NewEntry,
     NewTargets,
 )
+from cepi_api.meals import MealName
 from cepi_api.models import LogEntry, Recipe, RecipeImage, RecipeIngredient, User
 from cepi_api.nutrition import (
     CALORIES,
@@ -68,7 +69,6 @@ from cepi_api.nutrition import (
 from cepi_api.oauth import SCOPE, OAuthProvider, mcp_url
 from cepi_api.people import member_name
 from cepi_api.plan import (
-    Label,
     MealChange,
     NewMeal,
     NotInHousehold,
@@ -126,7 +126,8 @@ the person can save a copy on its page. Likewise only the person's own preferenc
 - In recipes and groceries, use the item names that are there already.
 - You estimate all nutrition; CEPI never does. Every recipe you write gets it per serving, from \
 the amounts and servings; estimate again when those change. To fill in saved recipes, use \
-search_recipes (needs_nutrition), get_recipe and update_recipe with only `nutrition`.
+search_recipes (missing), get_recipe and update_recipe with only `nutrition` or `meals`, and say \
+what you chose.
 - Log what the person ate (update_log) if they want that: a saved recipe and their own servings, \
 or a name and your estimate; say that it is one. Days are the person's own dates.
 - When they want targets, or to eat for a goal such as training, work the targets out with them. \
@@ -203,6 +204,8 @@ class RecipeText(BaseModel):
     ingredients: list[IngredientLine | IngredientGroup]
     instructions: list[str]
     notes: list[str]
+    # None when nobody said.
+    meals: list[MealName] | None
     nutrition: Nutrition | None
 
 
@@ -238,6 +241,7 @@ class FoundRecipe(BaseModel):
     servings: int
     total_minutes: int
     items: list[str]
+    meals: list[MealName] | None
     nutrition: Nutrition | None
     nutrition_outdated: Literal[True] | None
     url: str
@@ -307,12 +311,20 @@ def _outdated(recipe: Recipe) -> Literal[True] | None:
     return True if recipe.nutrition_outdated else None
 
 
+# What to fill in: nutrition that is outdated counts as missing.
+Missing = Literal["nutrition", "meals", "either"]
+
+
 def _find(
     db: Session,
     user_id: uuid.UUID,
     words: list[str],
+    *,
     max_minutes: int | None,
-    needs_nutrition: bool,
+    meal: MealName | None,
+    max_calories: float | None,
+    min_protein: float | None,
+    missing: Missing | None,
     page: int,
 ) -> FoundRecipes:
     wanted = [can_read(user_id)]
@@ -326,10 +338,25 @@ def _find(
         )
     if max_minutes is not None:
         wanted.append(Recipe.prep_minutes + Recipe.cook_minutes <= max_minutes)
-    if needs_nutrition:
+    if meal is not None:
+        wanted.append(Recipe.meals.contains([meal]))
+    # A recipe without nutrition is neither below nor above any number.
+    if max_calories is not None:
+        wanted.append(Recipe.calories <= max_calories)
+    if min_protein is not None:
+        wanted.append(Recipe.protein >= min_protein)
+    if missing is not None:
         # Only their own: nobody can fill it in for another member.
         wanted.append(Recipe.owner_id == user_id)
-        wanted.append(or_(Recipe.calories.is_(None), Recipe.nutrition_outdated))
+        no_nutrition = or_(Recipe.calories.is_(None), Recipe.nutrition_outdated)
+        no_meals = Recipe.meals == []
+        wanted.append(
+            {
+                "nutrition": no_nutrition,
+                "meals": no_meals,
+                "either": or_(no_nutrition, no_meals),
+            }[missing]
+        )
 
     total = db.scalar(select(func.count()).select_from(Recipe).where(*wanted)) or 0
     recipes = db.execute(
@@ -354,6 +381,7 @@ def _find(
                 servings=recipe.servings,
                 total_minutes=recipe.prep_minutes + recipe.cook_minutes,
                 items=list(dict.fromkeys(line.item for line in recipe.ingredients))[:SHOWN_ITEMS],
+                meals=recipe.meals or None,
                 nutrition=nutrition_of(recipe),
                 nutrition_outdated=_outdated(recipe),
                 url=_url(recipe),
@@ -376,23 +404,59 @@ def search_recipes(
     max_total_minutes: Annotated[
         int | None, Field(description="Only recipes with at most this prep and cook time.", ge=0)
     ] = None,
-    needs_nutrition: Annotated[
-        bool,
+    meal: Annotated[
+        MealName | None,
         Field(
-            description="Only the person's own recipes whose nutrition is missing or outdated. The "
-            "list gets shorter as you fill it in, so ask for page 1 again instead of the next page."
+            description="Only recipes that suit this meal. Those whose meals nobody filled in are "
+            "left out."
         ),
-    ] = False,
+    ] = None,
+    max_calories: Annotated[
+        float | None,
+        Field(
+            description="Only recipes with at most this many kcal per serving, for something "
+            "light. Those without nutrition are left out.",
+            ge=0,
+        ),
+    ] = None,
+    min_protein: Annotated[
+        float | None,
+        Field(
+            description="Only recipes with at least this many grams of protein per serving. Those "
+            "without nutrition are left out.",
+            ge=0,
+        ),
+    ] = None,
+    missing: Annotated[
+        Missing | None,
+        Field(
+            description="Only the person's own recipes that lack this: 'nutrition' (none, or "
+            "outdated), 'meals', or 'either' of them. The list gets shorter as you fill it in, so "
+            "ask for page 1 again instead of the next page."
+        ),
+    ] = None,
     page: Annotated[int, Field(description="Which page of the results.", ge=1, le=10_000)] = 1,
 ) -> str:
-    """Find saved recipes by words and by total time, or list them all: the person's own and those
-    of their household's other members, which name their owner. Gives short entries, by title, with
-    each recipe's item names and its estimated nutrition per serving, if it has one; get_recipe has
-    the rest."""
+    """Find saved recipes by words, total time, meal, calories and protein, which must all fit, or
+    list them all: the person's own and those of their household's other members, which name their
+    owner. Gives short entries, by title, with each recipe's item names, the meals it suits and its
+    estimated nutrition per serving, if it has them; get_recipe has the rest."""
     # PostgreSQL has no text with a null character, so nothing can match one.
     words = query.replace("\x00", " ").split()
     with new_session() as db:
-        return _json(_find(db, _user_id(), words, max_total_minutes, needs_nutrition, page))
+        return _json(
+            _find(
+                db,
+                _user_id(),
+                words,
+                max_minutes=max_total_minutes,
+                meal=meal,
+                max_calories=max_calories,
+                min_protein=min_protein,
+                missing=missing,
+                page=page,
+            )
+        )
 
 
 def _photo_state(db: Session, recipe_id: uuid.UUID) -> tuple[PhotoState, str | None]:
@@ -436,6 +500,7 @@ def get_recipe(id: RecipeId) -> str:
                     ingredients=group_lines(recipe.ingredients),
                     instructions=recipe.instructions,
                     notes=recipe.notes,
+                    meals=recipe.meals or None,
                     nutrition=nutrition_of(recipe),
                 ),
             )
@@ -457,7 +522,7 @@ def update_recipe(
     """Change parts of one of the person's own recipes, when they asked for it; what you don't send
     stays, and so do its photo and the links to its page. Read it with get_recipe first. When the
     ingredients or servings change, estimate the nutrition again and send it too. To fill in,
-    correct or confirm only the nutrition, send only that."""
+    correct or confirm only the nutrition or the meals, send only that."""
     with new_session() as db:
         user_id, recipe_id = _user_id(), _parse_id(id)
         try:
@@ -696,7 +761,7 @@ class PlannedMealEntry(BaseModel):
 
     id: uuid.UUID
     day: date | None = None
-    label: Label | None
+    label: MealName | None
     title: str
     recipe_id: uuid.UUID | None
     recipe_url: str | None

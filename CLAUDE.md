@@ -55,9 +55,17 @@ save follows one rule (`_change_nutrition` in `saving.py`): values that stay the
 lines or servings change are marked outdated until someone changes or confirms them; a save that doesn't
 mention them keeps them.
 
+A recipe can say which meals it suits: breakfast, lunch, dinner, snack (`cepi_api/meals.py`, also the labels of the
+meal plan); several, or none when nobody said. Claude or the person chooses them; CEPI never guesses, and a save that
+doesn't mention them keeps them. They are not on the public page of a shared recipe. There are no free tags, cuisines or
+diets. The Recipes page filters by one meal and by Quick (at most 20 min), Light (at most 450 kcal) and High protein (at
+least 30 g), which follow from the recipe's numbers and are not saved: `app/frontend/src/recipe-filters.ts` has the
+limits. The filters are in the address. Recipes that lack what a filter asks about are left out and counted in a line.
+
 **The CEPI MCP** (server name `cepi`) has 14 tools. `get_overview` reads what a suggestion needs in one call:
 everyone's preferences, the groceries, the planned days and the person's own targets. The others find, read, add and
-change recipes (`update_recipe` changes only the parts that are sent, nutrition included) and start generated photos;
+change recipes (`search_recipes` filters by words, time, meal, calories, protein and what is missing; `update_recipe`
+changes only the parts that are sent, meals and nutrition included) and start generated photos;
 change the person's preferences, one markdown text that the app's Settings page edits too; change the household's
 meal plan and groceries, and add what planned days need; and keep the person's food log and targets. It can't delete
 or share recipes. It also reads the recipes and preferences of the other members of the person's household, and says
@@ -94,7 +102,8 @@ are never saved, also not in the preferences, which the household's other Claude
 What the household plans to eat: one running calendar with any number of meals on a day, on the app's **Meal
 plan** page, by week, or through Claude (`get_overview`, `update_meal_plan`). A meal has an optional label
 (breakfast, lunch, dinner, snack) and is a recipe of someone in the household with the servings to cook,
-leftovers of one (nothing is cooked or bought), or free text. Every member changes it.
+leftovers of one (nothing is cooked or bought), or free text. Every member changes it. Adding a meal in the app
+suggests the recipes that suit the chosen label; any recipe can be planned for any meal.
 
 `cepi_api/plan.py` has the rules and does every write. A recipe in the plan is a link that `can_read` decides
 about; the meal keeps its title when the recipe goes. A removed meal is only marked, and kept for about an hour

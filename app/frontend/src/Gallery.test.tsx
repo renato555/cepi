@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { afterEach, expect, test, vi } from 'vitest'
 import Gallery from './Gallery'
-import type { RecipeCard } from './api'
+import type { MealLabel, RecipeCard } from './api'
 
 let nextId = 1
 
@@ -23,6 +23,7 @@ function recipe(address: string, title: string, image = true): RecipeCard {
     mine: true,
     owner_name: 'Ana',
     nutrition: null,
+    meals: [],
   }
 }
 
@@ -49,6 +50,16 @@ function LocationProbe() {
   return <output data-testid="location">{location.pathname + location.search}</output>
 }
 
+function OpenedRecipe() {
+  const navigate = useNavigate()
+  return (
+    <>
+      <LocationProbe />
+      <button onClick={() => navigate(-1)}>Back</button>
+    </>
+  )
+}
+
 function renderGallery({ onSignedOut = () => {}, url = '/' }: { onSignedOut?: () => void; url?: string } = {}) {
   return render(
     <MemoryRouter initialEntries={[url]}>
@@ -62,7 +73,7 @@ function renderGallery({ onSignedOut = () => {}, url = '/' }: { onSignedOut?: ()
             </>
           }
         />
-        <Route path="/recipes/:address" element={<LocationProbe />} />
+        <Route path="/recipes/:address" element={<OpenedRecipe />} />
       </Routes>
     </MemoryRouter>,
   )
@@ -83,7 +94,7 @@ test('shows a card per recipe with photo, title, description and total time', as
   expect(screen.getByText('4 recipes')).toBeInTheDocument()
   // Someone alone sees nothing of households.
   expect(screen.queryByText(/^From/)).not.toBeInTheDocument()
-  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Just mine' })).not.toBeInTheDocument()
 
   const card = screen.getByRole('heading', { name: 'Creamy Garlic Prawn Linguine' }).closest('article')!
   expect(card.querySelector('img')).toHaveAttribute('src', RECIPES[0].image_url)
@@ -149,4 +160,127 @@ test('a card shows calories and protein only when the recipe has them', async ()
   expect(first).toHaveTextContent('Estimate per serving: ≈ 1,520 kcal · 43 g protein')
   expect(first).not.toHaveTextContent('carbs')
   expect(second).not.toHaveTextContent('kcal')
+})
+
+// --- filters --------------------------------------------------------------------------------------
+
+type Facts = { meals?: MealLabel[]; minutes?: number; kcal?: number; protein?: number; mine?: boolean }
+
+/** `kcal` and `protein` come together; without them the recipe has no nutrition. */
+function dish(title: string, { meals = [], minutes = 60, kcal, protein = 0, mine = true }: Facts): RecipeCard {
+  const nutrition = kcal === undefined ? null : { calories: kcal, protein, carbs: 1, fat: 1, outdated: false }
+  return { ...recipe(title.toLowerCase(), title), meals, prep_minutes: 5, cook_minutes: minutes - 5, nutrition, mine }
+}
+
+const DISHES = [
+  dish('Curry', { meals: ['lunch', 'dinner'], minutes: 21, kcal: 700, protein: 30 }),
+  dish('Oats', { meals: ['breakfast'], minutes: 20, kcal: 450, protein: 29.9 }),
+  dish('Omelette', { meals: ['breakfast', 'dinner'], minutes: 10, kcal: 450.1, protein: 31, mine: false }),
+  dish('Skyr', { meals: ['breakfast', 'snack'], minutes: 5, kcal: 200, protein: 35 }),
+]
+
+const shownTitles = () => screen.queryAllByRole('heading', { level: 2 }).map((each) => each.textContent)
+const filter = (name: RegExp | string) => screen.getByRole('button', { name })
+const toggle = (...names: (RegExp | string)[]) => names.forEach((name) => fireEvent.click(filter(name)))
+const leftOut = () => document.querySelector('.left-out')!.textContent
+
+async function openDishes(dishes = DISHES, url = '/') {
+  serve(dishes)
+  renderGallery({ url })
+  await screen.findAllByRole('article')
+}
+
+test.each([
+  ['Breakfast', 'meal=breakfast', ['Oats', 'Omelette', 'Skyr']],
+  ['Dinner', 'meal=dinner', ['Curry', 'Omelette']],
+  ['Quick up to 20 min', 'quick=', ['Oats', 'Omelette', 'Skyr']],
+  ['Light up to 450 kcal', 'light=', ['Oats', 'Skyr']],
+  ['High protein 30 g or more', 'protein=', ['Curry', 'Omelette', 'Skyr']],
+])('%s shows only what fits, and pressing it again everything', async (name, query, expected) => {
+  await openDishes()
+  expect(filter(name)).toHaveAttribute('aria-pressed', 'false')
+  toggle(name)
+  expect(shownTitles()).toEqual(expected)
+  expect(screen.getByText(`${expected.length} recipes`)).toBeInTheDocument()
+  expect(filter(name)).toHaveAttribute('aria-pressed', 'true')
+  expect(currentUrl()).toBe(`/?${query}`)
+  toggle(name)
+  expect(shownTitles()).toHaveLength(4)
+  expect(currentUrl()).toBe('/')
+})
+
+test('filters combine with each other, the search and Just mine; one meal at a time', async () => {
+  await openDishes()
+  toggle('Breakfast', /^High protein/)
+  expect(shownTitles()).toEqual(['Omelette', 'Skyr'])
+  toggle('Just mine')
+  expect(shownTitles()).toEqual(['Skyr'])
+  toggle("Everyone's")
+  toggle('Dinner')
+  expect(filter('Breakfast')).toHaveAttribute('aria-pressed', 'false')
+  expect(shownTitles()).toEqual(['Curry', 'Omelette'])
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'omel' } })
+  expect(shownTitles()).toEqual(['Omelette'])
+  toggle('Breakfast', /^Quick/, /^Light/)
+  expect(shownTitles()).toEqual(['No recipe matches'])
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } })
+  expect(shownTitles()).toEqual(['Skyr'])
+})
+
+test('the filters are still on after opening a recipe and going back', async () => {
+  await openDishes()
+  toggle('Breakfast', /^Light/, 'Just mine')
+  fireEvent.click(screen.getByRole('link', { name: 'Skyr' }))
+  expect(currentUrl()).toBe('/recipes/skyr')
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+  expect(await screen.findAllByRole('article')).toHaveLength(2)
+  for (const name of ['Breakfast', /^Light/, 'Just mine']) expect(filter(name)).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('an address can carry the filters; a meal it makes up is none', async () => {
+  await openDishes(DISHES, '/?meal=snack&protein')
+  expect(shownTitles()).toEqual(['Skyr'])
+  cleanup()
+  await openDishes(DISHES, '/?meal=brunch')
+  expect(shownTitles()).toHaveLength(4)
+})
+
+test('a line counts what is left out for lack of meals or nutrition, and only that', async () => {
+  const bare = dish('Bare', { minutes: 10 })
+  await openDishes([...DISHES, bare, dish('Slow', { minutes: 90 }), dish('Fed', { kcal: 300, minutes: 10 })])
+  expect(leftOut()).toBe('')
+  toggle(/^Quick/) // every recipe has a time
+  expect(leftOut()).toBe('')
+  toggle('Breakfast') // not Slow, which isn't quick anyway
+  expect(leftOut()).toBe('2 recipes are left out because they have no meals yet. Ask Claude to fill that in.')
+  toggle(/^High protein/) // Fed has too little
+  expect(leftOut()).toBe('1 recipe is left out because it has no meals or nutrition yet. Ask Claude to fill that in.')
+  toggle('Breakfast')
+  expect(leftOut()).toMatch(/^1 recipe is left out because it has no nutrition yet/)
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'skyr' } })
+  expect(leftOut()).toBe('')
+})
+
+test("the line says who can fill in another member's recipe", async () => {
+  await openDishes([...DISHES, dish('Theirs', { mine: false })])
+  toggle('Lunch')
+  expect(leftOut()).toMatch(/Each recipe's owner can ask Claude to fill that in\.$/)
+})
+
+test('outdated nutrition counts with the values it has', async () => {
+  const skyr = DISHES[3]
+  await openDishes([{ ...skyr, nutrition: { ...skyr.nutrition!, outdated: true } }])
+  toggle(/^Light/, /^High protein/)
+  expect(shownTitles()).toEqual(['Skyr'])
+})
+
+test('when nothing matches, the page says so and clears the filters, but not Just mine', async () => {
+  await openDishes()
+  toggle('Just mine', 'Lunch', /^Quick/)
+  expect(screen.getByRole('heading', { name: 'No recipe matches' })).toBeInTheDocument()
+  expect(screen.getByText('0 recipes')).toBeInTheDocument()
+  toggle('Clear filters')
+  expect(shownTitles()).toEqual(['Curry', 'Oats', 'Skyr'])
+  expect(currentUrl()).toBe('/?mine=')
+  expect(screen.getByRole('group', { name: 'Filters' })).toHaveFocus()
 })
