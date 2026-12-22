@@ -65,4 +65,5 @@ The pictures on the visitors' page are generated, of made-up dishes; nobody's re
   in light and dark. Text over photos can't be measured that way. Only Chrome was tried, not a real phone.
 - Keyboard use was checked for opening a day of the plan, not page by page.
 - The video is 80 seconds, slower than first planned because the user wanted more time to read. It and its sources are
-  not in git; they are in `.dev/video` of the main checkout.
+  not in git; they are in `.dev/video` of the main checkout. A smaller copy (`public/art/film.mp4`, 720p) is on the
+  visitors' home page, where it loads and plays only when asked.

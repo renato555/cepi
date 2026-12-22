@@ -117,3 +117,18 @@ test('the landing page shows the dish of each day', () => {
   expect(screen.getByRole('button', { name: /^Friday/ })).toHaveAttribute('aria-pressed', 'true')
   expect(screen.getByRole('status')).toHaveTextContent('Friday: Salmon with orange and fennel')
 })
+
+test('the film loads and plays only when asked, and then has controls', () => {
+  const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
+  render(<Landing error={null} />)
+  const film = screen.getByLabelText(/^Film:/)
+  expect(film).toHaveAttribute('preload', 'none')
+  expect(film).not.toHaveAttribute('controls')
+  expect(play).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Watch with sound' }))
+  expect(play).toHaveBeenCalledOnce()
+  expect(film).toHaveAttribute('controls')
+  expect(film).toHaveFocus()
+  expect(screen.queryByRole('button', { name: 'Watch with sound' })).not.toBeInTheDocument()
+  play.mockRestore()
+})

@@ -3455,6 +3455,41 @@ summary {
   clip-path: inset(50%);
 }
 
+.landing-film {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  /* The first row is as high as the button, so that nothing moves when it goes. */
+  grid-template-rows: minmax(3.6rem, auto);
+  align-items: center;
+  gap: 2rem;
+  max-width: 80rem;
+  margin: 0 auto;
+  padding: clamp(4.5rem, 9vw, 7rem) 5vw 0;
+}
+
+.landing-film h2 {
+  margin: 0;
+  font-size: clamp(2.1rem, 1.4rem + 2vw, 3.2rem);
+}
+
+.landing-film video {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: auto;
+  border-radius: var(--round);
+  background: var(--sunken);
+  /* Some of its scenes are as white as the page. */
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.landing-film video:not([controls]) {
+  cursor: pointer;
+}
+
+.landing-film video:fullscreen {
+  border-radius: 0;
+}
+
 .landing-part {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3583,6 +3618,16 @@ summary {
 }
 
 @media (max-width: 40rem) {
+  /* The button is below the film, which stays where it is when the button goes. */
+  .landing-film {
+    grid-template: auto / minmax(0, 1fr);
+    gap: 1.25rem;
+  }
+
+  .landing-film .button {
+    order: 1;
+  }
+
   .landing-list .needed-on {
     width: auto;
   }
@@ -3652,6 +3697,18 @@ summary {
     background: var(--tint);
     font-weight: 550;
     z-index: 1;
+  }
+
+  .landing-film {
+    padding-inline: 0.75rem;
+  }
+
+  .landing-film :is(h2, .button) {
+    margin-inline: 0.65rem;
+  }
+
+  .landing-film video {
+    border-radius: 1.5rem;
   }
 
   .landing-part,
