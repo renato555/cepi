@@ -84,6 +84,24 @@ button,
   text-decoration: none;
 }
 
+.site-nav {
+  flex: 1;
+}
+
+.site-nav a {
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.site-nav a:hover,
+.site-nav a[aria-current='page'] {
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.3rem;
+}
+
 .account {
   display: flex;
   align-items: center;
@@ -403,6 +421,11 @@ button,
   stroke-linecap: round;
 }
 
+.recipe-nutrition {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
 /* Recipe detail */
 
 .back-link {
@@ -502,6 +525,37 @@ button,
   margin: 0;
   font-weight: 600;
   font-size: 1.1rem;
+}
+
+.nutrition h2 {
+  font-size: 1rem;
+  margin: 0 0 0.4rem;
+}
+
+.nutrition-missing {
+  margin: 0 0 1.25rem;
+}
+
+.nutrition-outdated {
+  border-left: 3px solid var(--problem);
+  padding-left: 0.9rem;
+  margin: 0 0 1.25rem;
+}
+
+/* After the buttons, wherever it is among them. */
+.logged {
+  order: 1;
+  margin: 0;
+  flex-basis: 100%;
+}
+
+.logged:empty {
+  display: none;
+}
+
+.logged a,
+.log-page a:not(.button-quiet) {
+  color: var(--accent);
 }
 
 .detail-body {
@@ -718,6 +772,242 @@ button,
   margin-bottom: 0.6rem;
 }
 
+.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}
+
+.entry-dialog {
+  box-sizing: border-box;
+  width: min(30rem, calc(100vw - 2rem));
+  max-width: none;
+}
+
+.entry-dialog form {
+  display: grid;
+  gap: 0.9rem;
+  margin-top: 1rem;
+}
+
+.entry-dialog p {
+  margin: 0;
+}
+
+.entry-dialog .dialog-actions {
+  margin-top: 0.35rem;
+}
+
+.entry-dialog button {
+  min-height: 2.5rem;
+}
+
+.entry-dialog button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.servings-field {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.servings-field button {
+  flex: none;
+  min-width: 2.75rem;
+}
+
+.servings-field input {
+  text-align: center;
+}
+
+.nutrition-fields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: start;
+  gap: 0.75rem;
+}
+
+.entry-dialog .nutrition-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.nutrition-hint {
+  margin: 0 0 0.75rem;
+}
+
+.recipe-form .nutrition-outdated {
+  margin: 1rem 0 0;
+}
+
+.recipe-form .nutrition-outdated p {
+  margin: 0;
+}
+
+.suggestions {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.suggestions button {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.suggestions button .hint {
+  display: block;
+}
+
+/* Food log */
+
+.log-page {
+  max-width: 44rem;
+}
+
+.log-page h1 {
+  font-size: 1.8rem;
+  line-height: 1.2;
+  margin: 0 0 1rem;
+}
+
+.log-page section {
+  margin-top: 2rem;
+}
+
+.log-page section > h2 {
+  font-size: 1.3rem;
+  margin: 0 0 0.75rem;
+}
+
+.day-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.day-nav h2 {
+  font-size: 1.1rem;
+  margin: 0;
+}
+
+.day-nav h2 span {
+  white-space: nowrap;
+}
+
+@media (max-width: 30rem) {
+  .day-nav {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .day-nav h2 {
+    text-align: center;
+  }
+
+  .day-nav > a:nth-of-type(3) {
+    grid-column: 1 / -1;
+    text-align: center;
+  }
+}
+
+.totals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem 2rem;
+  margin: 0 0 0.75rem;
+}
+
+.totals dt {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.totals dd {
+  margin: 0;
+}
+
+.totals strong {
+  font-size: 1.2rem;
+}
+
+.bar {
+  display: block;
+  height: 0.5rem;
+  margin-top: 0.25rem;
+  border-radius: 0.25rem;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.log-page p.hint {
+  margin: 0.35rem 0 0;
+}
+
+.entries {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+}
+
+.entries li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  border-bottom: 1px solid var(--line);
+  padding: 0.75rem 0;
+}
+
+.entries li > div:first-child {
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.entries button {
+  min-height: 2.5rem;
+}
+
+.week {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.week th,
+.week td {
+  padding: 0.45rem 0.25rem;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  font-weight: normal;
+}
+
+.week thead th {
+  font-size: 0.875rem;
+  vertical-align: bottom;
+}
+
+.week thead .hint {
+  display: block;
+}
+
+.week th:first-child {
+  text-align: left;
+}
+
+.week tfoot :is(th, td) {
+  border-bottom: none;
+  font-weight: 600;
+}
+
 /* Recipe form */
 
 .form-page {
@@ -914,6 +1204,10 @@ button,
 }
 
 @media (max-width: 48rem) {
+  .nutrition-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .number-fields {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }

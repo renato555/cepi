@@ -13,11 +13,13 @@ import {
   type RecipeDetail as Recipe,
   type RecipeInFull,
 } from './api'
+import AteThis from './AteThis'
 import BackLink from './BackLink'
 import { useCameFrom, type CameFrom } from './came-from'
 import ConfirmDialog from './ConfirmDialog'
 import { writeLine } from './line'
 import GeneratePhoto from './GeneratePhoto'
+import NutritionFacts from './NutritionFacts'
 import RecipePhoto from './RecipePhoto'
 import SaveCopy from './SaveCopy'
 import ShareDialog from './ShareDialog'
@@ -120,6 +122,7 @@ export default function RecipeDetail({ onSignedOut }: Props) {
         <RecipeView
           recipe={current.recipe}
           ownerLine={ownerLine(current.recipe)}
+          mine={current.recipe.mine}
           making={making}
           underPhoto={
             current.recipe.mine && (
@@ -127,6 +130,7 @@ export default function RecipeDetail({ onSignedOut }: Props) {
             )
           }
         >
+          <AteThis key={current.recipe.id} recipe={current.recipe} onSignedOut={onSignedOut} />
           {current.recipe.mine ? (
             <OwnerActions recipe={current.recipe} onSignedOut={onSignedOut} />
           ) : (
@@ -196,6 +200,8 @@ type RecipeViewProps = {
   recipe: RecipeInFull
   /** Whose it is, when it is someone else's and CEPI has their name. */
   ownerLine: string | null
+  /** Whether the reader can change it. */
+  mine?: boolean
   /** Whether its photo is being made; only its owner gets to know. */
   making?: boolean
   /** Only for its owner. */
@@ -205,7 +211,7 @@ type RecipeViewProps = {
 }
 
 /** The recipe as the cook reads it. */
-export function RecipeView({ recipe, ownerLine, making, underPhoto, children }: RecipeViewProps) {
+export function RecipeView({ recipe, ownerLine, mine = false, making, underPhoto, children }: RecipeViewProps) {
   const notes = recipe.notes ?? []
   // How many the user cooks for; starts at the recipe's own number and isn't saved.
   const [servings, setServings] = useState(recipe.servings)
@@ -234,6 +240,7 @@ export function RecipeView({ recipe, ownerLine, making, underPhoto, children }: 
               <dd>{recipe.cook_time}</dd>
             </div>
           </dl>
+          <NutritionFacts nutrition={recipe.nutrition} mine={mine} />
           <div className="detail-actions">{children}</div>
         </div>
       </header>

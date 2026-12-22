@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import {
   fetchIngredientItems,
   fetchRecipe,
   generatePhoto,
-  InvalidRecipeError,
+  InvalidFormError,
   NotFoundError,
   recipePage,
   RefusedError,
@@ -13,15 +13,19 @@ import {
   SIGN_IN_URL,
   SignedOutError,
   updateRecipe,
+  type RecipeContent,
   type RecipeDetail,
 } from './api'
 import BackLink from './BackLink'
 import { useCameFrom } from './came-from'
+import Field, { ProblemText } from './Field'
 import { useLeaveWarning } from './leave-warning'
 import LeaveQuestion from './LeaveQuestion'
 import { writeLine } from './line'
+import NutritionFields from './NutritionFields'
 import {
   fieldId,
+  mayNotMatch,
   move,
   moveLine,
   moveSection,
@@ -33,6 +37,7 @@ import {
   toContent,
   toForm,
   toLine,
+  toNutritionChange,
   withoutProblem,
   type Direction,
   type Form,
@@ -108,6 +113,8 @@ function RecipeForm({ recipe }: { recipe: RecipeDetail }) {
   // What the form said when the recipe was last saved, to notice changes.
   const [savedContent, setSavedContent] = useState(() => JSON.stringify(toContent(form)))
 
+  const [savedNutrition, setSavedNutrition] = useState(recipe.nutrition)
+
   const [saving, setSaving] = useState(false)
   const [problems, setProblems] = useState<Problems>({})
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -117,7 +124,13 @@ function RecipeForm({ recipe }: { recipe: RecipeDetail }) {
   const element = useRef<HTMLFormElement>(null)
   const focusNext = useRef<string | null>(null)
 
-  const dirty = photo.kind !== 'saved' || JSON.stringify(toContent(form)) !== savedContent
+  const saved = JSON.parse(savedContent) as RecipeContent
+  const nutritionChange = toNutritionChange(form, saved, savedNutrition)
+  const unconfirmed = mayNotMatch(form, saved, savedNutrition)
+  const dirty =
+    photo.kind !== 'saved' ||
+    JSON.stringify(toContent(form)) !== savedContent ||
+    Object.keys(nutritionChange).length > 0
   const { leaving, allowLeaving } = useLeaveWarning(dirty)
 
   useEffect(() => {
@@ -184,9 +197,9 @@ function RecipeForm({ recipe }: { recipe: RecipeDetail }) {
 
     const content = toContent(form)
     try {
-      await updateRecipe(recipe.id, content)
+      setSavedNutrition((await updateRecipe(recipe.id, { ...content, ...nutritionChange })).nutrition)
     } catch (error) {
-      if (error instanceof InvalidRecipeError) {
+      if (error instanceof InvalidFormError) {
         const found = placeProblems(form, error.problems)
         return fail({ message: found.form ?? 'Not saved yet: some fields need another look.' }, found)
       }
@@ -424,6 +437,37 @@ function RecipeForm({ recipe }: { recipe: RecipeDetail }) {
             </button>
           </section>
 
+          <section aria-labelledby="nutrition-heading">
+            <h2 id="nutrition-heading">
+              Nutrition per serving <span className="hint">(optional)</span>
+            </h2>
+            <p className="hint nutrition-hint">An estimate: all four values, or none.</p>
+            <NutritionFields
+              id="nutrition"
+              values={form.nutrition}
+              problems={problems}
+              onChange={(nutrient, value) =>
+                change((f) => ({ ...f, nutrition: { ...f.nutrition, [nutrient]: value } }), `nutrition-${nutrient}`)
+              }
+            />
+            {unconfirmed && (
+              <div className="nutrition-outdated">
+                <p>The ingredients or servings changed after this was estimated, so it may no longer match.</p>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={form.nutritionConfirmed}
+                    onChange={(event) => {
+                      const { checked } = event.target
+                      change((f) => ({ ...f, nutritionConfirmed: checked }))
+                    }}
+                  />
+                  These values are still right
+                </label>
+              </div>
+            )}
+          </section>
+
           <TextRows
             title="Steps"
             name="Step"
@@ -477,29 +521,6 @@ const moveButtonId = (row: { key: number }, direction: Direction) => `move-${row
 const addLineId = (section: Section) => `add-line-${section.key}`
 
 type FieldProps = (id: string) => { id: string; 'aria-invalid'?: boolean; 'aria-describedby'?: string }
-
-function ProblemText({ id, problem }: { id: string; problem: string | undefined }) {
-  if (!problem) return null
-  return (
-    <p className="problem" id={`${id}-problem`}>
-      {problem}
-    </p>
-  )
-}
-
-type LabelledProps = { id: string; label: string; optional?: boolean; problem: string | undefined; children: ReactNode }
-
-function Field({ id, label, optional, problem, children }: LabelledProps) {
-  return (
-    <div className="field">
-      <label htmlFor={id}>
-        {label} {optional && <span className="hint">(optional)</span>}
-      </label>
-      {children}
-      <ProblemText id={id} problem={problem} />
-    </div>
-  )
-}
 
 type MoveButtonsProps = {
   row: { key: number }

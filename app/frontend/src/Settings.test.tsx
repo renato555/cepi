@@ -14,6 +14,8 @@ const CLAUDE: ConnectedApp = {
   last_used_at: '2026-12-20T12:00:00Z',
 }
 
+const NO_TARGETS = { calories: null, protein: null, carbs: null, fat: null }
+
 type Failing = { method: string; status: number }
 
 /** The settings part of the API, with one kind of request failing if asked. */
@@ -21,6 +23,7 @@ function fakeApi({ text = '', apps = [CLAUDE], failing }: { text?: string; apps?
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
     if (failing?.method === method) return new Response(null, { status: failing.status })
+    if (url === '/api/targets') return Response.json(init?.body ? { ...NO_TARGETS, ...JSON.parse(String(init.body)) } : NO_TARGETS)
     if (method !== 'GET') return new Response(null, { status: 204 })
     if (url === '/api/household') return Response.json({ members: [{ id: 'me', name: 'Ana', me: true }], invitations: [] })
     if (url === '/api/invitations') return Response.json([])
@@ -88,6 +91,35 @@ test('preferences: leaving with unsaved changes asks first', async () => {
   fireEvent.click(screen.getByRole('link', { name: 'Home' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Leave' }))
   expect(await screen.findByText('The gallery')).toBeInTheDocument()
+})
+
+test('targets: saves what is filled in, and leaving with unsaved ones asks first', async () => {
+  const fetchMock = fakeApi()
+  renderSettings()
+  fireEvent.change(await screen.findByLabelText('Protein (g)'), { target: { value: '150' } })
+  fireEvent.click(screen.getByRole('link', { name: 'Home' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Keep editing' }))
+
+  const save = screen.getByRole('button', { name: 'Save targets' })
+  fireEvent.click(save)
+  expect(await screen.findByText('Saved')).toBeInTheDocument()
+  const [url, init] = fetchMock.mock.calls.find(([, i]) => i?.method === 'PUT')!
+  expect([url, JSON.parse(String(init!.body))]).toEqual(['/api/targets', { protein: 150 }])
+  expect(save).toBeDisabled()
+
+  fireEvent.click(screen.getByRole('link', { name: 'Home' }))
+  expect(await screen.findByText('The gallery')).toBeInTheDocument()
+})
+
+test('targets: a problem shows at its field', async () => {
+  const problem = { loc: ['body', 'fat'], type: 'float_type', msg: 'x' }
+  const working = fakeApi()
+  renderSettings()
+  fireEvent.change(await screen.findByLabelText('Fat (g)'), { target: { value: 'low' } })
+  working.mockImplementation(async () => Response.json({ detail: [problem] }, { status: 422 }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save targets' }))
+  await waitFor(() => expect(screen.getByLabelText('Fat (g)')).toHaveAccessibleDescription(/Write a number/))
+  expect(screen.getByLabelText('Fat (g)')).toHaveValue('low')
 })
 
 test('shows the address for Claude and the command, and copies them', async () => {

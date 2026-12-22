@@ -24,9 +24,10 @@ from cepi_api.db import get_session
 from cepi_api.generation import PhotoGenerationInfo, Wish
 from cepi_api.ingredients import IngredientGroup, IngredientLine
 from cepi_api.models import Recipe, RecipeImage, RecipeIngredient, RecipeShare, User
+from cepi_api.nutrition import Nutrition, values_of
 from cepi_api.people import household_of, member_name, public_name
 from cepi_api.photos import MAX_UPLOAD_BYTES
-from cepi_api.saving import RecipeContent, RecipeNotFound
+from cepi_api.saving import RecipeChange, RecipeContent, RecipeNotFound
 
 router = APIRouter(prefix="/api")
 
@@ -47,6 +48,12 @@ RecipeId = Annotated[uuid.UUID, Depends(_recipe_id)]
 IMAGE_CACHE_CONTROL = "private, max-age=31536000"
 
 
+class RecipeNutrition(Nutrition):
+    outdated: bool = Field(
+        description="The ingredients or servings changed since; the values may no longer match."
+    )
+
+
 class RecipeBasics(BaseModel):
     """What every answer about a recipe has. `saving.RecipeContent` says how the fields are
     written."""
@@ -59,6 +66,9 @@ class RecipeBasics(BaseModel):
     prep_time: str = Field(description="`prep_minutes` to read.", examples=["1 hr 15 min"])
     cook_time: str = Field(description="`cook_minutes` to read.", examples=["20 min"])
     image_url: str | None = Field(description="URL of the photo; null when the recipe has none.")
+    nutrition: RecipeNutrition | None = Field(
+        description="An estimate of what one serving contains; null when the recipe has none."
+    )
 
 
 class RecipeInFull(RecipeBasics):
@@ -184,8 +194,13 @@ def list_cards(db: Session, which: ColumnElement[bool], user: User) -> list[Reci
     ]
 
 
+def nutrition_of(recipe: Recipe) -> Nutrition | None:
+    return None if recipe.calories is None else Nutrition.model_validate(values_of(recipe))
+
+
 def basics(recipe: Recipe, photo_url: str | None) -> dict[str, Any]:
     """The fields of `RecipeBasics`."""
+    nutrition = nutrition_of(recipe)
     return {
         "title": recipe.title,
         "description": recipe.description,
@@ -195,6 +210,8 @@ def basics(recipe: Recipe, photo_url: str | None) -> dict[str, Any]:
         "prep_time": format_minutes(recipe.prep_minutes),
         "cook_time": format_minutes(recipe.cook_minutes),
         "image_url": photo_url,
+        "nutrition": nutrition
+        and RecipeNutrition(**nutrition.model_dump(), outdated=recipe.nutrition_outdated),
     }
 
 
@@ -300,10 +317,11 @@ def create_recipe(content: RecipeContent, user: CurrentUser, db: DbSession) -> R
 
 @router.put("/recipes/{recipe_id}")
 def update_recipe(
-    recipe_id: RecipeId, content: RecipeContent, user: CurrentUser, db: DbSession
+    recipe_id: RecipeId, change: RecipeChange, user: CurrentUser, db: DbSession
 ) -> RecipeDetail:
-    """Replaces the whole content; the code and the photo stay."""
-    return detail(db, saving.update_recipe(db, user.id, recipe_id, content), user)
+    """Replaces the whole content; the code and the photo stay, and the nutrition if it isn't
+    mentioned."""
+    return detail(db, saving.update_recipe(db, user.id, recipe_id, change), user)
 
 
 @router.delete("/recipes/{recipe_id}", status_code=status.HTTP_204_NO_CONTENT)

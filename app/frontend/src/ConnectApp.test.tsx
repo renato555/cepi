@@ -43,6 +43,7 @@ test('says which app asks, for which account, what it may do and where it leads'
   expect(screen.getByText('ana@example.com')).toBeInTheDocument()
   expect(screen.getByText('localhost')).toBeInTheDocument()
   expect(screen.getByText('read, add and change your recipes')).toBeInTheDocument()
+  expect(screen.getByText(/what is in your food log, and set your daily targets/)).toBeInTheDocument()
   expect(screen.getByText(/can't delete recipes/)).toBeInTheDocument()
   expect(screen.getByText(/Any app can call itself/)).toHaveTextContent('on this computer')
   expect(fetchMock).toHaveBeenCalledOnce() // nothing is allowed by opening the page

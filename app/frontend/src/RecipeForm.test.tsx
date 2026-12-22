@@ -31,6 +31,7 @@ const STEW: RecipeDetail = {
   instructions: ['Fry the base.', 'Simmer.'],
   notes: ['Better the next day.'],
   image_url: '/api/recipes/00000000-0000-4000-8000-000000000001/image?v=1',
+  nutrition: null,
   photo_generation: null,
 }
 
@@ -62,6 +63,7 @@ const TOAST: RecipeDetail = {
   instructions: ['Toast it.'],
   notes: undefined,
   image_url: null,
+  nutrition: null,
   photo_generation: null,
 }
 
@@ -371,6 +373,74 @@ test.each([
   expect(await screen.findByRole('alert')).toHaveTextContent(message)
   expect(screen.getByLabelText('Title')).toHaveValue('Smoky Stew')
   expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+})
+
+// --- nutrition ------------------------------------------------------------------------------------
+
+const PER_SERVING = { calories: 520, protein: 31.5, carbs: 60, fat: 12 }
+const WITH_NUTRITION: RecipeDetail = { ...STEW, nutrition: { ...PER_SERVING, outdated: false } }
+const stillRight = () => screen.queryByRole('checkbox', { name: 'These values are still right' })
+const nutritionIn = ({ body }: Sent) =>
+  Object.fromEntries(Object.entries(body as object).filter(([key]) => key.includes('nutrition')))
+
+test('nutrition can be corrected, and is not sent when nothing was done about it', async () => {
+  const sent = serve(ok(), ok())
+  await renderEdit(WITH_NUTRITION)
+  expect(screen.getByLabelText('Protein (g)')).toHaveValue('31.5')
+  type(screen.getByLabelText('Title'), 'Smoky Stew')
+  save()
+  await screen.findByTestId('recipe')
+  expect(nutritionIn(sent[0])).toEqual({})
+  cleanup()
+
+  await renderEdit(WITH_NUTRITION)
+  type(screen.getByLabelText('Protein (g)'), '28,5')
+  expect(stillRight()).toBeNull()
+  save()
+  await screen.findByTestId('recipe')
+  expect(nutritionIn(sent[1])).toEqual({ nutrition: { ...PER_SERVING, protein: 28.5 } })
+})
+
+test('changed ingredients or servings ask whether the values are still right', async () => {
+  const sent = serve(ok())
+  await renderEdit(WITH_NUTRITION)
+  expect(stillRight()).toBeNull()
+  click('Move ingredient 1 down') // the order doesn't matter for the values
+  click('Remove heading')
+  expect(stillRight()).toBeNull()
+  type(screen.getByLabelText('Servings'), '5')
+  expect(stillRight()).not.toBeChecked()
+  type(screen.getByLabelText('Servings'), '4')
+  expect(stillRight()).toBeNull()
+  type(row(1).getByLabelText('Amount'), '3')
+  fireEvent.click(stillRight()!)
+  save()
+  await screen.findByTestId('recipe')
+  expect(nutritionIn(sent[0])).toEqual({ nutrition: PER_SERVING, nutrition_confirmed: true })
+})
+
+test('outdated values can be confirmed without another change', async () => {
+  const sent = serve(ok())
+  await renderEdit({ ...STEW, nutrition: { ...PER_SERVING, outdated: true } })
+  expect(closingAsks()).toBe(false)
+  fireEvent.click(stillRight()!)
+  expect(closingAsks()).toBe(true)
+  save()
+  await screen.findByTestId('recipe')
+  expect(sent[0].body).toEqual({ ...STEW_CONTENT, nutrition: PER_SERVING, nutrition_confirmed: true })
+})
+
+test('emptying all four fields removes the nutrition; a half-filled one is a problem', async () => {
+  const missing = { loc: ['body', 'nutrition', 'fat'], type: 'missing', msg: 'Field required' }
+  const sent = serve(refused([missing]), ok())
+  await renderEdit(WITH_NUTRITION)
+  type(screen.getByLabelText('Fat (g)'), '')
+  save()
+  await waitFor(() => expect(screen.getByLabelText('Fat (g)')).toHaveAccessibleDescription('Fill this in.'))
+  for (const name of ['Calories (kcal)', 'Protein (g)', 'Carbs (g)']) type(screen.getByLabelText(name), '')
+  save()
+  await screen.findByTestId('recipe')
+  expect(nutritionIn(sent[1])).toEqual({ remove_nutrition: true })
 })
 
 // --- photos ---------------------------------------------------------------------------------------

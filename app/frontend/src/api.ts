@@ -24,6 +24,18 @@ export async function fetchMe(): Promise<User | null> {
   return (await response.json()) as User
 }
 
+/** The four values: calories in kcal, the rest in grams. */
+export type Nutrient = 'calories' | 'protein' | 'carbs' | 'fat'
+export type Nutrition = Record<Nutrient, number>
+/** Null is a value that isn't known, or a target that isn't set. */
+export type SomeNutrition = Record<Nutrient, number | null>
+
+/** What one serving of a recipe contains, estimated. */
+export type RecipeNutrition = Nutrition & {
+  /** The ingredients or servings changed since: it may no longer match. */
+  outdated: boolean
+}
+
 /** One recipe as the gallery shows it. Times read like "1 hr 15 min". */
 export type RecipeCard = {
   id: string
@@ -40,6 +52,8 @@ export type RecipeCard = {
   total_time: string
   /** Same-origin URL of the photo, or null when the recipe has none. */
   image_url: string | null
+  /** Null when the recipe has none. */
+  nutrition: RecipeNutrition | null
   mine: boolean
   /** Whose recipe it is; null when CEPI has no name for them. */
   owner_name: string | null
@@ -113,6 +127,8 @@ export type RecipeInFull = {
   /** Left out when the recipe has none. */
   notes?: string[]
   image_url: string | null
+  /** Null when the recipe has none. */
+  nutrition: RecipeNutrition | null
   /** Whose recipe it is; null when CEPI has no name for them. */
   owner_name: string | null
 }
@@ -158,19 +174,27 @@ export type RecipeContent = {
   notes: string[]
 }
 
+/** What a save does to the nutrition; one that says nothing keeps it. */
+export type NutritionChange = {
+  nutrition?: Partial<Record<Nutrient, Typed>>
+  /** The values are right for what this save says, also if they didn't change. */
+  nutrition_confirmed?: true
+  remove_nutrition?: true
+}
+
 /** One thing the API found wrong; `loc` is the path to the field. */
 export type Problem = { loc: (string | number)[]; type: string; msg: string; ctx?: Record<string, unknown> }
 
-/** Thrown when the API refuses a recipe. */
-export class InvalidRecipeError extends Error {
+/** Thrown when the API refuses what a form sent. */
+export class InvalidFormError extends Error {
   problems: Problem[]
   constructor(problems: Problem[]) {
-    super('The recipe has problems')
+    super('Some of what you typed needs another look.')
     this.problems = problems
   }
 }
 
-/** Thrown when the API refuses a photo or an email address; the message is for the user. */
+/** Thrown when the API refuses a photo, an email address or a log entry; the message is for the user. */
 export class RefusedError extends Error {}
 
 /** Thrown when the API doesn't start a generation; the message is for the user. */
@@ -195,7 +219,7 @@ async function send(method: string, url: string, body?: { json: unknown } | { fi
   if (response.status === 422) {
     const { detail } = (await response.json()) as { detail: Problem[] | string }
     if (typeof detail === 'string') throw new RefusedError(detail)
-    throw new InvalidRecipeError(detail.map((problem) => ({ ...problem, loc: problem.loc.slice(1) })))
+    throw new InvalidFormError(detail.map((problem) => ({ ...problem, loc: problem.loc.slice(1) })))
   }
   if (response.status === 409 || response.status === 429 || response.status === 503) {
     const answer = (await response.json().catch(() => null)) as { detail?: unknown } | null
@@ -205,8 +229,8 @@ async function send(method: string, url: string, body?: { json: unknown } | { fi
   return response
 }
 
-/** Replaces the recipe's whole content; its photo stays. */
-export async function updateRecipe(id: string, content: RecipeContent): Promise<RecipeDetail> {
+/** Replaces the recipe's whole content; its photo stays, and so does nutrition it doesn't mention. */
+export async function updateRecipe(id: string, content: RecipeContent & NutritionChange): Promise<RecipeDetail> {
   return (await send('PUT', `/api/recipes/${id}`, { json: content })).json()
 }
 
@@ -314,6 +338,78 @@ export async function declineInvitation(id: string): Promise<void> {
   await send('DELETE', `/api/invitations/${id}`)
 }
 
+// --- the log --------------------------------------------------------------------------------------
+
+/** Something the user ate. It keeps its own numbers, whatever happens to the recipe. */
+export type LogEntry = {
+  id: string
+  /** A calendar date: "2026-12-22". */
+  day: string
+  name: string
+  nutrition: SomeNutrition
+  /** Null when it didn't come from a recipe. */
+  servings: number | null
+  /** The recipe it came from, while the user can read it. */
+  recipe: { id: string; address: string } | null
+}
+
+/** A total or an average. */
+export type Sum = {
+  nutrition: SomeNutrition
+  /** The values some entry doesn't say, so there was more than this. */
+  incomplete: Nutrient[]
+}
+
+/** One day of the log, and the 7 days up to it. */
+export type LogPage = {
+  day: string
+  entries: LogEntry[]
+  total: Sum
+  targets: SomeNutrition
+  /** Oldest first; `total` is null for a day with nothing in it. */
+  week: { day: string; total: Sum | null }[]
+  /** Over the days that have entries. */
+  average: Sum | null
+}
+
+type TypedNutritionValues = Partial<Record<Nutrient, Typed>>
+
+/** From a recipe (then only the servings are needed), or anything with a name and its values. */
+export type NewLogEntry = {
+  day: string
+  name?: string
+  nutrition?: TypedNutritionValues
+  recipe_id?: string
+  servings?: number
+}
+
+export const fetchLog = (day: string) => load<LogPage>(`/api/log?${new URLSearchParams({ day })}`)
+
+/** What the user logged before, one entry per name, the latest first. */
+export const fetchRecentEntries = () => load<LogEntry[]>('/api/log/recent')
+
+export async function addLogEntry(entry: NewLogEntry): Promise<LogEntry> {
+  return (await send('POST', '/api/log', { json: entry })).json()
+}
+
+/** What is left out stays; `nutrition` replaces all four values. */
+export async function changeLogEntry(id: string, change: Partial<Omit<NewLogEntry, 'recipe_id'>>): Promise<LogEntry> {
+  return (await send('PATCH', `/api/log/${id}`, { json: change })).json()
+}
+
+export async function deleteLogEntry(id: string): Promise<void> {
+  await send('DELETE', `/api/log/${id}`)
+}
+
+export async function fetchTargets(): Promise<SomeNutrition> {
+  return (await send('GET', '/api/targets')).json()
+}
+
+/** Replaces all four; a value left out has no target. */
+export async function saveTargets(targets: TypedNutritionValues): Promise<SomeNutrition> {
+  return (await send('PUT', '/api/targets', { json: targets })).json()
+}
+
 // --- settings -------------------------------------------------------------------------------------
 
 /** What `text` in the preferences may have at most (the backend's `PreferencesText`). */
@@ -328,7 +424,7 @@ export async function savePreferences(text: string): Promise<void> {
   await send('PUT', '/api/preferences', { json: { text } })
 }
 
-/** An app, such as Claude, that can use the user's recipes and preferences. */
+/** An app, such as Claude, that can use the user's recipes, preferences and food log. */
 export type ConnectedApp = { id: string; name: string; connected_at: string; last_used_at: string }
 
 /** `mcp_url` is the address to give to Claude. */

@@ -13,7 +13,7 @@ from cepi_api import db
 from cepi_api.addresses import slugify
 from cepi_api.main import app
 from cepi_api.models import Recipe, RecipeImage, RecipeIngredient, User
-from cepi_api.saving import RecipeContent
+from cepi_api.saving import RecipeChange
 
 STEW = {
     "title": "Bean Stew",
@@ -319,6 +319,6 @@ def test_ingredient_items_are_the_users_own_once_each(ana: User, ben: User) -> N
 
 
 def test_every_field_says_how_to_write_it() -> None:
-    schema = RecipeContent.model_json_schema()
-    for part in (schema, schema["$defs"]["NewIngredientLine"]):
+    schema = RecipeChange.model_json_schema()
+    for part in (schema, schema["$defs"]["NewIngredientLine"], schema["$defs"]["Nutrition"]):
         assert all(field.get("description") for field in part["properties"].values())

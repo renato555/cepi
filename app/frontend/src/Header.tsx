@@ -1,4 +1,4 @@
-import { Link } from 'react-router'
+import { Link, NavLink } from 'react-router'
 import type { User } from './api'
 
 type Props = { user: User; onSignOut: () => void }
@@ -10,6 +10,9 @@ export default function Header({ user, onSignOut }: Props) {
       <Link className="brand" to="/">
         CEPI
       </Link>
+      <nav className="site-nav" aria-label="Pages">
+        <NavLink to="/log">Food log</NavLink>
+      </nav>
       <div className="account">
         <Link className="account-link" to="/settings" title="Settings">
           {user.picture_url ? (

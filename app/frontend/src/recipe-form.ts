@@ -1,8 +1,16 @@
 // What the recipe form holds while someone types, and how it becomes the recipe the API takes and
 // back. The API checks the recipe; here its problems only get matched to the fields they are about.
 
-import type { IngredientLine, Problem, RecipeContent, RecipeDetail } from './api'
+import type {
+  IngredientLine,
+  NutritionChange,
+  Problem,
+  RecipeContent,
+  RecipeDetail,
+  RecipeNutrition,
+} from './api'
 import { formatAmount, parseAmount } from './line'
+import { fromTyped, saysTheSame, toTyped, type TypedNutrition } from './nutrition'
 
 /** Rows keep their key when they move, so React keeps their inputs and problems find them. */
 type Keyed = { key: number }
@@ -26,6 +34,9 @@ export type Form = {
   sections: Section[]
   steps: TextRow[]
   notes: TextRow[]
+  nutrition: TypedNutrition
+  /** The user says the values are right although what they were estimated from changed. */
+  nutritionConfirmed: boolean
 }
 
 let lastKey = 0
@@ -64,6 +75,8 @@ export function toForm(recipe: RecipeDetail): Form {
     sections: withPlainSection(sections),
     steps: recipe.instructions.map(newText),
     notes: (recipe.notes ?? []).map(newText),
+    nutrition: toTyped(recipe.nutrition),
+    nutritionConfirmed: false,
   }
 }
 
@@ -91,7 +104,7 @@ export function toLine(row: LineRow): IngredientLine | null {
   }
 }
 
-/** The recipe to save. Rows with nothing in them are left out. */
+/** The recipe to save, without its nutrition (`toNutritionChange`). Rows with nothing in them are left out. */
 export function toContent(form: Form): RecipeContent {
   const ingredients: RecipeContent['ingredients'] = []
   for (const { heading, lines } of filledSections(form)) {
@@ -109,6 +122,38 @@ export function toContent(form: Form): RecipeContent {
     instructions: form.steps.filter(isWritten).map((row) => row.text.trim()),
     notes: form.notes.filter(isWritten).map((row) => row.text.trim()),
   }
+}
+
+/** What the nutrition is estimated from, to compare: as in the backend, order and headings don't count. */
+function nutritionBasis({ servings, ingredients }: RecipeContent): string {
+  const lines = ingredients.flatMap((entry) => ('group' in entry ? entry.items : [entry]))
+  const written = lines.map((l) => JSON.stringify([l.item, l.amount, l.amount_max, l.unit, l.note, l.optional]))
+  return JSON.stringify([servings, written.sort()])
+}
+
+/** Whether saving would leave values that may not match: then the user can confirm them. */
+export function mayNotMatch(
+  form: Form,
+  savedContent: RecipeContent,
+  savedNutrition: RecipeNutrition | null,
+): boolean {
+  if (!savedNutrition || !saysTheSame(form.nutrition, savedNutrition)) return false
+  return savedNutrition.outdated || nutritionBasis(toContent(form)) !== nutritionBasis(savedContent)
+}
+
+/** What saving does to the nutrition. Says nothing when the user did nothing about it, so a value that
+ * Claude saved in the meantime stays. */
+export function toNutritionChange(
+  form: Form,
+  savedContent: RecipeContent,
+  savedNutrition: RecipeNutrition | null,
+): NutritionChange {
+  const nutrition = fromTyped(form.nutrition)
+  if (saysTheSame(form.nutrition, savedNutrition)) {
+    const confirmed = form.nutritionConfirmed && mayNotMatch(form, savedContent, savedNutrition)
+    return confirmed ? { nutrition, nutrition_confirmed: true } : {}
+  }
+  return Object.keys(nutrition).length ? { nutrition } : { remove_nutrition: true }
 }
 
 function filledSections(form: Form): Section[] {
@@ -144,6 +189,8 @@ function placeOf(form: Form, [top, ...rest]: Problem['loc']): string {
       return 'prep'
     case 'cook_minutes':
       return 'cook'
+    case 'nutrition':
+      return `nutrition-${rest[0] ?? 'calories'}`
     case 'instructions':
     case 'notes': {
       const rows = top === 'notes' ? form.notes : form.steps
@@ -177,7 +224,7 @@ function placeInLine(row: LineRow, field: string | number | undefined): string {
   return fieldId.line(row, 'item')
 }
 
-function explain({ loc, type, msg, ctx = {} }: Problem): string {
+export function explain({ loc, type, msg, ctx = {} }: Problem): string {
   switch (type) {
     case 'missing':
     case 'string_too_short':

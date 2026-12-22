@@ -15,9 +15,9 @@ them. Brainstormed 2026-12-19.
 | 7 | recipe-photos | "Generate photo" for recipes without one, in the app and as an MCP tool (Gemini, 30 a month per person; done) | 3 |
 | 8 | households | Invite by email address; members read each other's recipes in one list, and their Claudes each other's preferences; pantry, plans and shopping list will belong to the household (done) | 5 |
 | 9 | pantry | Items the household keeps at home: in stock, low, out; "restock" adds to the shopping list | 8 |
-| 10 | meal-plan | Meals per day over a period: a recipe with servings, or free text ("leftovers") | 2, 8 |
+| 10 | meal-plan | Meals per day over a period: a recipe with servings, or free text ("leftovers"); logging a planned meal | 2, 8 |
 | 11 | shopping-list | From the meal plan and pantry restock, minus what is at home; ticked off in the store; Claude hands it to a store MCP | 9, 10 |
-| 12 | nutrition | Calories, protein, carbs, fat per serving; a daily log per person; targets | 2, 10 |
+| 12 | nutrition | Calories, protein, carbs, fat per serving, estimated by Claude; a daily log per person; daily targets (done; logging a planned meal comes with 10) | 2, 4 |
 
 Photos (7) can go anywhere after 3. Households (8) came right before pantry and meal plans, so those
 are household-owned from the start.
@@ -40,8 +40,8 @@ are household-owned from the start.
   need a public address, so until then it works from Claude Code on the computer that runs CEPI.
 - **Nutrition per recipe is Claude's estimate**, filled in when a recipe is saved and correctable in
   the app. No nutrition database.
-- **The daily log** gets entries three ways: from a planned meal ("ate this"), typed in by hand, or
-  sent by Claude (for example estimated from a photo).
+- **The daily log** gets entries from a recipe ("Ate this"), typed in by hand, or sent by Claude (for
+  example estimated from a photo). Logging a planned meal comes with the meal-plan epic (2026-12-22).
 - **Meal-plan days hold free-form meals**: any number of named meals per day, no fixed slots.
 - **Preferences** are one markdown text per person, edited in the app or by Claude when asked; the MCP
   tells Claude to read it (and the household members' texts) before suggesting meals.

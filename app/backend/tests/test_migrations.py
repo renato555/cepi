@@ -266,3 +266,25 @@ def test_0010_gives_everyone_a_household_of_their_own_and_leaves_recipes_alone(
     assert query("SELECT * FROM recipes") == recipes
     assert query(people) == before
     assert query("SELECT to_regclass('households')::text") == [(None,)]
+
+
+def test_0011_leaves_recipes_without_nutrition_and_can_be_taken_back(
+    old_database: None, alembic_cfg: Config
+) -> None:
+    insert_old_recipe("toast", "2", [])
+    command.upgrade(alembic_cfg, "0010")
+    recipes = "SELECT id, title, servings, version, updated_at FROM recipes"
+    before = query(recipes)
+
+    command.upgrade(alembic_cfg, "0011")
+
+    assert query(recipes) == before
+    nutrition = "SELECT calories, protein, carbs, fat, nutrition_outdated FROM recipes"
+    assert query(nutrition) == [(None, None, None, None, False)]
+    with pytest.raises(DBAPIError, match="ck_recipes_nutrition"):
+        query("UPDATE recipes SET calories = 100")
+
+    command.downgrade(alembic_cfg, "0010")
+
+    assert query(recipes) == before
+    assert query("SELECT to_regclass('log_entries')::text") == [(None,)]

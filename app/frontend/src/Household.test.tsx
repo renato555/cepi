@@ -19,6 +19,7 @@ const recipe = (id: string, title: string, mine: boolean): RecipeDetail & Recipe
   ingredients: [{ item: 'bean', amount: 200, unit: 'g', optional: false }],
   instructions: ['Cook it.'],
   image_url: null,
+  nutrition: null,
   mine,
   in_household: true,
   owner_name: mine ? 'Ben' : 'Ana',
@@ -43,6 +44,7 @@ function fakeApi(answers: Record<string, Answer>) {
     'GET /api/invitations': [],
     'GET /api/household': ALONE,
     'GET /api/preferences': { text: '' },
+    'GET /api/targets': { calories: null, protein: null, carbs: null, fat: null },
     'GET /api/connected-apps': { mcp_url: 'https://cepi.example/mcp', apps: [] },
     ...answers,
   }

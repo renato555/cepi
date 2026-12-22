@@ -3,6 +3,7 @@ import { Link, NavLink, useNavigationType, useSearchParams } from 'react-router'
 import { fetchRecipes, fetchSharedWithMe, recipePage, SignedOutError, type RecipeCard } from './api'
 import type { CameFrom } from './came-from'
 import { InvitationNotice } from './Invitations'
+import { writeNutrition } from './nutrition'
 import RecipePhoto from './RecipePhoto'
 
 /** Which list a page shows; also what its cards tell the recipe's page, so Back returns here. */
@@ -166,6 +167,13 @@ function Card({ list, recipe }: { list: List; recipe: RecipeCard }) {
           </svg>
           {recipe.total_time}
         </p>
+        {recipe.nutrition && (
+          <p className="recipe-nutrition">
+            <span className="visually-hidden">Estimate per serving: </span>
+            <span aria-hidden="true">≈ </span>
+            {writeNutrition(recipe.nutrition, ['calories', 'protein'])}
+          </p>
+        )}
       </div>
     </article>
   )

@@ -8,11 +8,21 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from starlette.routing import Route
 
-from cepi_api import auth, connected_apps, households, mcp_server, preferences, recipes, sharing
+from cepi_api import (
+    auth,
+    connected_apps,
+    households,
+    log,
+    mcp_server,
+    preferences,
+    recipes,
+    sharing,
+)
 from cepi_api.config import get_settings
 from cepi_api.db import get_session
 from cepi_api.generation import GenerationRefused, PhotoGenerationOff, PhotoQuotaUsedUp
 from cepi_api.households import HouseholdError
+from cepi_api.log import EntryNotFound, LogRefused
 from cepi_api.photos import PhotoError
 from cepi_api.saving import RecipeNotFound
 from cepi_api.sharing import ShareError
@@ -33,19 +43,22 @@ app.include_router(recipes.router)
 app.include_router(sharing.router)
 app.include_router(households.router)
 app.include_router(preferences.router)
+app.include_router(log.router)
 app.include_router(connected_apps.router)
 for path in mcp_server.PATHS:
     app.router.routes.append(Route(path, mcp_server.McpEndpoint()))
 
 
 @app.exception_handler(RecipeNotFound)
-def recipe_not_found(_request: Request, _error: RecipeNotFound) -> JSONResponse:
+@app.exception_handler(EntryNotFound)
+def not_found(_request: Request, _error: Exception) -> JSONResponse:
     return JSONResponse({"detail": "Not found"}, status.HTTP_404_NOT_FOUND)
 
 
 @app.exception_handler(HouseholdError)
 @app.exception_handler(PhotoError)
 @app.exception_handler(ShareError)
+@app.exception_handler(LogRefused)
 def refused(_request: Request, error: Exception) -> JSONResponse:
     return JSONResponse({"detail": str(error)}, status.HTTP_422_UNPROCESSABLE_CONTENT)
 

@@ -1,10 +1,12 @@
 """ORM models. Import every model here (or from a module imported here) so Alembic sees it."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -104,11 +106,26 @@ class UserSession(Base):
     user: Mapped[User] = relationship(back_populates="sessions")
 
 
-class Recipe(Base):
+class NutritionColumns:
+    """The four values of `nutrition`: kcal, and grams."""
+
+    calories: Mapped[float | None] = mapped_column(Numeric(8, 1, asdecimal=False))
+    protein: Mapped[float | None] = mapped_column(Numeric(8, 1, asdecimal=False))
+    carbs: Mapped[float | None] = mapped_column(Numeric(8, 1, asdecimal=False))
+    fat: Mapped[float | None] = mapped_column(Numeric(8, 1, asdecimal=False))
+
+
+class Recipe(NutritionColumns, Base):
     """One row per recipe. It belongs to one person; `recipes.can_read` says who else may read it.
     Recipes live only here, not in files."""
 
     __tablename__ = "recipes"
+    # The nutrition of one serving: all four values, or none.
+    __table_args__ = (
+        CheckConstraint(
+            "num_nonnulls(calories, protein, carbs, fat) IN (0, 4)", name="ck_recipes_nutrition"
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     owner_id: Mapped[uuid.UUID] = mapped_column(
@@ -127,6 +144,8 @@ class Recipe(Base):
     instructions: Mapped[list[str]] = mapped_column(ARRAY(Text))
     # Empty when the recipe has none (the API then omits the field).
     notes: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    # The ingredient lines or the servings changed after the nutrition was last set or confirmed.
+    nutrition_outdated: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # One more with every save of the content; the photo isn't part of it.
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -243,6 +262,45 @@ class PhotoGeneration(Base):
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+# --- what people eat (`log`) ----------------------------------------------------------------------
+
+
+class LogEntry(NutritionColumns, Base):
+    """Something a person ate. Private to them. The values are the entry's own: they stay as they
+    are when the recipe changes or goes."""
+
+    __tablename__ = "log_entries"
+    __table_args__ = (
+        CheckConstraint(
+            "num_nonnulls(calories, protein, carbs, fat) > 0", name="ck_log_entries_nutrition"
+        ),
+        Index("ix_log_entries_user_id_day", "user_id", "day"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    # The calendar date as the person sees it; whoever writes the entry says it.
+    day: Mapped[date] = mapped_column(Date)
+    name: Mapped[str] = mapped_column(Text)
+    # Only for an entry that came from a recipe: how many servings were eaten.
+    servings: Mapped[float | None] = mapped_column(Numeric(6, 3, asdecimal=False))
+    # Where it came from. Knowing it gives no access: `recipes.can_read` still decides.
+    recipe_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("recipes.id", ondelete="SET NULL"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class NutritionTargets(NutritionColumns, Base):
+    """What a person wants to eat a day; a value without a target is empty. Private to them."""
+
+    __tablename__ = "nutrition_targets"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
 # --- apps connected to CEPI (`oauth`) -------------------------------------------------------------
 
 
@@ -326,6 +384,8 @@ __all__ = [
     "Base",
     "Household",
     "HouseholdInvitation",
+    "LogEntry",
+    "NutritionTargets",
     "OAuthClient",
     "OAuthCode",
     "OAuthToken",

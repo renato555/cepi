@@ -22,6 +22,7 @@ from cepi_api.ingredients import (
     Storable,
 )
 from cepi_api.models import Recipe, RecipeImage, RecipeIngredient
+from cepi_api.nutrition import NUTRIENTS, Nutrition, values_of, write_values
 from cepi_api.photos import STORED_TYPE, prepare_photo
 
 MAX_SERVINGS = 100
@@ -96,6 +97,12 @@ class RecipeContent(BaseModel):
         "instructions, common mistakes and how to avoid them, scaling advice if it does not scale "
         "linearly, suggested pairings or serving ideas.",
     )
+    nutrition: Nutrition | None = Field(
+        default=None,
+        description="What one serving contains, estimated from the ingredient lines and the "
+        "servings. Always include it when you write a recipe. Left out of a change, the recipe "
+        "keeps the values it has.",
+    )
 
     @model_validator(mode="after")
     def _check_size(self) -> Self:
@@ -110,6 +117,29 @@ class RecipeContent(BaseModel):
                 "recipe_too_long",
                 "The recipe is too long: at most {max_characters} characters altogether",
                 {"max_characters": MAX_CHARACTERS},
+            )
+        return self
+
+
+class RecipeChange(RecipeContent):
+    """The whole content of a saved recipe, as it should be from now on."""
+
+    nutrition_confirmed: bool = Field(
+        default=False,
+        description="True only when the nutrition was checked against the ingredients and servings "
+        "of this very save and its values are still right. Without it, unchanged values are marked "
+        "as outdated when the ingredients or servings change.",
+    )
+    remove_nutrition: bool = Field(
+        default=False,
+        description="True takes the nutrition out of the recipe, when the person asked for that.",
+    )
+
+    @model_validator(mode="after")
+    def _check_removal(self) -> Self:
+        if self.remove_nutrition and self.nutrition is not None:
+            raise PydanticCustomError(
+                "nutrition_and_removal", "Either set the nutrition or remove it, not both"
             )
         return self
 
@@ -150,6 +180,37 @@ def _fill(recipe: Recipe, content: RecipeContent) -> None:
     recipe.ingredients = ingredient_rows(content)
 
 
+def _set_nutrition(recipe: Recipe, nutrition: Nutrition) -> None:
+    write_values(recipe, values_of(nutrition))
+    recipe.nutrition_outdated = False
+
+
+def _nutrition_basis(recipe: Recipe) -> tuple:
+    """What the nutrition is estimated from. The order of the lines and their headings don't
+    matter for it."""
+    lines = [
+        (line.item, line.amount, line.amount_max, line.unit, line.note, bool(line.optional))
+        for line in recipe.ingredients
+    ]
+    return recipe.servings, sorted(lines, key=repr)
+
+
+def _change_nutrition(recipe: Recipe, change: RecipeChange, *, basis_changed: bool) -> None:
+    """The rule for every save: values that stay as they were while what they were estimated from
+    changed are outdated, until someone changes or confirms them."""
+    if change.remove_nutrition:
+        write_values(recipe, dict.fromkeys(NUTRIENTS))
+        recipe.nutrition_outdated = False
+    elif change.nutrition and values_of(change.nutrition) != values_of(recipe):
+        _set_nutrition(recipe, change.nutrition)
+    elif recipe.calories is None:
+        pass  # there is none
+    elif change.nutrition_confirmed:
+        recipe.nutrition_outdated = False
+    elif basis_changed:
+        recipe.nutrition_outdated = True
+
+
 def _add(db: Session, recipe: Recipe) -> Recipe:
     """Save a new recipe under a code that no other recipe has."""
     recipe.code = new_code()
@@ -164,6 +225,8 @@ def create_recipe(db: Session, owner_id: uuid.UUID, content: RecipeContent) -> R
     """Save a new recipe."""
     recipe = Recipe(owner_id=owner_id)
     _fill(recipe, content)
+    if content.nutrition:
+        _set_nutrition(recipe, content.nutrition)
     return _add(db, recipe)
 
 
@@ -191,6 +254,8 @@ def copy_recipe(db: Session, owner_id: uuid.UUID, source: Recipe) -> Recipe:
             )
             for line in source.ingredients
         ],
+        nutrition_outdated=source.nutrition_outdated,
+        **values_of(source),
     )
     if source.image:
         copy.image = RecipeImage(content_type=source.image.content_type, data=source.image.data)
@@ -201,23 +266,45 @@ def update_recipe(
     db: Session,
     owner_id: uuid.UUID,
     recipe_id: uuid.UUID,
-    content: RecipeContent,
+    change: RecipeChange,
     *,
     version: int | None = None,
 ) -> Recipe:
-    """Replace the recipe's whole content. Its code and photo stay.
+    """Replace the recipe's whole content. Its code and photo stay, and so does its nutrition when
+    the change doesn't mention it (`_change_nutrition`).
 
     With `version`, only if that is still the recipe's version; raises `OutOfDate` otherwise.
     """
     recipe = lock_recipe(db, owner_id, recipe_id)
     if version is not None and version != recipe.version:
         raise OutOfDate
+    basis = _nutrition_basis(recipe)
     # The old lines go first: a new line in an old one's position would otherwise be merged with it.
     recipe.ingredients = []
     db.flush()
-    _fill(recipe, content)
+    _fill(recipe, change)
+    _change_nutrition(recipe, change, basis_changed=_nutrition_basis(recipe) != basis)
     recipe.version += 1
     recipe.updated_at = func.now()  # also when only the lines changed
+    db.commit()
+    return recipe
+
+
+def set_nutrition(
+    db: Session,
+    owner_id: uuid.UUID,
+    recipe_id: uuid.UUID,
+    nutrition: Nutrition,
+    *,
+    version: int,
+) -> Recipe:
+    """Set only the recipe's nutrition, as estimated from what the recipe says in this version, so
+    it isn't outdated afterwards. Raises `OutOfDate` when that isn't the recipe's version."""
+    recipe = lock_recipe(db, owner_id, recipe_id)
+    if version != recipe.version:
+        raise OutOfDate
+    _set_nutrition(recipe, nutrition)
+    recipe.version += 1
     db.commit()
     return recipe
 

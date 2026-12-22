@@ -8,6 +8,7 @@ import Header from './Header'
 import Landing from './Landing'
 import { UnsavedChanges } from './leave-warning'
 import LeaveQuestion from './LeaveQuestion'
+import Log from './Log'
 import PublicRecipe, { PublicRecipePage } from './PublicRecipe'
 import RecipeDetail from './RecipeDetail'
 import { EditRecipe } from './RecipeForm'
@@ -118,6 +119,7 @@ function SignedIn({ user, onSignOut, onSignedOut }: SignedInProps) {
           { path: '/recipes/:address/edit', element: <EditRecipe onSignedOut={onSignedOut} /> },
           { path: '/shared-with-you', element: <SharedWithYou onSignedOut={onSignedOut} /> },
           { path: '/shared/:token', element: <PublicRecipePage onSignedOut={onSignedOut} /> },
+          { path: '/log/:day?', element: <Log onSignedOut={onSignedOut} notFound={<PageNotFound />} /> },
           { path: '/settings', element: <Settings onSignedOut={onSignedOut} /> },
           { path: '/connect', element: <ConnectApp user={user} onSignedOut={onSignedOut} /> },
           { path: '*', element: <PageNotFound /> },

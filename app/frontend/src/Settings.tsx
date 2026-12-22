@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
+import { useLocation } from 'react-router'
 import {
   disconnectApp,
   fetchConnectedApps,
   fetchHousehold,
   fetchInvitations,
   fetchPreferences,
+  fetchTargets,
   MAX_PREFERENCES,
   savePreferences,
   SIGN_IN_URL,
@@ -13,17 +15,25 @@ import {
   type ConnectedApps,
   type Household as HouseholdData,
   type Invitation,
+  type SomeNutrition,
 } from './api'
 import ConfirmDialog from './ConfirmDialog'
 import Copyable from './Copyable'
 import Household from './Household'
 import { useLeaveWarning } from './leave-warning'
 import LeaveQuestion from './LeaveQuestion'
+import Targets from './Targets'
 
 type Load =
   | { kind: 'loading' }
   | { kind: 'error'; message: string }
-  | { kind: 'loaded'; preferences: string; connected: ConnectedApps; invitations: Invitation[] }
+  | {
+      kind: 'loaded'
+      preferences: string
+      targets: SomeNutrition
+      connected: ConnectedApps
+      invitations: Invitation[]
+    }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
@@ -31,6 +41,16 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 export default function Settings({ onSignedOut }: { onSignedOut: () => void }) {
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
   const [household, setHousehold] = useState<HouseholdData | null>(null)
+  const [preferencesDirty, setPreferencesDirty] = useState(false)
+  const [targetsDirty, setTargetsDirty] = useState(false)
+  const { leaving } = useLeaveWarning(preferencesDirty || targetsDirty)
+
+  // The log's link to the targets: they are there only once everything is loaded.
+  const { hash } = useLocation()
+  const loaded = load.kind === 'loaded'
+  useEffect(() => {
+    if (loaded && hash === '#targets') document.getElementById('targets')?.scrollIntoView()
+  }, [loaded, hash])
 
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -42,11 +62,11 @@ export default function Settings({ onSignedOut }: { onSignedOut: () => void }) {
 
   useEffect(() => {
     let active = true
-    Promise.all([fetchPreferences(), fetchConnectedApps(), fetchHousehold(), fetchInvitations()])
-      .then(([preferences, connected, loaded, invitations]) => {
+    Promise.all([fetchPreferences(), fetchTargets(), fetchConnectedApps(), fetchHousehold(), fetchInvitations()])
+      .then(([preferences, targets, connected, home, invitations]) => {
         if (!active) return
-        setHousehold(loaded)
-        setLoad({ kind: 'loaded', preferences, connected, invitations })
+        setHousehold(home)
+        setLoad({ kind: 'loaded', preferences, targets, connected, invitations })
       })
       .catch((error: unknown) => {
         if (!active) return
@@ -65,12 +85,18 @@ export default function Settings({ onSignedOut }: { onSignedOut: () => void }) {
       {load.kind === 'error' && <p role="alert">Couldn't load your settings: {load.message}</p>}
       {load.kind === 'loaded' && household && (
         <>
-          <Preferences initial={load.preferences} othersRead={household.members.length > 1} />
+          <Preferences
+            initial={load.preferences}
+            othersRead={household.members.length > 1}
+            onDirty={setPreferencesDirty}
+          />
+          <Targets initial={load.targets} onDirty={setTargetsDirty} />
           <Household household={household} onChange={setHousehold} invitations={load.invitations} />
           <ConnectClaude url={load.connected.mcp_url} />
           <Apps initial={load.connected.apps} />
         </>
       )}
+      {leaving && <LeaveQuestion {...leaving} />}
     </main>
   )
 }
@@ -81,13 +107,17 @@ type PreferencesProps = {
   initial: string
   /** Whether there is anyone else in the household. */
   othersRead: boolean
+  /** Called when there is, or no longer is, something to save. */
+  onDirty: (dirty: boolean) => void
 }
 
-function Preferences({ initial, othersRead }: PreferencesProps) {
+function Preferences({ initial, othersRead, onDirty }: PreferencesProps) {
   const [text, setText] = useState(initial)
   const [savedText, setSavedText] = useState(initial)
   const [state, setState] = useState<SaveState>({ kind: 'idle' })
-  const { leaving } = useLeaveWarning(text !== savedText)
+  const dirty = text !== savedText
+  // Before anything shows, so that leaving right after a save doesn't ask.
+  useLayoutEffect(() => onDirty(dirty), [dirty, onDirty])
 
   async function save() {
     setState({ kind: 'saving' })
@@ -145,13 +175,12 @@ function Preferences({ initial, othersRead }: PreferencesProps) {
           </div>
         )}
         <div className="save-row">
-          <button type="submit" className="button" disabled={state.kind === 'saving' || text === savedText}>
+          <button type="submit" className="button" disabled={state.kind === 'saving' || !dirty}>
             {state.kind === 'saving' ? 'Saving…' : 'Save'}
           </button>
           <span role="status">{state.kind === 'saved' && 'Saved'}</span>
         </div>
       </form>
-      {leaving && <LeaveQuestion {...leaving} />}
     </section>
   )
 }
@@ -160,7 +189,7 @@ function ConnectClaude({ url }: { url: string }) {
   return (
     <section aria-labelledby="connect-heading">
       <h2 id="connect-heading">Connect Claude</h2>
-      <p>With CEPI connected, Claude can save the recipes you agree on, find and change them, and use your preferences.</p>
+      <p>With CEPI connected, Claude can save the recipes you agree on, find and change them, use your preferences, and keep your food log.</p>
       <p>This is CEPI's address for Claude:</p>
       <Copyable text={url} what="address" />
       <p>In Claude Code, add it with this command in a terminal:</p>
@@ -235,7 +264,7 @@ function Apps({ initial }: { initial: ConnectedApp[] }) {
           onConfirm={() => void disconnect(asking)}
           onCancel={() => setAsking(null)}
         >
-          <p>It can't use your recipes and preferences any more, until you connect it again.</p>
+          <p>It can't use your recipes, preferences and food log any more, until you connect it again.</p>
         </ConfirmDialog>
       )}
     </section>

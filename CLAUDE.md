@@ -11,8 +11,8 @@ Core goals:
 - **Minimize time in the market** with shopping lists matched to real store products and prices
 - Keep recipes in a consistent, searchable format in the app's database
 
-The CEPI web app and the CEPI MCP, which gives Claude the person's recipes and food preferences, live in
-`app/` (see **App** below). Hosting, pantry, meal plans and more come as epics (`docs/plans/roadmap.md`).
+The CEPI web app and the CEPI MCP, which gives Claude the person's recipes, food preferences and food log,
+live in `app/` (see **App** below). Hosting, pantry, meal plans and more come as epics (`docs/plans/roadmap.md`).
 
 ---
 
@@ -44,17 +44,36 @@ or through the MCP (`generate_photo`), 30 a month per person. It costs money, so
 for it or said yes. A photo that is there is never replaced; uploading and removing one happens under
 **Edit**.
 
-**The CEPI MCP** (server name `cepi`) finds, reads, adds and changes recipes, starts generated photos, and
-reads and changes the person's food preferences, one markdown text that the app's Settings page edits too.
-It can't delete or share. It also reads the recipes and preferences of the other members of the person's
-household, and says whose they are, but can't change them; recipes shared from outside the household it
-doesn't see.
+A recipe can have nutrition: calories, protein, carbs and fat per serving, all four or none. It is always
+Claude's or the person's estimate; CEPI never makes one, and nothing is made up for a recipe without it. Every
+save follows one rule (`_change_nutrition` in `saving.py`): values that stay the same while the ingredient
+lines or servings change are marked outdated until someone changes or confirms them; a save that doesn't
+mention them keeps them.
+
+**The CEPI MCP** (server name `cepi`) finds, reads, adds and changes recipes, sets their nutrition, starts
+generated photos, reads and changes the person's food preferences, one markdown text that the app's Settings
+page edits too, and keeps their food log and targets (below). It can't delete or share recipes. It also reads
+the recipes and preferences of the other members of the person's household, and says whose they are, but can't
+change them; recipes shared from outside the household it doesn't see.
 Create or change something only when the user asked for it, then give the link. The command that connects
 it is on the Settings page (click your name in the app). Without it a recipe agreed in a conversation
 stays there.
 
-Recipe content (titles, ingredient lines, photos), preferences, the email addresses recipes are shared
-with or households invite, and the tokens of share links never go into git or logs.
+Recipe content (titles, ingredient lines, photos), preferences, food logs and targets, the email addresses
+recipes are shared with or households invite, and the tokens of share links never go into git or logs.
+
+---
+
+## Food log
+
+Each person has a log of what they ate, on the app's **Food log** page, and optional daily targets, under
+Settings. Both are personal health data: only their owner reads or changes them, whatever is shared and
+whoever is in their household.
+Entries come from a recipe's page (**Ate this**), are typed in, or are sent by Claude (`add_log_entry`, only
+when asked). An entry keeps its own numbers when its recipe changes or goes; the link to the recipe works
+while `can_read` allows it. A value nobody knows stays unknown, and totals with one say they are incomplete.
+Days are calendar dates sent by the browser or Claude; the server never works out what "today" is.
+`cepi_api/log.py` has the rules and the routes, `cepi_api/nutrition.py` the four values.
 
 ---
 

@@ -30,6 +30,7 @@ const LINGUINE: RecipeDetail = {
   instructions: ['Boil the pasta.', 'Fry the prawns.'],
   notes: ['Frozen prawns work too.'],
   image_url: null,
+  nutrition: null,
   photo_generation: null,
 }
 
@@ -47,6 +48,7 @@ const LINGUINE_CARD: RecipeCard = {
   image_url: null,
   mine: true,
   owner_name: LINGUINE.owner_name,
+  nutrition: null,
 }
 
 /**

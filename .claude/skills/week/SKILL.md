@@ -40,7 +40,7 @@ You are helping the user plan meals for the full week. The goal is a balanced, r
 
 ## Notes
 
-- The plan itself stays in the conversation; CEPI keeps only recipes and preferences.
+- The plan itself stays in the conversation; CEPI has no meal plans yet.
 - If the `cepi` MCP is not connected, say once that CEPI's Settings page (click your name in the app) has the command that connects it, and that `/mcp` then signs in. Carry on without it: ask about preferences instead, and the recipes stay in this conversation.
 - Prioritize ingredient reuse to minimize shopping — the fewer unique items the better.
 - Translate ingredient names to Croatian before searching the store.

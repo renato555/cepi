@@ -72,6 +72,7 @@ def test_list_has_only_the_users_own_recipes_as_cards(ana: User, ben: User) -> N
         "image_url",
         "mine",
         "owner_name",
+        "nutrition",
     }
     assert (card["mine"], card["owner_name"]) == (True, "ana")
 
@@ -240,6 +241,7 @@ def test_detail_in_full_with_groups_and_notes(ana: User) -> None:
         "instructions": ["Boil the pasta.", "Make the sauce.", "Toss together."],
         "notes": ["Use good tuna.", "Keeps for a day."],
         "image_url": body["image_url"],
+        "nutrition": None,
         "photo_generation": None,
     }
     # The same versioned URL as the gallery card, and it serves the photo.

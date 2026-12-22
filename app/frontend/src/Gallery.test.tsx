@@ -22,6 +22,7 @@ function recipe(address: string, title: string, image = true): RecipeCard {
     image_url: image ? `/api/recipes/${id}/image?v=1` : null,
     mine: true,
     owner_name: 'Ana',
+    nutrition: null,
   }
 }
 
@@ -138,4 +139,14 @@ test("a card's title links to its detail page", async () => {
 
   fireEvent.click(screen.getByRole('link', { name: 'Creamy Garlic Prawn Linguine' }))
   expect(currentUrl()).toBe('/recipes/creamy-garlic-prawn-linguine')
+})
+
+test('a card shows calories and protein only when the recipe has them', async () => {
+  const nutrition = { calories: 1520.4, protein: 43.2, carbs: 60, fat: 12, outdated: false }
+  serve([{ ...RECIPES[0], nutrition }, RECIPES[1]])
+  renderGallery()
+  const [first, second] = await screen.findAllByRole('article')
+  expect(first).toHaveTextContent('Estimate per serving: ≈ 1,520 kcal · 43 g protein')
+  expect(first).not.toHaveTextContent('carbs')
+  expect(second).not.toHaveTextContent('kcal')
 })

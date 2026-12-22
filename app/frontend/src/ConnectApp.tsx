@@ -13,7 +13,7 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 
 type Props = { user: User; onSignedOut: () => void }
 
-/** `/connect?request=…`: an app such as Claude asks to use the user's recipes and preferences. */
+/** `/connect?request=…`: an app such as Claude asks to use what the user keeps in CEPI. */
 export default function ConnectApp({ user, onSignedOut }: Props) {
   const [params] = useSearchParams()
   const request = params.get('request') ?? ''
@@ -80,6 +80,7 @@ export default function ConnectApp({ user, onSignedOut }: Props) {
             <li>read, add and change your recipes</li>
             <li>read and change your food preferences</li>
             <li>read the recipes and food preferences of everyone in your household</li>
+            <li>read, add, change and delete what is in your food log, and set your daily targets</li>
           </ul>
           <p>It can't delete recipes. You can disconnect it at any time in Settings.</p>
           <dl className="connect-facts">
