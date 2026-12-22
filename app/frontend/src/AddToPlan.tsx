@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import type { RecipeDetail } from './api'
 import { nearName, today, writeDay } from './days'
+import Icon from './Icon'
 import MealDialog from './MealDialog'
 
 type Props = { recipe: RecipeDetail; onSignedOut: () => void }
@@ -14,11 +15,13 @@ export default function AddToPlan({ recipe, onSignedOut }: Props) {
     <>
       <button
         type="button"
+        className="primary"
         onClick={() => {
           setPlanned(null)
           setOpen(true)
         }}
       >
+        <Icon name="plan" />
         Add to plan
       </button>
       {open && (

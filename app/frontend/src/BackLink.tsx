@@ -1,5 +1,6 @@
 import type { MouseEvent, ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
+import Icon from './Icon'
 import { useCameFrom, type CameFrom } from './came-from'
 
 type Props = {
@@ -23,7 +24,7 @@ export default function BackLink({ to, from, children }: Props) {
 
   return (
     <Link className="back-link" to={to} onClick={handleClick}>
-      <span aria-hidden="true">← </span>
+      <Icon name="left" />
       {children}
     </Link>
   )

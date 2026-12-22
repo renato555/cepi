@@ -1,4 +1,5 @@
 import Field from './Field'
+import Icon from './Icon'
 import { formatAmount } from './line'
 import { MAX_SERVINGS_EATEN, readServings } from './nutrition'
 
@@ -17,7 +18,7 @@ export default function ServingsField({ id, value, problem, onChange }: Props) {
           disabled={servings === null || servings <= 0.5}
           onClick={() => step(-0.5)}
         >
-          −
+          <Icon name="minus" />
         </button>
         <input
           id={id}
@@ -34,7 +35,7 @@ export default function ServingsField({ id, value, problem, onChange }: Props) {
           disabled={servings === null || servings > MAX_SERVINGS_EATEN - 0.5}
           onClick={() => step(0.5)}
         >
-          +
+          <Icon name="plus" />
         </button>
       </div>
     </Field>

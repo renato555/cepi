@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
 import type { RecipeCard, RecipeDetail, RecipeInFull, Sharing, User } from './api'
+import { choose, openMenu } from './test-menu'
 
 const ben: User = { id: 'ben', email: 'ben@example.com', name: 'Ben', picture_url: null }
 
@@ -65,7 +66,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 test("a member's recipe says whose it is, can be planned, and can't be changed", async () => {
   fakeApi({ 'GET /api/me': ben, 'GET /api/recipes': [CARD], 'GET /api/recipes/stew-k3v9x2': ANAS })
-  open('/')
+  open('/recipes')
   expect(await screen.findByText('From Ana')).toBeInTheDocument()
   expect(screen.queryByText(/Shared with you/)).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('link', { name: 'Stew' }))
@@ -73,6 +74,7 @@ test("a member's recipe says whose it is, can be planned, and can't be changed",
   expect(await screen.findByRole('button', { name: 'Save a copy' })).toBeInTheDocument()
   expect(screen.getByText('From Ana')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Add to groceries' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'More for this recipe' })).not.toBeInTheDocument()
   for (const name of ['Edit', 'Share', 'Delete', 'Remove']) {
     expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name })).not.toBeInTheDocument()
@@ -88,7 +90,8 @@ test('Save a copy opens the copy, which is the reader’s own', async () => {
   })
   open('/recipes/stew-k3v9x2')
   fireEvent.click(await screen.findByRole('button', { name: 'Save a copy' }))
-  expect(await screen.findByRole('link', { name: 'Edit' })).toHaveAttribute('href', '/recipes/stew-w7tq4m/edit')
+  await openMenu('More for this recipe')
+  expect(screen.getByRole('menuitem', { name: 'Edit' })).toHaveAttribute('href', '/recipes/stew-w7tq4m/edit')
   expect(screen.queryByText(/From Ana/)).not.toBeInTheDocument()
 })
 
@@ -110,7 +113,7 @@ test("someone else's recipe has no form", async () => {
 async function openDialog(answers: Record<string, Answer>) {
   const fetchMock = fakeApi({ 'GET /api/me': ben, 'GET /api/recipes/stew-w7tq4m': OWN, ...answers })
   open('/recipes/stew-w7tq4m')
-  fireEvent.click(await screen.findByRole('button', { name: 'Share' }))
+  await choose('More for this recipe', 'Share')
   return { fetchMock, dialog: within(await screen.findByRole('dialog', { name: 'Share “Stew”' })) }
 }
 
@@ -174,7 +177,7 @@ test('signed in, a copy is saved straight from the link', async () => {
   })
   open('/shared/the-token')
   fireEvent.click(await screen.findByRole('button', { name: 'Save a copy' }))
-  expect(await screen.findByRole('link', { name: 'Edit' })).toBeInTheDocument()
+  expect((await openMenu('More for this recipe'))[0]).toHaveTextContent('Edit')
   expect(window.location.pathname).toBe('/recipes/stew-w7tq4m')
 })
 

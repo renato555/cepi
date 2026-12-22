@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
 import type { Meal, MealChange, NewMeal, PlanChanges, User } from './api'
 import { addDays, mondayOf, writeWeek } from './days'
+import { choose } from './test-menu'
 
 const ben: User = { id: 'ben', email: 'ben@example.com', name: 'Ben', picture_url: null }
 const NUTRITION = { calories: 520, protein: 31.5, carbs: 60, fat: 4.2, outdated: false }
@@ -143,7 +144,9 @@ test('the header leads to this week, with each day and its meals', async () => {
   await open()
   expect(screen.getByRole('link', { name: 'Meal plan' })).toHaveAttribute('aria-current', 'page')
   expect(screen.getByRole('heading', { name: /^This week, 21/ })).toBeInTheDocument()
-  const days = screen.getAllByRole('region').map((region) => within(region).getByRole('heading').textContent)
+  const days = screen
+    .getAllByRole('region')
+    .map((region) => region.querySelector('h2 .visually-hidden')?.textContent)
   expect(days).toEqual([
     'Yesterday, Monday 21 December',
     'Today, Tuesday 22 December',
@@ -153,10 +156,10 @@ test('the header leads to this week, with each day and its meals', async () => {
     'Saturday 26 December',
     'Sunday 27 December',
   ])
-  expect(rows(/Monday/)).toEqual(['DinnerStew · 4 servings520 kcal · 32 g protein · 60 g carbs · 4.2 g fat per serving'])
+  expect(rows(/Monday/)).toEqual(['DinnerStew4 servings520 kcal · 32 g protein per serving'])
   expect(day(/Monday/).getByRole('link', { name: 'Stew' })).toHaveAttribute('href', '/recipes/stew-k3v9x2')
-  expect(rows(/Today/)).toEqual([expect.stringContaining('LunchStew · leftovers'), 'Dinnereating out'])
-  expect(rows(/Thursday/)).toEqual(["Old Pie · 1 servingThe recipe isn't available any more."])
+  expect(rows(/Today/)).toEqual([expect.stringContaining('LunchStewLeftovers'), 'Dinnereating out'])
+  expect(rows(/Thursday/)).toEqual(["Old Pie1 servingThe recipe isn't available any more."])
   expect(day(/Thursday/).queryByRole('link')).toBeNull()
   expect(rows(/Friday/)).toEqual([])
 })
@@ -219,7 +222,8 @@ test('anything else is planned as a text, also after a recipe was chosen', async
 test('changing sends only what changed, and a moved meal is followed to its week', async () => {
   const api = await open()
   const change = async (name: RegExp, fill: () => void) => {
-    fireEvent.click(day(name).getAllByRole('button', { name: /^Change/ })[0])
+    fireEvent.click(day(name).getAllByRole('button', { name: /^More for/ })[0])
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Change/ }))
     fill()
     press('Save')
     await closed()
@@ -257,7 +261,7 @@ test('changing sends only what changed, and a moved meal is followed to its week
 
 test('removing a meal can be undone', async () => {
   const api = await open()
-  press('Remove eating out')
+  await choose('More for eating out', 'Remove eating out')
   await waitFor(() => expect(rows(/Today/)).toHaveLength(1))
   expect(api.changes).toEqual([{ remove: ['m3'] }])
   expect(screen.getByRole('status')).toHaveTextContent('Removed “eating out”.')
@@ -304,14 +308,14 @@ test('a change that fails says why, and nothing typed is lost', async () => {
   press('Cancel')
 
   api.status = 500
-  press('Remove eating out')
+  await choose('More for eating out', 'Remove eating out')
   expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong')
   expect(rows(/Today/)).toHaveLength(2)
 
   // Someone else removed it in the meantime.
   api.status = 200
   api.meals = api.meals.filter((each) => each.id !== 'm3')
-  press('Change eating out')
+  await choose('More for eating out', 'Change eating out')
   type('What', 'pizza')
   press('Save')
   expect(await dialog().findByRole('alert')).toHaveTextContent('Someone removed this meal')
@@ -333,6 +337,49 @@ test("coming back to the page shows the others' changes; when that fails, what i
 test('when the session has ended, the page asks to sign in', async () => {
   const api = await open()
   api.status = 401
-  press('Remove eating out')
-  expect(await screen.findByRole('link', { name: /Sign in/ })).toBeInTheDocument()
+  await choose('More for eating out', 'Remove eating out')
+  expect(await screen.findByRole('link', { name: 'Sign in with Google' })).toBeInTheDocument()
 })
+
+test('next to the week is what is to buy, with what the chosen day needs marked', async () => {
+  const api = fetchWithGroceries()
+  window.history.replaceState(null, '', '/plan')
+  render(<App />)
+  const dock = within(await screen.findByRole('complementary', { name: '2 to buy' }))
+  // Today has only leftovers and a text.
+  expect(dock.getByRole('status')).toHaveTextContent('Today needs nothing that CEPI knows of.')
+  fireEvent.click(screen.getByRole('button', { name: 'Show Monday 21 December' }))
+  await waitFor(() =>
+    expect(dock.getByRole('status')).toHaveTextContent('Yesterday needs 3 things: 1 on this list, 1 at home, 1 not added yet.'),
+  )
+  expect(dock.getByText('leek').closest('li')).toHaveClass('needed')
+  expect(dock.getByText('milk').closest('li')).not.toHaveClass('needed')
+  expect(day(/Monday/).getByText('To buy: leek')).toBeInTheDocument()
+  fireEvent.click(dock.getByRole('checkbox', { name: /leek/ }))
+  await waitFor(() => expect(api.ticks).toEqual([{ id: 'leek', version: 1, ticked: true }]))
+})
+
+/** The plan of `fakeApi`, the recipe of the stew, and groceries. */
+function fetchWithGroceries() {
+  fakeApi(FULL)
+  const plan = globalThis.fetch
+  const seen = { ticks: [] as unknown[] }
+  const item = (name: string, to_buy: boolean) => ({
+    id: name, name, to_buy, amounts: [], bought: null, note: '', section: 'other', version: 1, changed_at: '2026-12-20T10:00:00Z',
+  })
+  const items = [item('leek', true), item('milk', true), item('rice', false)]
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (url === '/api/groceries') return Response.json({ items })
+    if (url === '/api/groceries/ticks') {
+      seen.ticks.push(...(JSON.parse(String(init!.body)) as { ticks: unknown[] }).ticks)
+      return Response.json({ items })
+    }
+    if (url === '/api/recipes/stew-k3v9x2') {
+      const line = (name: string, optional = false) => ({ item: name, optional })
+      const ingredients = [line('Leek'), { group: 'Sides', items: [line('rice'), line('stock')] }, line('dill', true)]
+      return Response.json({ ingredients })
+    }
+    return plan(url, init)
+  })
+  return seen
+}

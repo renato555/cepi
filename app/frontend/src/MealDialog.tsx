@@ -9,8 +9,10 @@ import {
   type Meal,
   type MealContent,
   type MealLabel,
+  type RecipeCard,
 } from './api'
 import { isDay } from './days'
+import DayField from './DayField'
 import Dialog from './Dialog'
 import Field from './Field'
 import { LABEL_NAMES } from './meal-labels'
@@ -18,7 +20,7 @@ import { LABEL_NAMES } from './meal-labels'
 const SHOWN_SUGGESTIONS = 5
 
 /** A recipe to plan. */
-type Choice = { id: string; title: string; servings: number; mine: boolean; owner_name: string | null }
+type Choice = Pick<RecipeCard, 'id' | 'title' | 'servings' | 'mine' | 'image_url'> & { owner_name: string | null }
 
 /** Null when it isn't a number of servings that can be cooked. */
 function readCount(typed: string): number | null {
@@ -153,6 +155,7 @@ export default function MealDialog({ day: initialDay, meal, recipe, onClose, onS
           <div className="suggestions" role="group" aria-label="Recipes">
             {suggestions.map((choice) => (
               <button type="button" key={choice.id} onClick={() => choose(choice)}>
+                {choice.image_url && <img src={choice.image_url} alt="" />}
                 <span>{choice.title}</span>
                 {!choice.mine && choice.owner_name && <span className="hint"> From {choice.owner_name}</span>}
               </button>
@@ -160,9 +163,7 @@ export default function MealDialog({ day: initialDay, meal, recipe, onClose, onS
           </div>
         )}
         <div className="meal-when">
-          <Field id="meal-day" label="Day" problem={isDay(day) ? undefined : 'Choose a day.'}>
-            <input id="meal-day" type="date" value={day} onChange={(event) => setDay(event.target.value)} />
-          </Field>
+          <DayField id="meal-day" coming value={day} onChange={setDay} />
           <Field id="meal-label" label="Meal">
             <select
               id="meal-label"
@@ -197,7 +198,7 @@ export default function MealDialog({ day: initialDay, meal, recipe, onClose, onS
                 />
               </Field>
             )}
-            <label className="check">
+            <label className="check switch">
               <input type="checkbox" checked={leftovers} onChange={(event) => setLeftovers(event.target.checked)} />
               Leftovers: already cooked for an earlier meal
             </label>

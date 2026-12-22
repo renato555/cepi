@@ -55,3 +55,13 @@ export function writeWeek(monday: string): string {
 
 /** "Tue 22 Dec" */
 export const writeShortDay = (day: string) => SHORT.format(Date.parse(day))
+
+const MONTH = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+
+/** "December 2026" */
+export const writeMonth = (day: string) => MONTH.format(Date.parse(day))
+
+const WEEKDAY = new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'UTC' })
+
+/** "Tue" */
+export const writeWeekday = (day: string) => WEEKDAY.format(Date.parse(day))

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
 import type { RecipeCard, RecipeDetail, User } from './api'
+import { choose, openMenu } from './test-menu'
 
 const ana: User = {
   id: '6f1c2a51-0000-4000-8000-000000000001',
@@ -117,22 +118,22 @@ test('an unknown sign-in error code still gets a message', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in failed')
 })
 
-test('signed in: header with name, avatar and Sign out above the empty gallery', async () => {
+test('signed in: header with the account menu above the empty gallery', async () => {
+  window.history.replaceState(null, '', '/recipes')
   fakeApi(ana)
   render(<App />)
   expect(await screen.findByText('Ana Kovač')).toBeInTheDocument()
   const avatar = document.querySelector('img.avatar')
   expect(avatar).toHaveAttribute('src', ana.picture_url)
-  expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
+  expect((await openMenu('Ana Kovač')).map((item) => item.textContent)).toEqual(['Settings', 'Sign out'])
   expect(await screen.findByRole('heading', { name: 'No recipes yet' })).toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Sign in with Google' })).not.toBeInTheDocument()
 })
 
-test("the person's name opens the settings", async () => {
+test("the menu under the person's name leads to the settings", async () => {
   fakeApi(ana)
   render(<App />)
-  expect(await screen.findByRole('link', { name: 'Ana Kovač' })).toHaveAttribute('href', '/settings')
-  fireEvent.click(screen.getByRole('link', { name: 'Ana Kovač' }))
+  await choose('Ana Kovač', 'Settings')
   expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument()
 })
 
@@ -146,7 +147,7 @@ test('signed in without a name or picture: falls back to the email and its initi
 test('Sign out ends the session and returns to the landing page', async () => {
   const fetchMock = fakeApi(ana)
   render(<App />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
+  await choose('Ana Kovač', 'Sign out')
   expect(await screen.findByRole('link', { name: 'Sign in with Google' })).toBeInTheDocument()
   expect(fetchMock).toHaveBeenCalledWith('/api/auth/logout', { method: 'POST' })
 })
@@ -178,6 +179,7 @@ test('a session that ends while the gallery loads goes back to the landing page'
 })
 
 test('a card opens the recipe, and Back returns to the gallery', async () => {
+  window.history.replaceState(null, '', '/recipes')
   fakeApi(ana, [LINGUINE])
   render(<App />)
   fireEvent.click(await screen.findByRole('link', { name: LINGUINE.title }))
@@ -187,7 +189,7 @@ test('a card opens the recipe, and Back returns to the gallery', async () => {
 
   fireEvent.click(screen.getByRole('link', { name: 'Back' }))
   expect(await screen.findByRole('link', { name: LINGUINE.title })).toBeInTheDocument()
-  expect(window.location.pathname).toBe('/')
+  expect(window.location.pathname).toBe('/recipes')
 })
 
 test('a direct link to a recipe opens it once signed in', async () => {
@@ -195,7 +197,7 @@ test('a direct link to a recipe opens it once signed in', async () => {
   fakeApi(ana, [LINGUINE])
   render(<App />)
   expect(await screen.findByRole('heading', { level: 1, name: LINGUINE.title })).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/')
+  expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/recipes')
   expect(screen.getByRole('link', { name: 'CEPI' })).toHaveAttribute('href', '/')
 })
 
@@ -221,14 +223,13 @@ test('Sign out from a form with unsaved changes asks first', async () => {
   const fetchMock = fakeApi(ana, [LINGUINE])
   render(<App />)
   fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Toast' } })
-  const signOut = screen.getByRole('button', { name: 'Sign out' })
 
-  fireEvent.click(signOut)
+  await choose('Ana Kovač', 'Sign out')
   fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
   expect(screen.getByLabelText('Title')).toHaveValue('Toast')
   expect(fetchMock).not.toHaveBeenCalledWith('/api/auth/logout', { method: 'POST' })
 
-  fireEvent.click(signOut)
+  await choose('Ana Kovač', 'Sign out')
   fireEvent.click(screen.getByRole('button', { name: 'Leave' }))
   expect(await screen.findByRole('link', { name: 'Sign in with Google' })).toBeInTheDocument()
 })

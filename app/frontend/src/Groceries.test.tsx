@@ -155,10 +155,10 @@ test('what is to buy is grouped by shop section, and what was just bought is out
   expect(names('Household')).toEqual(['dish soap'])
   expect(names('Just bought')).toEqual(['milk'])
   expect(screen.queryByRole('region', { name: 'Dairy and eggs' })).not.toBeInTheDocument()
-  expect(rowOf('leek')).toHaveTextContent('leek · 3 pieces')
-  expect(rowOf('tomato')).toHaveTextContent('tomato · 200 g + 1 piece')
+  expect(rowOf('leek')).toHaveTextContent('leek 3 pieces')
+  expect(rowOf('tomato')).toHaveTextContent('tomato 200 g + 1 piece')
   expect(within(rowOf('tomato')).getByText('ripe ones')).toBeInTheDocument()
-  expect(rowOf('milk')).toHaveTextContent('milk · 2 l')
+  expect(rowOf('milk')).toHaveTextContent('milk 2 l')
   // What is at home already is in the other part.
   expect(screen.queryByText('rice')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'To buy (3)' })).toHaveAttribute('aria-pressed', 'true')
@@ -308,9 +308,9 @@ test('a tick moves an item at once and is sent with the version it was made for'
   // Unticked, it is to buy as it was.
   fireEvent.click(box('leek'))
   expect(names('Fruit and vegetables')).toEqual(['leek', 'tomato'])
-  expect(rowOf('leek')).toHaveTextContent('leek · 3 pieces')
+  expect(rowOf('leek')).toHaveTextContent('leek 3 pieces')
   await waitFor(() => expect(api.items[0]).toMatchObject({ to_buy: true, amounts: [{ amount: 3, unit: 'piece' }] }))
-  expect(rowOf('leek')).toHaveTextContent('leek · 3 pieces')
+  expect(rowOf('leek')).toHaveTextContent('leek 3 pieces')
 })
 
 test('without a connection ticks show, survive closing the page, and are sent later from any page', async () => {

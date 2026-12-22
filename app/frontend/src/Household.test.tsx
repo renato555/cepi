@@ -71,7 +71,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 test("the list has the household's recipes with the others' names, and can show just mine", async () => {
   fakeApi({ 'GET /api/recipes': [CURRY, SOUP], [`GET /api/recipes/${SOUP.address}`]: SOUP })
-  open('/')
+  open('/recipes')
   expect(await screen.findAllByRole('article')).toHaveLength(2)
   expect(within(screen.getByRole('link', { name: 'Curry' }).closest('article')!).getByText('From Ana')).toBeInTheDocument()
   expect(screen.queryByText('From Ben')).not.toBeInTheDocument()
@@ -92,7 +92,7 @@ test("the list has the household's recipes with the others' names, and can show 
 
 test('just mine without any own recipe says so', async () => {
   fakeApi({ 'GET /api/recipes': [CURRY] })
-  open('/')
+  open('/recipes')
   fireEvent.click(await screen.findByRole('button', { name: 'Just mine' }))
   expect(screen.getByRole('heading', { name: 'No recipes of your own yet' })).toBeInTheDocument()
   expect(screen.queryByRole('article')).not.toBeInTheDocument()
@@ -103,11 +103,12 @@ test("a member's recipe can be copied and nothing else, and Back goes to the lis
   open(`/recipes/${CURRY.address}`)
   expect(await screen.findByText('From Ana')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Save a copy' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'More for this recipe' })).not.toBeInTheDocument()
   for (const name of ['Edit', 'Share', 'Delete', 'Remove', 'Generate photo']) {
     expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name })).not.toBeInTheDocument()
   }
-  expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/')
+  expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/recipes')
 })
 
 // --- being invited --------------------------------------------------------------------------------
@@ -122,7 +123,7 @@ test('an invitation shows above the recipes, says what it means, and accepting b
       return TOGETHER
     },
   })
-  open('/')
+  open('/recipes')
   fireEvent.click(await screen.findByRole('button', { name: 'See the invitation' }))
   const dialog = within(screen.getByRole('dialog', { name: 'Join Ana in a household?' }))
   expect(dialog.getByText('Also in it: Cleo and someone without a name.')).toBeInTheDocument()
@@ -146,7 +147,7 @@ test('an invitation shows above the recipes, says what it means, and accepting b
 
 test('declining an invitation takes it away', async () => {
   const fetchMock = fakeApi({ 'GET /api/invitations': [FROM_ANA], 'DELETE /api/invitations/i1': 200 })
-  open('/')
+  open('/recipes')
   fireEvent.click(await screen.findByRole('button', { name: 'See the invitation' }))
   fireEvent.click(screen.getByRole('button', { name: 'Decline' }))
   await waitFor(() => expect(screen.queryByText(/invites you/)).not.toBeInTheDocument())
@@ -155,7 +156,7 @@ test('declining an invitation takes it away', async () => {
 
 test('an invitation that was withdrawn, or that has to wait, says so', async () => {
   fakeApi({ 'GET /api/invitations': [FROM_ANA] })
-  open('/')
+  open('/recipes')
   fireEvent.click(await screen.findByRole('button', { name: 'See the invitation' }))
   fireEvent.click(screen.getByRole('button', { name: 'Accept' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('This invitation is no longer there.')

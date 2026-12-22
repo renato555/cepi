@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import {
   acceptInvitation,
@@ -9,6 +9,7 @@ import {
   type Household,
   type Invitation,
 } from './api'
+import Modal from './Modal'
 
 const LIST = new Intl.ListFormat('en-GB', { type: 'conjunction' })
 
@@ -128,16 +129,9 @@ type DialogProps = {
 
 /** Says what accepting means, before the user can. */
 function InvitationDialog({ invitation, onAnswered, onClose, onSignedOut }: DialogProps) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const titleId = useId()
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const others = invitation.others.map((name) => name ?? 'someone without a name')
-
-  useEffect(() => {
-    const element = dialog.current
-    if (element && !element.open) element.showModal()
-  }, [])
 
   async function answer(send: () => Promise<Household | null>) {
     setBusy(true)
@@ -153,16 +147,12 @@ function InvitationDialog({ invitation, onAnswered, onClose, onSignedOut }: Dial
   }
 
   return (
-    <dialog
-      ref={dialog}
-      className="confirm-dialog invitation-dialog"
-      aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault()
-        if (!busy) onClose()
-      }}
+    <Modal
+      title={`Join ${invitation.invited_by} in a household?`}
+      className="invitation-dialog"
+      busy={busy}
+      onClose={onClose}
     >
-      <h2 id={titleId}>Join {invitation.invited_by} in a household?</h2>
       {others.length > 0 && <p>Also in it: {listOf(others)}.</p>}
       <p className="notice">
         When you accept, your own meal plan and groceries are deleted, and you use the household's. This can't be undone.
@@ -194,6 +184,6 @@ function InvitationDialog({ invitation, onAnswered, onClose, onSignedOut }: Dial
           Accept
         </button>
       </div>
-    </dialog>
+    </Modal>
   )
 }

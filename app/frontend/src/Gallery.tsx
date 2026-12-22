@@ -1,10 +1,12 @@
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useState } from 'react'
 import { Link, useNavigationType, useSearchParams } from 'react-router'
 import { fetchRecipes, recipePage, SignedOutError, type RecipeCard } from './api'
 import type { CameFrom } from './came-from'
+import Icon from './Icon'
 import { InvitationNotice } from './Invitations'
 import { writeNutrition } from './nutrition'
 import RecipePhoto from './RecipePhoto'
+import { recipeTint, tintStyle } from './tint'
 
 /** Where the list was scrolled when a card was opened, so Back can return to the same place. */
 const SCROLL_KEY = 'cepi.gallery-scroll'
@@ -19,7 +21,7 @@ type Props = {
   onSignedOut: () => void
 }
 
-/** `/`: the recipes of the user's household, their own included, as a card grid. */
+/** `/recipes`: the recipes of the user's household, their own included, as a card grid. */
 export default function Gallery({ onSignedOut }: Props) {
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
   // One more to load the list again.
@@ -68,7 +70,11 @@ function RecipeGrid({ recipes }: { recipes: RecipeCard[] }) {
   // Someone whose list has only their own recipes has nothing to filter.
   const canFilter = recipes.some((recipe) => !recipe.mine)
   const justMine = canFilter && params.has(JUST_MINE)
-  const shown = justMine ? recipes.filter((recipe) => recipe.mine) : recipes
+  const searchId = useId()
+  const [search, setSearch] = useState('')
+  const wanted = search.trim().toLowerCase()
+  const listed = justMine ? recipes.filter((recipe) => recipe.mine) : recipes
+  const shown = listed.filter(({ title, description }) => `${title} ${description}`.toLowerCase().includes(wanted))
 
   // Coming back (browser Back or the detail page's Back): return to where the user was. The value
   // is used once; opening the list any other way starts at the top.
@@ -81,7 +87,20 @@ function RecipeGrid({ recipes }: { recipes: RecipeCard[] }) {
   return (
     <>
       <div className="list-bar">
-        <p className="status" role={canFilter ? 'status' : undefined}>
+        <div className="search-field">
+          <label className="visually-hidden" htmlFor={searchId}>
+            Find a recipe
+          </label>
+          <Icon name="search" />
+          <input
+            id={searchId}
+            type="search"
+            placeholder="Find a recipe"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </div>
+        <p className="status" role="status">
           {`${shown.length} ${shown.length === 1 ? 'recipe' : 'recipes'}`}
         </p>
         {canFilter && (
@@ -95,7 +114,10 @@ function RecipeGrid({ recipes }: { recipes: RecipeCard[] }) {
           </div>
         )}
       </div>
-      {shown.length === 0 && (
+      {listed.length > 0 && shown.length === 0 && (
+        <p className="empty">No recipe has “{search.trim()}” in its title or description.</p>
+      )}
+      {listed.length === 0 && (
         <section className="empty">
           <h2>No recipes of your own yet</h2>
           <p>Recipes you save with Claude show up here, and so do your copies of the others' recipes.</p>
@@ -115,7 +137,13 @@ function RecipeGrid({ recipes }: { recipes: RecipeCard[] }) {
 function Card({ recipe }: { recipe: RecipeCard }) {
   return (
     <article className="recipe-card">
-      <RecipePhoto url={recipe.image_url} />
+      <div className="card-photo tinted" style={tintStyle(recipeTint(recipe.title))}>
+        <RecipePhoto url={recipe.image_url} />
+        <p className="recipe-time">
+          <span className="visually-hidden">Total time: </span>
+          {recipe.total_time}
+        </p>
+      </div>
       <div className="recipe-body">
         <h2 className="recipe-title">
           {/* Stretched over the whole card (CSS). */}
@@ -130,14 +158,6 @@ function Card({ recipe }: { recipe: RecipeCard }) {
         </h2>
         {!recipe.mine && <p className="recipe-owner">From {recipe.owner_name}</p>}
         {recipe.description && <p className="recipe-description">{recipe.description}</p>}
-        <p className="recipe-time">
-          <span className="visually-hidden">Total time: </span>
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 7v5l3 2" />
-          </svg>
-          {recipe.total_time}
-        </p>
         {recipe.nutrition && (
           <p className="recipe-nutrition">
             <span className="visually-hidden">Estimate per serving: </span>

@@ -187,6 +187,10 @@ cepi/
 | Database | PostgreSQL 17 in Docker (`cepi-postgres`, port 5433) | own `_test` database per environment |
 
 - The frontend calls the backend under `/api`; in development Vite proxies it.
+- The look is "the colour of the day": the page takes its colour from the photo of the dish in front (`tint.ts`), and
+  all styles are in `index.css`, on the variables at its top. Menus, dialogs, dropdowns and day fields exist as
+  components (`Menu.tsx`, `Modal.tsx`, `Combobox.tsx`, `DayField.tsx`); use those. Nothing is loaded from other sites
+  but Google's profile pictures, and the pictures in `public/art/` are of made-up dishes.
 - The MCP (`cepi_api/mcp_server.py`) and the OAuth sign-in for it (`cepi_api/oauth.py`) are part of the
   backend, at `/mcp` on the frontend's address. A new path of theirs goes into `PATHS` there and into the
   proxy in `vite.config.ts`. The tools call the same functions as the API's routes.

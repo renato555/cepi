@@ -138,7 +138,8 @@ test('a used-up quota says when there are new ones, instead of the button', asyn
   await open()
   expect(screen.getByText(/30 generated photos are used up.*from 1 January/)).toBeInTheDocument()
   expect(generate()).toBeNull()
-  expect(screen.getByRole('link', { name: 'Edit' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'More for this recipe' }))
+  expect(screen.getByRole('menuitem', { name: 'Edit' })).toBeInTheDocument()
 })
 
 test('a refused start says why, and the page catches up with the recipe', async () => {

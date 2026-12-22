@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router'
 import {
   changeGroceries,
   fetchGrocerySuggestions,
+  fetchPlan,
   InvalidFormError,
   MAX_ITEM_NAME,
   MAX_ITEM_NOTE,
@@ -12,27 +13,21 @@ import {
   type Grocery,
   type GroceryChange,
   type NewToBuy,
+  type PlannedDay,
   type Section,
 } from './api'
 import AddPlannedDays from './AddPlannedDays'
+import Combobox from './Combobox'
+import { addDays, today, writeDay, writeWeekday } from './days'
+import { mainMeal } from './main-meal'
 import { useGroceries } from './groceries-store'
+import Icon from './Icon'
 import { formatAmount, parseAmount, UNITS, writeAmounts } from './line'
 import { asName } from './names'
-
-const SECTION_NAMES: Record<Section, string> = {
-  produce: 'Fruit and vegetables',
-  'meat and fish': 'Meat and fish',
-  'dairy and eggs': 'Dairy and eggs',
-  bakery: 'Bakery',
-  'pasta, rice and baking': 'Pasta, rice and baking',
-  'tins and jars': 'Tins and jars',
-  'oils, sauces and spices': 'Oils, sauces and spices',
-  'snacks and sweets': 'Snacks and sweets',
-  drinks: 'Drinks',
-  frozen: 'Frozen',
-  household: 'Household',
-  other: 'Other',
-}
+import { useRecipePhotos } from './recipe-photos'
+import { SECTION_NAMES } from './section-names'
+import { dayTint, tintStyle, useTint } from './tint'
+import { useNeeded } from './week-needs'
 
 /** How often the page looks for what the others changed. */
 const REFRESH_MS = 10_000
@@ -74,6 +69,9 @@ export default function Groceries({ onSignedOut }: Props) {
   const [search, setSearch] = useState('')
   const [planning, setPlanning] = useState(false)
   const searchId = useId()
+  const [days, setDays] = useState<PlannedDay[] | null>(null)
+  const needed = useNeeded(days)
+  const photos = useRecipePhotos()
 
   useEffect(() => {
     document.title = 'Groceries · CEPI'
@@ -103,6 +101,11 @@ export default function Groceries({ onSignedOut }: Props) {
     fetchGrocerySuggestions()
       .then(setSuggestions)
       .catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    // Only says which days need an item: the page works without it.
+    fetchPlan(today(), addDays(today(), 6)).then(setDays, () => {})
   }, [])
 
   /** Makes a change that needs a connection; returns whether it worked. */
@@ -158,6 +161,8 @@ export default function Groceries({ onSignedOut }: Props) {
     <Row
       key={item.id}
       item={item}
+      days={(days ?? []).filter(({ day }) => needed.get(item.name)?.includes(day))}
+      photos={photos}
       editing={editing === item.id}
       onTick={
         atHome
@@ -176,94 +181,107 @@ export default function Groceries({ onSignedOut }: Props) {
 
   return (
     <main className="page groceries">
-      <h1>Groceries</h1>
-      {items === null && !shownProblem && !offline && <p className="status">Loading the groceries…</p>}
-      <div role="status">
-        {offline && (
-          <p className="offline">
-            {items === null
-              ? "CEPI can't be reached. Check your connection."
-              : 'No connection. You can go on ticking: it is kept here and sent when the connection is back.'}
-          </p>
-        )}
-      </div>
-      {shownProblem && (
-        <p role="alert" className="notice">
-          {shownProblem}
-        </p>
-      )}
-      {items !== null && (
-        <>
-          <div className="filter" role="group" aria-label="Which groceries">
-            <button type="button" aria-pressed={!atHome} onClick={() => show(false)}>
-              To buy ({toBuy.length})
-            </button>
-            <button type="button" aria-pressed={atHome} onClick={() => show(true)}>
-              At home ({have.length})
-            </button>
-          </div>
-          <AddItem
-            // What was typed for one part isn't meant for the other.
-            key={String(atHome)}
-            atHome={atHome}
-            items={items}
-            suggestions={suggestions}
-            onAdd={(item) => run(() => changeGroceries(atHome ? { at_home: [{ name: item.name }] } : { to_buy: [item] }))}
-          />
-          {!atHome && (
-            <p className="grocery-actions">
+      <header className="grocery-head tinted">
+        <h1>Groceries</h1>
+        {items !== null && (
+          <>
+            <p className="grocery-count">
+              <strong>{atHome ? have.length : toBuy.length}</strong>
+              <span>{atHome ? 'at home' : toBuy.length === 1 ? 'thing to buy' : 'things to buy'}</span>
+            </p>
+            {!atHome && (
               <button
                 type="button"
+                className="button"
                 onClick={() => {
                   setDone(null)
                   setPlanning(true)
                 }}
               >
+                <Icon name="plan" />
                 Add planned meals
               </button>
+            )}
+          </>
+        )}
+        <img src="/art/bag.webp" alt="" />
+      </header>
+      <div className="grocery-main">
+        {items === null && !shownProblem && !offline && <p className="status">Loading the groceries…</p>}
+        <div role="status">
+          {offline && (
+            <p className="offline">
+              {items === null
+                ? "CEPI can't be reached. Check your connection."
+                : 'No connection. You can go on ticking: it is kept here and sent when the connection is back.'}
             </p>
           )}
-          {!atHome && toBuy.length === 0 && (
-            <section className="empty">
-              <h2>Nothing to buy</h2>
-              <p>Add what your planned meals need, or type an item. What you use up at home comes here too.</p>
-            </section>
-          )}
-          {atHome && have.length === 0 && (
-            <section className="empty">
-              <h2>Nothing here yet</h2>
-              <p>
-                What you buy comes here by itself. Add what you have already, or tell Claude or show it a photo: it can
-                fill this in one go.
-              </p>
-            </section>
-          )}
-          {atHome && have.length > 0 && (
-            <div className="field grocery-search">
-              <label htmlFor={searchId}>Find an item</label>
-              <input id={searchId} type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
+        </div>
+        {shownProblem && (
+          <p role="alert" className="notice">
+            {shownProblem}
+          </p>
+        )}
+        {items !== null && (
+          <>
+            <div className="filter" role="group" aria-label="Which groceries">
+              <button type="button" aria-pressed={!atHome} onClick={() => show(false)}>
+                To buy ({toBuy.length})
+              </button>
+              <button type="button" aria-pressed={atHome} onClick={() => show(true)}>
+                At home ({have.length})
+              </button>
             </div>
-          )}
-          {atHome && have.length > 0 && shown.length === 0 && <p className="empty">No item with this name.</p>}
-          {SECTIONS.map((section) => {
-            const here = shown.filter((item) => item.section === section)
-            if (here.length === 0) return null
-            return (
-              <section key={section} className="grocery-section" aria-label={SECTION_NAMES[section]}>
-                <h2>{SECTION_NAMES[section]}</h2>
-                <ul className="grocery-list">{here.map(row)}</ul>
+            <AddItem
+              // What was typed for one part isn't meant for the other.
+              key={String(atHome)}
+              atHome={atHome}
+              items={items}
+              suggestions={suggestions}
+              onAdd={(item) => run(() => changeGroceries(atHome ? { at_home: [{ name: item.name }] } : { to_buy: [item] }))}
+            />
+            {!atHome && toBuy.length === 0 && (
+              <section className="empty">
+                <h2>Nothing to buy</h2>
+                <p>Add what your planned meals need, or type an item. What you use up at home comes here too.</p>
               </section>
-            )
-          })}
-          {!atHome && justBought.length > 0 && (
-            <section className="grocery-section just-bought" aria-label="Just bought">
-              <h2>Just bought ({justBought.length})</h2>
-              <p className="hint">At home now. Untick what you didn't take after all.</p>
-              <ul className="grocery-list">{justBought.map(row)}</ul>
-            </section>
-          )}
-        </>
-      )}
+            )}
+            {atHome && have.length === 0 && (
+              <section className="empty">
+                <h2>Nothing here yet</h2>
+                <p>
+                  What you buy comes here by itself. Add what you have already, or tell Claude or show it a photo: it can
+                  fill this in one go.
+                </p>
+              </section>
+            )}
+            {atHome && have.length > 0 && (
+              <div className="field grocery-search">
+                <label htmlFor={searchId}>Find an item</label>
+                <input id={searchId} type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
+              </div>
+            )}
+            {atHome && have.length > 0 && shown.length === 0 && <p className="empty">No item with this name.</p>}
+            {SECTIONS.map((section) => {
+              const here = shown.filter((item) => item.section === section)
+              if (here.length === 0) return null
+              return (
+                <section key={section} className="grocery-section" aria-label={SECTION_NAMES[section]}>
+                  <h2>{SECTION_NAMES[section]}</h2>
+                  <ul className="grocery-list">{here.map(row)}</ul>
+                </section>
+              )
+            })}
+            {!atHome && justBought.length > 0 && (
+              <section className="grocery-section just-bought" aria-label="Just bought">
+                <h2>Just bought ({justBought.length})</h2>
+                <p className="hint">At home now. Untick what you didn't take after all.</p>
+                <ul className="grocery-list">{justBought.map(row)}</ul>
+              </section>
+            )}
+          </>
+        )}
+      </div>
       {planning && (
         <AddPlannedDays onClose={() => setPlanning(false)} onAdded={() => setPlanning(false)} onSignedOut={onSignedOut} />
       )}
@@ -272,6 +290,7 @@ export default function Groceries({ onSignedOut }: Props) {
           <div className="undo">
             <span>{done.text}</span>
             <button type="button" onClick={() => void run(done.undo)}>
+              <Icon name="undo" />
               Undo
             </button>
           </div>
@@ -330,21 +349,15 @@ function AddItem({ atHome, items, suggestions, onAdd }: AddProps) {
       >
         <div className="field">
           <label htmlFor={`${id}-name`}>Add an item</label>
-          <input
+          <Combobox
             id={`${id}-name`}
             ref={nameField}
-            list={`${id}-names`}
-            autoComplete="off"
             autoCapitalize="none"
             maxLength={MAX_ITEM_NAME}
+            suggestions={suggestions}
             value={name}
-            onChange={(event) => setName(event.target.value)}
+            onChange={setName}
           />
-          <datalist id={`${id}-names`}>
-            {suggestions.map((suggestion) => (
-              <option key={suggestion} value={suggestion} />
-            ))}
-          </datalist>
         </div>
         {!atHome && (
           <AmountFields id={id} typed={typed} unit={unit} wrong={wrong} onTyped={setTyped} onUnit={setUnit} />
@@ -403,6 +416,9 @@ function AmountFields({ id, typed, unit, wrong, onTyped, onUnit }: AmountProps) 
 
 type RowProps = {
   item: Grocery
+  /** The coming days that need it. */
+  days: PlannedDay[]
+  photos: Record<string, string>
   editing: boolean
   /** Missing where nothing is ticked: in what is at home. */
   onTick?: (ticked: boolean) => void
@@ -413,7 +429,18 @@ type RowProps = {
   onRemove: () => void
 }
 
-function Row({ item, editing, onTick, onUsedUp, onEdit, onChange, onRemove }: RowProps) {
+/** A day that needs the item, in its colour. */
+function NeededOn({ day: { day, meals }, photos }: { day: PlannedDay; photos: Record<string, string> }) {
+  const tint = useTint(photos[mainMeal(meals)?.recipe?.id ?? ''], dayTint(day))
+  return (
+    <li className="tinted" style={tintStyle(tint)}>
+      <span aria-hidden="true">{writeWeekday(day)}</span>
+      <span className="visually-hidden">{writeDay(day)}</span>
+    </li>
+  )
+}
+
+function Row({ item, days, photos, editing, onTick, onUsedUp, onEdit, onChange, onRemove }: RowProps) {
   const amounts = item.bought ?? item.amounts
   return (
     <li>
@@ -423,7 +450,7 @@ function Row({ item, editing, onTick, onUsedUp, onEdit, onChange, onRemove }: Ro
             <input type="checkbox" checked={!item.to_buy} onChange={(event) => onTick(event.target.checked)} />
             <span>
               <strong>{item.name}</strong>
-              {amounts.length > 0 && ` · ${writeAmounts(amounts)}`}
+              {amounts.length > 0 && <span className="tick-amount"> {writeAmounts(amounts)}</span>}
               {item.note && <span className="hint tick-note">{item.note}</span>}
             </span>
           </label>
@@ -441,8 +468,21 @@ function Row({ item, editing, onTick, onUsedUp, onEdit, onChange, onRemove }: Ro
             </button>
           </>
         )}
-        <button type="button" aria-label={`Edit ${item.name}`} aria-expanded={editing} onClick={() => onEdit(!editing)}>
-          Edit
+        {onTick && days.length > 0 && (
+          <ul className="needed-on" aria-label={`Days that need ${item.name}`}>
+            {days.map((each) => (
+              <NeededOn key={each.day} day={each} photos={photos} />
+            ))}
+          </ul>
+        )}
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={`Edit ${item.name}`}
+          aria-expanded={editing}
+          onClick={() => onEdit(!editing)}
+        >
+          <Icon name="edit" />
         </button>
       </div>
       {editing && <EditItem item={item} onClose={() => onEdit(false)} onChange={onChange} onRemove={onRemove} />}

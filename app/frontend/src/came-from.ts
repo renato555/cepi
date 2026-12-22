@@ -1,7 +1,7 @@
 import { useLocation } from 'react-router'
 
 /** What a link inside the app puts in the history entry: the page it was on. */
-export type CameFrom = { from: 'gallery' | 'recipe' | 'plan' }
+export type CameFrom = { from: 'home' | 'gallery' | 'recipe' | 'plan' }
 
 /** The page this one was opened from; undefined after a direct link. */
 export function useCameFrom(): CameFrom['from'] | undefined {

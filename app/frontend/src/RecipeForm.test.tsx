@@ -235,9 +235,11 @@ test('each line shows how the cook will read it, and known items are suggested',
   expect(row(1).getByText('2 onions, diced')).toBeInTheDocument()
   fireEvent.click(row(1).getByLabelText('Optional'))
   expect(row(1).getByText('2 onions, diced (optional)')).toBeInTheDocument()
-  await waitFor(() =>
-    expect([...document.querySelectorAll('#known-items option')].map((o) => o.getAttribute('value'))).toEqual(['bean', 'onion']),
-  )
+  fillRow(1, { item: 'n' })
+  const known = () => within(row(1).getByRole('listbox', { name: 'Suggestions' })).getAllByRole('option')
+  await waitFor(() => expect(known().map((each) => each.textContent)).toEqual(['bean', 'onion']))
+  fireEvent.click(row(1).getByRole('option', { name: 'bean' }))
+  expect(row(1).getByText('2 beans, diced (optional)')).toBeInTheDocument()
 })
 
 test('Enter in a one-line field does not save', async () => {

@@ -73,7 +73,10 @@ export default function Household({ household, onChange, invitations }: Props) {
         </ul>
       )}
       <p>{alone ? 'Do you cook with someone? Invite them to your household.' : 'Invite someone else:'}</p>
-      <WhatMembersSee />
+      <details>
+        <summary>What a household shares</summary>
+        <WhatMembersSee />
+      </details>
       <form
         className="invite"
         noValidate

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 import {
   copyRecipe,
   deleteRecipe,
@@ -16,14 +16,17 @@ import AddToGroceries from './AddToGroceries'
 import AddToPlan from './AddToPlan'
 import AteThis from './AteThis'
 import BackLink from './BackLink'
-import { useCameFrom, type CameFrom } from './came-from'
+import { useCameFrom } from './came-from'
 import ConfirmDialog from './ConfirmDialog'
 import { writeLine } from './line'
+import Icon from './Icon'
 import GeneratePhoto from './GeneratePhoto'
+import Menu from './Menu'
 import NutritionFacts from './NutritionFacts'
 import RecipePhoto from './RecipePhoto'
 import SaveCopy from './SaveCopy'
 import ShareDialog from './ShareDialog'
+import { recipeTint, useAppTint, useTint } from './tint'
 
 const MAX_SERVINGS = 100
 /** How often the page looks whether a photo that is being made is there. */
@@ -112,7 +115,7 @@ export default function RecipeDetail({ onSignedOut }: Props) {
           Back
         </BackLink>
       ) : (
-        <BackLink to="/" from="gallery">
+        <BackLink to={cameFrom === 'home' ? '/' : '/recipes'} from={cameFrom === 'home' ? 'home' : 'gallery'}>
           Back
         </BackLink>
       )}
@@ -136,9 +139,9 @@ export default function RecipeDetail({ onSignedOut }: Props) {
             )
           }
         >
-          <AteThis key={current.recipe.id} recipe={current.recipe} onSignedOut={onSignedOut} />
           <AddToPlan recipe={current.recipe} onSignedOut={onSignedOut} />
           <AddToGroceries recipe={current.recipe} onSignedOut={onSignedOut} />
+          <AteThis key={current.recipe.id} recipe={current.recipe} onSignedOut={onSignedOut} />
           {current.recipe.mine ? (
             <OwnerActions recipe={current.recipe} onSignedOut={onSignedOut} />
           ) : (
@@ -151,21 +154,19 @@ export default function RecipeDetail({ onSignedOut }: Props) {
 }
 
 function OwnerActions({ recipe, onSignedOut }: { recipe: Recipe } & Props) {
-  const [sharing, setSharing] = useState(false)
+  const [open, setOpen] = useState<'share' | 'delete' | null>(null)
   return (
     <>
-      <Link
-        className="button-quiet"
-        to={`${recipePage(recipe.address)}/edit`}
-        state={{ from: 'recipe' } satisfies CameFrom}
-      >
-        Edit
-      </Link>
-      <button type="button" onClick={() => setSharing(true)}>
-        Share
-      </button>
-      <DeleteRecipe recipe={recipe} onSignedOut={onSignedOut} />
-      {sharing && <ShareDialog recipe={recipe} onClose={() => setSharing(false)} onSignedOut={onSignedOut} />}
+      <Menu
+        label="More for this recipe"
+        items={[
+          { label: 'Edit', icon: 'edit', to: `${recipePage(recipe.address)}/edit`, state: { from: 'recipe' } },
+          { label: 'Share', icon: 'share', onSelect: () => setOpen('share') },
+          { label: 'Delete', icon: 'trash', danger: true, onSelect: () => setOpen('delete') },
+        ]}
+      />
+      {open === 'share' && <ShareDialog recipe={recipe} onClose={() => setOpen(null)} onSignedOut={onSignedOut} />}
+      {open === 'delete' && <DeleteRecipe recipe={recipe} onClose={() => setOpen(null)} onSignedOut={onSignedOut} />}
     </>
   )
 }
@@ -189,40 +190,39 @@ export function RecipeView({ recipe, ownerLine, mine = false, making, underPhoto
   const notes = recipe.notes ?? []
   // How many the user cooks for; starts at the recipe's own number and isn't saved.
   const [servings, setServings] = useState(recipe.servings)
+  useAppTint(useTint(recipe.image_url, recipeTint(recipe.title)))
   return (
     <article className="recipe-detail">
-      <header className="detail-header">
-        <div>
-          <RecipePhoto url={recipe.image_url} className="detail-photo" loading="eager" making={making} />
-          {underPhoto}
-        </div>
-        <div className="detail-intro">
-          <h1>{recipe.title}</h1>
-          {ownerLine && <p className="detail-owner">{ownerLine}</p>}
-          {recipe.description && <p className="detail-description">{recipe.description}</p>}
-          <dl className="detail-facts">
-            <div>
-              <dt>Servings</dt>
-              <dd>{recipe.servings}</dd>
-            </div>
-            <div>
-              <dt>Prep</dt>
-              <dd>{recipe.prep_time}</dd>
-            </div>
-            <div>
-              <dt>Cook</dt>
-              <dd>{recipe.cook_time}</dd>
-            </div>
-          </dl>
-          <NutritionFacts nutrition={recipe.nutrition} mine={mine} />
-          <div className="detail-actions">{children}</div>
-        </div>
+      <header className="detail-panel tinted">
+        <h1>{recipe.title}</h1>
+        {ownerLine && <p className="detail-owner">{ownerLine}</p>}
+        <dl className="detail-facts">
+          <div>
+            <dt>Servings</dt>
+            <dd>{recipe.servings}</dd>
+          </div>
+          <div>
+            <dt>Prep</dt>
+            <dd>{recipe.prep_time}</dd>
+          </div>
+          <div>
+            <dt>Cook</dt>
+            <dd>{recipe.cook_time}</dd>
+          </div>
+        </dl>
+        <RecipePhoto url={recipe.image_url} className="detail-photo" loading="eager" making={making} />
       </header>
 
       <div className="detail-body">
+        <div className="detail-actions">{children}</div>
+        {underPhoto}
+        {recipe.description && <p className="detail-description">{recipe.description}</p>}
+        <NutritionFacts nutrition={recipe.nutrition} mine={mine} />
         <section className="detail-ingredients" aria-labelledby="ingredients-heading">
-          <h2 id="ingredients-heading">Ingredients</h2>
-          <ServingsPicker value={servings} original={recipe.servings} onChange={setServings} />
+          <div className="section-head">
+            <h2 id="ingredients-heading">Ingredients</h2>
+            <ServingsPicker value={servings} original={recipe.servings} onChange={setServings} />
+          </div>
           <Ingredients items={recipe.ingredients} factor={servings / recipe.servings} />
         </section>
         <section className="detail-steps" aria-labelledby="steps-heading">
@@ -233,27 +233,25 @@ export function RecipeView({ recipe, ownerLine, mine = false, making, underPhoto
             ))}
           </ol>
         </section>
+        {notes.length > 0 && (
+          <section className="detail-notes" aria-labelledby="notes-heading">
+            <h2 id="notes-heading">Notes</h2>
+            <ul>
+              {notes.map((note, index) => (
+                <li key={index}>{note}</li>
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
-
-      {notes.length > 0 && (
-        <section className="detail-notes" aria-labelledby="notes-heading">
-          <h2 id="notes-heading">Notes</h2>
-          <ul>
-            {notes.map((note, index) => (
-              <li key={index}>{note}</li>
-            ))}
-          </ul>
-        </section>
-      )}
     </article>
   )
 }
 
 /** There is no undo, so it always asks. */
-function DeleteRecipe({ recipe, onSignedOut }: { recipe: Recipe } & Props) {
+function DeleteRecipe({ recipe, onClose, onSignedOut }: { recipe: Recipe; onClose: () => void } & Props) {
   const navigate = useNavigate()
   const cameFrom = useCameFrom()
-  const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -273,31 +271,21 @@ function DeleteRecipe({ recipe, onSignedOut }: { recipe: Recipe } & Props) {
     }
     // Don't leave the page of a recipe that is gone behind in the history.
     if (cameFrom === 'gallery') navigate(-1)
-    else navigate('/', { replace: true })
+    else navigate('/recipes', { replace: true })
   }
 
   return (
-    <>
-      <button type="button" onClick={() => setAsking(true)}>
-        Delete
-      </button>
-      {asking && (
-        <ConfirmDialog
-          title={`Delete “${recipe.title}”?`}
-          confirm="Delete"
-          cancel="Cancel"
-          busy={busy}
-          onConfirm={handleDelete}
-          onCancel={() => {
-            setAsking(false)
-            setError(null)
-          }}
-        >
-          <p>The recipe and its photo will be gone for good, also for everyone else who can read it.</p>
-          {error && <p role="alert">That didn't work: {error}</p>}
-        </ConfirmDialog>
-      )}
-    </>
+    <ConfirmDialog
+      title={`Delete “${recipe.title}”?`}
+      confirm="Delete"
+      cancel="Cancel"
+      busy={busy}
+      onConfirm={() => void handleDelete()}
+      onCancel={onClose}
+    >
+      <p>The recipe and its photo will be gone for good, also for everyone else who can read it.</p>
+      {error && <p role="alert">That didn't work: {error}</p>}
+    </ConfirmDialog>
   )
 }
 
@@ -312,7 +300,7 @@ function ServingsPicker({ value, original, onChange }: ServingsPickerProps) {
   return (
     <div className="servings-picker" role="group" aria-label="Servings">
       <button type="button" aria-label="Fewer servings" disabled={value <= 1} onClick={() => onChange(value - 1)}>
-        −
+        <Icon name="minus" />
       </button>
       <output>
         {value} {value === 1 ? 'serving' : 'servings'}
@@ -323,7 +311,7 @@ function ServingsPicker({ value, original, onChange }: ServingsPickerProps) {
         disabled={value >= MAX_SERVINGS}
         onClick={() => onChange(value + 1)}
       >
-        +
+        <Icon name="plus" />
       </button>
       {value !== original && (
         <button type="button" className="servings-reset" onClick={() => onChange(original)}>

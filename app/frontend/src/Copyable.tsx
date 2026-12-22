@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import Icon from './Icon'
 
 /** A text to take elsewhere, with a button that copies it. */
 export default function Copyable({ text, what }: { text: string; what: string }) {
@@ -19,6 +20,7 @@ export default function Copyable({ text, what }: { text: string; what: string })
         // Without permission nothing happens, and the text can still be selected.
         onClick={() => navigator.clipboard?.writeText(text).then(() => setCopied(true), () => {})}
       >
+        <Icon name={copied ? 'check' : 'copy'} />
         {copied ? 'Copied' : 'Copy'}
       </button>
     </div>

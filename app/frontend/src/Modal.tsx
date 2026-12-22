@@ -1,0 +1,50 @@
+import { useEffect, useId, useRef, type ReactNode } from 'react'
+import Icon from './Icon'
+
+type Props = {
+  title: string
+  className?: string
+  /** While something is being saved, it stays open. */
+  busy?: boolean
+  onClose: () => void
+  children: ReactNode
+}
+
+/** What every dialog is: a card over the page, on a phone a sheet from below. Escape closes it. */
+export default function Modal({ title, className = '', busy = false, onClose, children }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
+
+  useEffect(() => {
+    const element = dialog.current
+    if (!element) return
+    const before = document.activeElement
+    if (!element.open) element.showModal()
+    // To what the dialog is about, not to the button that closes it.
+    element.querySelector<HTMLElement>(':is(input, select, textarea, .dialog-actions button):not(:disabled)')?.focus()
+    return () => {
+      // The keyboard goes on where it was.
+      if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true })
+    }
+  }, [])
+
+  return (
+    <dialog
+      ref={dialog}
+      className={`modal ${className}`.trim()}
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault()
+        if (!busy) onClose()
+      }}
+    >
+      <div className="modal-head">
+        <h2 id={titleId}>{title}</h2>
+        <button type="button" className="icon-button" aria-label="Close this dialog" disabled={busy} onClick={onClose}>
+          <Icon name="close" />
+        </button>
+      </div>
+      {children}
+    </dialog>
+  )
+}

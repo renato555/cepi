@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   fetchSharing,
   NotFoundError,
@@ -9,6 +9,7 @@ import {
   type Sharing,
 } from './api'
 import Copyable from './Copyable'
+import Modal from './Modal'
 
 type Props = {
   recipe: RecipeDetail
@@ -23,16 +24,9 @@ function messageOf(error: unknown): string {
 
 /** Who can read the recipe: the household always, and anyone with the public link while it is on. */
 export default function ShareDialog({ recipe, onClose, onSignedOut }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const id = useId()
   const [sharing, setSharing] = useState<Sharing | null>(null)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
-
-  useEffect(() => {
-    const element = dialog.current
-    if (element && !element.open) element.showModal()
-  }, [])
 
   useEffect(() => {
     let active = true
@@ -63,16 +57,7 @@ export default function ShareDialog({ recipe, onClose, onSignedOut }: Props) {
   }
 
   return (
-    <dialog
-      ref={dialog}
-      className="confirm-dialog share-dialog"
-      aria-labelledby={`${id}-title`}
-      onCancel={(event) => {
-        event.preventDefault()
-        onClose()
-      }}
-    >
-      <h2 id={`${id}-title`}>Share “{recipe.title}”</h2>
+    <Modal title={`Share “${recipe.title}”`} className="share-dialog" onClose={onClose}>
       {problem && (
         <p role="alert" className="problem">
           {problem}
@@ -96,7 +81,7 @@ export default function ShareDialog({ recipe, onClose, onSignedOut }: Props) {
             With a link, anyone can read the recipe without signing in, and sees your name. Whoever uses CEPI can save a
             copy. Your household reads it anyway.
           </p>
-          <button type="button" disabled={busy} onClick={() => void run(() => turnLinkOn(recipe.id))}>
+          <button type="button" className="primary" disabled={busy} onClick={() => void run(() => turnLinkOn(recipe.id))}>
             Create a link
           </button>
         </>
@@ -106,6 +91,6 @@ export default function ShareDialog({ recipe, onClose, onSignedOut }: Props) {
           Done
         </button>
       </div>
-    </dialog>
+    </Modal>
   )
 }

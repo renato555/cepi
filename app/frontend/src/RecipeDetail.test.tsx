@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes, useLocation, type InitialEntry } from 'rea
 import { afterEach, expect, test, vi } from 'vitest'
 import RecipeDetail from './RecipeDetail'
 import type { RecipeDetail as Recipe } from './api'
+import { choose, openMenu } from './test-menu'
 
 const line = (item: string, amount?: number, unit?: string) => ({ item, amount, unit, optional: false })
 
@@ -75,7 +76,7 @@ function renderDetail({
   return render(
     <MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}>
       <Routes>
-        <Route path="/" element={<GalleryProbe />} />
+        <Route path="/recipes" element={<GalleryProbe />} />
         <Route path="/recipes/:address" element={<RecipeDetail onSignedOut={onSignedOut} />} />
       </Routes>
     </MemoryRouter>,
@@ -203,7 +204,7 @@ test("a missing (or someone else's) recipe says it wasn't found, with Back", asy
   serve(404)
   renderDetail()
   expect(await screen.findByRole('heading', { name: 'Recipe not found' })).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/')
+  expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/recipes')
 })
 
 test('an API error is shown', async () => {
@@ -223,21 +224,21 @@ test('Back after opening it from the gallery returns to the gallery as it was', 
   serve(LINGUINE)
   // The marker is only on the earlier history entry, so seeing it means Back went back in history.
   renderDetail({
-    entries: ['/?marker', { pathname: '/recipes/creamy-garlic-prawn-linguine', state: { from: 'gallery' } }],
+    entries: ['/recipes?marker', { pathname: '/recipes/creamy-garlic-prawn-linguine', state: { from: 'gallery' } }],
   })
   fireEvent.click(await screen.findByRole('link', { name: 'Back' }))
-  expect(screen.getByTestId('gallery')).toHaveTextContent('/?marker')
+  expect(screen.getByTestId('gallery')).toHaveTextContent('/recipes?marker')
 })
 
 test('Back after a direct link or reload goes to the gallery', async () => {
   serve(LINGUINE)
   renderDetail({ entries: ['/recipes/creamy-garlic-prawn-linguine'] })
   const back = await screen.findByRole('link', { name: 'Back' })
-  expect(back).toHaveAttribute('href', '/')
+  expect(back).toHaveAttribute('href', '/recipes')
   // Wait for the recipe's title first, so the check below sees it being put back.
   await waitFor(() => expect(document.title).toBe('Creamy Garlic Prawn Linguine · CEPI'))
   fireEvent.click(back)
-  expect(screen.getByTestId('gallery').textContent).toBe('/')
+  expect(screen.getByTestId('gallery').textContent).toBe('/recipes')
   await waitFor(() => expect(document.title).toBe('CEPI'))
 })
 
@@ -251,7 +252,8 @@ test('a recipe without a description shows no empty line', async () => {
 test('Edit goes to the form', async () => {
   serve(LINGUINE)
   renderDetail()
-  expect(await screen.findByRole('link', { name: 'Edit' })).toHaveAttribute(
+  await openMenu('More for this recipe')
+  expect(screen.getByRole('menuitem', { name: 'Edit' })).toHaveAttribute(
     'href',
     '/recipes/creamy-garlic-prawn-linguine-k3v9x2/edit',
   )
@@ -269,7 +271,7 @@ function serveDelete(...answers: number[]) {
 test('Delete asks first, naming the recipe; Cancel keeps it', async () => {
   const deleted = serveDelete(204)
   renderDetail()
-  fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+  await choose('More for this recipe', 'Delete')
   const dialog = screen.getByRole('dialog', { name: `Delete “${LINGUINE.title}”?` })
   fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -278,22 +280,22 @@ test('Delete asks first, naming the recipe; Cancel keeps it', async () => {
 
 test('confirming Delete deletes the recipe and goes to the gallery', async () => {
   const deleted = serveDelete(204)
-  renderDetail({ entries: ['/?marker', { pathname: '/recipes/x', state: { from: 'gallery' } }] })
-  fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+  renderDetail({ entries: ['/recipes?marker', { pathname: '/recipes/x', state: { from: 'gallery' } }] })
+  await choose('More for this recipe', 'Delete')
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
-  expect(await screen.findByTestId('gallery')).toHaveTextContent('/?marker')
+  expect(await screen.findByTestId('gallery')).toHaveTextContent('/recipes?marker')
   expect(deleted()).toEqual([`/api/recipes/${LINGUINE.id}`])
 })
 
 test('a failed Delete says so and can be tried again; already gone counts as deleted', async () => {
   const deleted = serveDelete(500, 404)
   renderDetail()
-  fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+  await choose('More for this recipe', 'Delete')
   const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' })
   fireEvent.click(confirm)
   expect(await screen.findByRole('alert')).toHaveTextContent('500')
   fireEvent.click(confirm)
-  expect(await screen.findByTestId('gallery')).toHaveTextContent('/')
+  expect(await screen.findByTestId('gallery')).toHaveTextContent('/recipes')
   expect(deleted()).toHaveLength(2)
 })
 

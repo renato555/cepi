@@ -19,6 +19,7 @@ them. Brainstormed 2026-12-19.
 | 11 | shopping-list | From the meal plan and what is low or out in the pantry, minus what is at home, from a recipe or by hand; ticked off in the store, also without a connection; what was bought goes in the pantry; Claude reads and changes it and hands it to a store MCP (done) | 9, 10 |
 | 12 | nutrition | Calories, protein, carbs, fat per serving, estimated by Claude; a daily log per person; daily targets (done) | 2, 4 |
 | 13 | simplify | Pantry and shopping list become one, Groceries; joining a household brings only recipes along; no sharing by email address; fewer MCP tools and no meal skills; Claude works out targets with the person (done) | 5, 8–12 |
+| 14 | redesign | One look for the whole app, taking its colour from the dish; a home page for visitors and **Today** for who is signed in; groceries beside the meal plan (done) | 13 |
 
 Photos (7) can go anywhere after 3. Households (8) came right before pantry and meal plans, so those
 are household-owned from the start. Simplify (13) replaces parts of 5, 8, 9, 10 and 11: their plans say what was

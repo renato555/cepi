@@ -14,7 +14,9 @@ import {
 import ConfirmDialog from './ConfirmDialog'
 import { addDays, isDay, nearName, today, writeDay, writeShortDay } from './days'
 import EntryDialog from './EntryDialog'
+import Icon from './Icon'
 import { formatAmount } from './line'
+import Menu from './Menu'
 import { NUTRIENTS, writeNumber, writeNutrition, writeSum } from './nutrition'
 
 type Props = {
@@ -70,14 +72,14 @@ function DayLog({ day, onSignedOut }: { day: string; onSignedOut: () => void }) 
       <h1>Food log</h1>
       <nav className="day-nav" aria-label="Day">
         <Link className="button-quiet" to={`/log/${addDays(day, -1)}`} aria-label="Previous day">
-          ←
+          <Icon name="left" />
         </Link>
         <h2>
           {near && <>{near}, </>}
           <span>{writeDay(day)}</span>
         </h2>
         <Link className="button-quiet" to={`/log/${addDays(day, 1)}`} aria-label="Next day">
-          →
+          <Icon name="right" />
         </Link>
         {near !== 'Today' && <Link to="/log">Go to today</Link>}
       </nav>
@@ -101,6 +103,7 @@ function DayLog({ day, onSignedOut }: { day: string; onSignedOut: () => void }) 
               ))}
             </ul>
             <button type="button" className="button" onClick={() => setEditing('new')}>
+              <Icon name="plus" />
               Add entry
             </button>
           </section>
@@ -128,18 +131,20 @@ function DayLog({ day, onSignedOut }: { day: string; onSignedOut: () => void }) 
 function Totals({ page: { total, targets } }: { page: LogPage }) {
   const hasTargets = NUTRIENTS.some(({ key }) => targets[key] !== null)
   return (
-    <section aria-labelledby="total-heading">
+    <section className="log-total tinted" aria-labelledby="total-heading">
       <h2 id="total-heading">Total</h2>
       <dl className="totals">
         {NUTRIENTS.map(({ key, label, unit }) => {
           const target = targets[key]
           const eaten = total.nutrition[key]
           return (
-            <div key={key}>
+            <div key={key} className={`total-${key}`}>
               <dt>{label}</dt>
               <dd>
                 <strong>{writeSum(total, key, unit)}</strong>
-                {target === null ? eaten !== null && ` ${unit}` : ` of ${writeNumber(target, unit)} ${unit}`}
+                <span className="of">
+                  {target === null ? eaten !== null && ` ${unit}` : ` of ${writeNumber(target, unit)} ${unit}`}
+                </span>
                 {target !== null && (
                   <span className="bar" aria-hidden="true">
                     <span style={{ width: `${Math.min(100, ((eaten ?? 0) / target) * 100)}%` }} />
@@ -210,12 +215,13 @@ function Entry({ entry, onEdit, onDeleted, onSignedOut }: EntryProps) {
         <p className="hint">{writeNutrition(entry.nutrition)}</p>
       </div>
       <div className="row-actions">
-        <button type="button" aria-label={`Change ${name}`} onClick={onEdit}>
-          Change
-        </button>
-        <button type="button" aria-label={`Delete ${name}`} onClick={() => setAsking(true)}>
-          Delete
-        </button>
+        <Menu
+          label={`More for ${name}`}
+          items={[
+            { label: 'Change', name: `Change ${name}`, icon: 'edit', onSelect: onEdit },
+            { label: 'Delete', name: `Delete ${name}`, icon: 'trash', danger: true, onSelect: () => setAsking(true) },
+          ]}
+        />
       </div>
       {asking && (
         <ConfirmDialog

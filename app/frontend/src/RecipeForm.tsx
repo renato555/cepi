@@ -18,7 +18,9 @@ import {
 } from './api'
 import BackLink from './BackLink'
 import { useCameFrom } from './came-from'
+import Combobox from './Combobox'
 import Field, { ProblemText } from './Field'
+import Icon from './Icon'
 import { useLeaveWarning } from './leave-warning'
 import LeaveQuestion from './LeaveQuestion'
 import { writeLine, UNITS } from './line'
@@ -48,7 +50,6 @@ import {
 } from './recipe-form'
 import PhotoOffer from './PhotoOffer'
 import RecipePhoto from './RecipePhoto'
-
 
 const PHOTO_TYPES = 'image/jpeg,image/png,image/webp'
 const MAX_PHOTO_BYTES = 20 * 1024 * 1024
@@ -82,7 +83,7 @@ export function EditRecipe({ onSignedOut }: { onSignedOut: () => void }) {
   if (load.kind === 'loaded') return <RecipeForm key={load.recipe.id} recipe={load.recipe} />
   return (
     <main className="page">
-      <BackLink to="/" from="gallery">
+      <BackLink to="/recipes" from="gallery">
         Back
       </BackLink>
       {load.kind === 'loading' && <p className="status">Loading the recipe…</p>}
@@ -364,11 +365,6 @@ function RecipeForm({ recipe }: { recipe: RecipeDetail }) {
 
           <section aria-labelledby="ingredients-heading">
             <h2 id="ingredients-heading">Ingredients</h2>
-            <datalist id="known-items">
-              {knownItems.map((item) => (
-                <option key={item} value={item} />
-              ))}
-            </datalist>
             {form.sections.map((section, at) => (
               <SectionFields
                 key={section.key}
@@ -377,6 +373,7 @@ function RecipeForm({ recipe }: { recipe: RecipeDetail }) {
                 first={at === 0}
                 last={at === form.sections.length - 1}
                 problems={problems}
+                knownItems={knownItems}
                 field={field}
                 onHeading={(value) =>
                   changeSections(
@@ -431,6 +428,7 @@ function RecipeForm({ recipe }: { recipe: RecipeDetail }) {
                 focusNext.current = fieldId.heading(section)
               }}
             >
+              <Icon name="plus" />
               Add group
             </button>
           </section>
@@ -540,7 +538,7 @@ function MoveButtons({ row, what, first, last, onMove }: MoveButtonsProps) {
         disabled={first}
         onClick={() => onMove(-1)}
       >
-        ↑
+        <Icon name="up" />
       </button>
       <button
         type="button"
@@ -550,7 +548,7 @@ function MoveButtons({ row, what, first, last, onMove }: MoveButtonsProps) {
         disabled={last}
         onClick={() => onMove(1)}
       >
-        ↓
+        <Icon name="down" />
       </button>
     </>
   )
@@ -563,6 +561,8 @@ type SectionProps = {
   first: boolean
   last: boolean
   problems: Problems
+  /** To suggest while typing. */
+  knownItems: string[]
   field: FieldProps
   onHeading: (value: string) => void
   onMove: (direction: Direction) => void
@@ -573,7 +573,7 @@ type SectionProps = {
   onRemoveLine: (row: LineRow) => void
 }
 
-function SectionFields({ section, numbers, first, last, problems, field, ...on }: SectionProps) {
+function SectionFields({ section, numbers, first, last, problems, knownItems, field, ...on }: SectionProps) {
   const { heading, lines } = section
   const headingId = fieldId.heading(section)
   const name = heading?.trim() || 'this group'
@@ -610,6 +610,7 @@ function SectionFields({ section, numbers, first, last, problems, field, ...on }
           first={first && i === 0}
           last={last && i === lines.length - 1}
           problems={problems}
+          knownItems={knownItems}
           field={field}
           onChange={(values, name) => on.onLine(row, values, name)}
           onMove={(direction) => on.onMoveLine(row, direction)}
@@ -617,6 +618,7 @@ function SectionFields({ section, numbers, first, last, problems, field, ...on }
         />
       ))}
       <button type="button" id={addLineId(section)} onClick={on.onAddLine}>
+        <Icon name="plus" />
         Add ingredient
       </button>
     </div>
@@ -636,13 +638,15 @@ type LineProps = {
   first: boolean
   last: boolean
   problems: Problems
+  /** To suggest while typing. */
+  knownItems: string[]
   field: FieldProps
   onChange: (values: Partial<LineRow>, name?: 'amount' | 'unit' | 'item' | 'note') => void
   onMove: (direction: Direction) => void
   onRemove: () => void
 }
 
-function LineFields({ row, number, first, last, problems, field, onChange, onMove, onRemove }: LineProps) {
+function LineFields({ row, number, first, last, problems, knownItems, field, onChange, onMove, onRemove }: LineProps) {
   const ids = {
     amount: fieldId.line(row, 'amount'),
     unit: fieldId.line(row, 'unit'),
@@ -673,13 +677,12 @@ function LineFields({ row, number, first, last, problems, field, onChange, onMov
         </select>
       </Field>
       <Field id={ids.item} label="Item" problem={problems[ids.item]}>
-        <input
+        <Combobox
           {...field(ids.item)}
-          list="known-items"
-          autoComplete="off"
           autoCapitalize="none"
+          suggestions={knownItems}
           value={row.item}
-          onChange={(event) => onChange({ item: event.target.value }, 'item')}
+          onChange={(item) => onChange({ item }, 'item')}
         />
       </Field>
       <Field id={ids.note} label="Extra text" problem={problems[ids.note]}>
@@ -705,7 +708,7 @@ function LineFields({ row, number, first, last, problems, field, onChange, onMov
           </label>
           <MoveButtons row={row} what={`ingredient ${number}`} first={first} last={last} onMove={onMove} />
           <button type="button" className="icon-button" aria-label={`Remove ingredient ${number}`} onClick={onRemove}>
-            ✕
+            <Icon name="close" />
           </button>
         </div>
       </div>
@@ -771,7 +774,7 @@ function TextRows({ title, name, optional, rows, problems, listProblem, field, f
                   focusNext(addId)
                 }}
               >
-                ✕
+                <Icon name="close" />
               </button>
             </div>
           </div>
@@ -787,6 +790,7 @@ function TextRows({ title, name, optional, rows, problems, listProblem, field, f
           focusNext(fieldId.text(row))
         }}
       >
+        <Icon name="plus" />
         Add {what}
       </button>
     </section>

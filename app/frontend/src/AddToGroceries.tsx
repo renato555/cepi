@@ -11,6 +11,7 @@ import {
 } from './api'
 import Dialog from './Dialog'
 import Field from './Field'
+import Icon from './Icon'
 import { toPicks, type Picked } from './needs'
 import NeedsPicker from './NeedsPicker'
 
@@ -29,6 +30,7 @@ export default function AddToGroceries({ recipe, onSignedOut }: Props) {
           setOpen(true)
         }}
       >
+        <Icon name="groceries" />
         Add to groceries
       </button>
       {open && (
@@ -121,7 +123,7 @@ function AddRecipeDialog({ recipe, onClose, onAdded, onSignedOut }: DialogProps)
               disabled={servings === null || servings <= 1}
               onClick={() => setTyped(String(count - 1))}
             >
-              −
+              <Icon name="minus" />
             </button>
             <input
               id="shop-servings"
@@ -138,7 +140,7 @@ function AddRecipeDialog({ recipe, onClose, onAdded, onSignedOut }: DialogProps)
               disabled={servings === null || servings >= MAX_SERVINGS_TO_COOK}
               onClick={() => setTyped(String(count + 1))}
             >
-              +
+              <Icon name="plus" />
             </button>
           </div>
         </Field>

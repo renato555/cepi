@@ -11,6 +11,7 @@ import {
   type SomeNutrition,
 } from './api'
 import { isDay } from './days'
+import DayField from './DayField'
 import Dialog from './Dialog'
 import Field from './Field'
 import { formatAmount } from './line'
@@ -185,9 +186,7 @@ export default function EntryDialog({ entry, day: initialDay, name: initialName 
         <p className={problems['entry-nutrition'] ? 'problem' : 'hint'} role={problems['entry-nutrition'] ? 'alert' : undefined}>
           {problems['entry-nutrition'] ?? "What you ate in all. Leave out what you don't know; one value is enough."}
         </p>
-        <Field id="entry-day" label="Day" problem={isDay(day) ? problems['entry-day'] : 'Choose a day.'}>
-          <input id="entry-day" type="date" value={day} onChange={(event) => setDay(event.target.value)} />
-        </Field>
+        <DayField id="entry-day" value={day} problem={problems['entry-day']} onChange={setDay} />
         {error && <p role="alert">Not saved: {error}</p>}
         <div className="dialog-actions">
           <button type="button" disabled={busy} onClick={onClose}>

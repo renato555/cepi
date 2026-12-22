@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { LogEntry, LogPage, SomeNutrition, Sum } from './api'
 import { addDays, isDay, today } from './days'
 import Log from './Log'
+import { choose } from './test-menu'
 
 const some = (values: Partial<SomeNutrition>): SomeNutrition => ({
   calories: null,
@@ -211,7 +212,7 @@ test('a picked entry that gets another name is no longer the recipe', async () =
 test('an entry can be corrected, also to another day', async () => {
   const sent = serve()
   const router = open()
-  fireEvent.click(await screen.findByRole('button', { name: 'Change Stew' }))
+  await choose('More for Stew', 'Change Stew')
   type('Servings', '1')
   expect([value('Calories (kcal)'), value('Protein (g)')]).toEqual(['520', '31.5'])
   type('Carbs (g)', '')
@@ -249,7 +250,7 @@ test('problems show in the dialog, and nothing typed is lost', async () => {
 test('Delete asks first', async () => {
   const sent = serve({ answers: [new Response(null, { status: 500 }), new Response(null, { status: 204 })] })
   open()
-  fireEvent.click(await screen.findByRole('button', { name: 'Delete Burek' }))
+  await choose('More for Burek', 'Delete Burek')
   const dialog = within(screen.getByRole('dialog', { name: 'Delete “Burek” from the log?' }))
   expect(sent).toEqual([])
   fireEvent.click(dialog.getByRole('button', { name: 'Delete' }))

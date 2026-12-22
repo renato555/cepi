@@ -2,11 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createBrowserRouter, Link, Outlet } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { authErrorMessage, fetchMe, signInUrl, signOut, type User } from './api'
+import Brand from './Brand'
 import ConnectApp from './ConnectApp'
 import Gallery from './Gallery'
 import Groceries from './Groceries'
 import { GroceriesContext, GroceriesStore } from './groceries-store'
 import Header from './Header'
+import Home from './Home'
 import Landing from './Landing'
 import { UnsavedChanges } from './leave-warning'
 import LeaveQuestion from './LeaveQuestion'
@@ -72,8 +74,8 @@ export default function App() {
       return <SignedIn user={state.user} onSignOut={handleSignOut} onSignedOut={handleSignedOut} />
     case 'error':
       return (
-        <main className="page">
-          <h1>CEPI</h1>
+        <main className="page empty">
+          <Brand />
           <p role="alert">Can't reach CEPI right now: {state.message}</p>
         </main>
       )
@@ -88,9 +90,9 @@ function publicToken(): string | null {
 function SignedOutReader({ token, authError }: { token: string; authError: string | null }) {
   return (
     <>
-      <header className="site-header">
+      <header className="site-header visitor">
         <a className="brand" href="/">
-          CEPI
+          <Brand />
         </a>
       </header>
       <PublicRecipe token={token} notice={authError}>
@@ -117,7 +119,8 @@ function SignedIn({ user, onSignOut, onSignedOut }: SignedInProps) {
       {
         element: <Layout user={user} onSignOut={onSignOut} />,
         children: [
-          { path: '/', element: <Gallery onSignedOut={onSignedOut} /> },
+          { path: '/', element: <Home onSignedOut={onSignedOut} /> },
+          { path: '/recipes', element: <Gallery onSignedOut={onSignedOut} /> },
           { path: '/recipes/:address', element: <RecipeDetail onSignedOut={onSignedOut} /> },
           { path: '/recipes/:address/edit', element: <EditRecipe onSignedOut={onSignedOut} /> },
           { path: '/shared/:token', element: <PublicRecipePage onSignedOut={onSignedOut} /> },
@@ -159,7 +162,9 @@ function PageNotFound() {
       <section className="empty">
         <h2>Page not found</h2>
         <p>
-          <Link to="/">Go to your recipes</Link>
+          <Link className="button" to="/recipes">
+            Go to your recipes
+          </Link>
         </p>
       </section>
     </main>

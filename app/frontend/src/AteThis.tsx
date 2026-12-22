@@ -2,8 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { addLogEntry, NotFoundError, SignedOutError, type RecipeDetail, type RecipeNutrition } from './api'
 import { isDay, nearName, today, writeDay } from './days'
+import DayField from './DayField'
 import Dialog from './Dialog'
-import Field from './Field'
+import Icon from './Icon'
 import { readServings, scale, writeNutrition } from './nutrition'
 import ServingsField from './ServingsField'
 
@@ -23,6 +24,7 @@ export default function AteThis({ recipe, onSignedOut }: Props) {
           setOpen(true)
         }}
       >
+        <Icon name="log" />
         Ate this
       </button>
       {open && (
@@ -95,9 +97,7 @@ export function AteDialog({ recipe, day: initialDay, onClose, onLogged, onSigned
           problem={servings === null ? 'Write a number up to 20, like 1, 1.5 or ½.' : undefined}
           onChange={setTyped}
         />
-        <Field id="ate-day" label="Day" problem={isDay(day) ? undefined : 'Choose a day.'}>
-          <input id="ate-day" type="date" value={day} onChange={(event) => setDay(event.target.value)} />
-        </Field>
+        <DayField id="ate-day" value={day} onChange={setDay} />
         <p className="eaten" aria-live="polite">
           {servings !== null && `About ${writeNutrition(scale(recipe.nutrition, servings))}`}
         </p>
