@@ -1,12 +1,13 @@
 """The household's pantry: what it has at home, for every member to read and change.
 
 An item goes by its name, which is in a pantry once. The API's routes and the MCP's tools call the
-same functions. What happens to a pantry when someone joins or leaves is in `households`. See
-docs/plans/pantry.md.
+same functions. Marking an item as low or out puts it on the shopping list (`shopping_items`). What
+happens to a pantry when someone joins or leaves is in `households`. See docs/plans/pantry.md.
 """
 
 import unicodedata
 import uuid
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Annotated, Literal, NamedTuple, Self
 
@@ -22,6 +23,7 @@ from cepi_api.households import hold_household_alone
 from cepi_api.ingredients import WRITE_CONFIG, IngredientLine, Name, Storable
 from cepi_api.models import PantryItem, Recipe, RecipeIngredient, User
 from cepi_api.recipes import is_in_household
+from cepi_api.shopping_items import OpenList
 
 router = APIRouter(prefix="/api/pantry")
 
@@ -39,12 +41,12 @@ class PantryError(ValueError):
     """This change to the pantry isn't possible and nothing was changed; the message says why."""
 
 
-def _item_name(name: str) -> str:
+def item_name(name: str) -> str:
     """However it was typed, the same name is the same item."""
     return " ".join(unicodedata.normalize("NFC", name).lower().split())
 
 
-ItemName = Annotated[Name, AfterValidator(_item_name)]
+ItemName = Annotated[Name, AfterValidator(item_name)]
 Note = Annotated[str, Field(max_length=MAX_NOTE), Storable]
 
 
@@ -59,8 +61,8 @@ class ItemChange(BaseModel):
     )
     state: State | None = Field(
         default=None,
-        description="'low' and 'out' mean that it should be bought again. Something just bought is "
-        "'in stock'. Left out, a new item is in stock.",
+        description="'low' and 'out' mean that it should be bought again, and put it on the "
+        "shopping list. Something just bought is 'in stock'. Left out, a new item is in stock.",
     )
     place: Place | None = Field(
         default=None,
@@ -136,10 +138,19 @@ def _check_room(count: int) -> None:
         )
 
 
+def _tell_list(shopping: OpenList, name: str, state: str) -> None:
+    if state == "in stock":
+        shopping.stocked(name)
+    else:
+        shopping.restock(name)
+
+
 def change_pantry(db: Session, user_id: uuid.UUID, changes: PantryChanges) -> Changed:
     """Makes all the changes, except to items that aren't there: those to remove, and those to
-    change that have no place to be added to. Naming an item without changing it confirms it."""
+    change that have no place to be added to. Naming an item without changing it confirms it.
+    The shopping list follows what is said about an item's state."""
     household_id, items = _open(db, user_id)
+    shopping = OpenList(db, household_id)
     now = datetime.now(UTC)
     done = Changed([], [], [], [])
 
@@ -149,6 +160,7 @@ def change_pantry(db: Session, user_id: uuid.UUID, changes: PantryChanges) -> Ch
         else:
             done.removed.append(_item(row))
             db.delete(row)
+            shopping.stocked(name)
 
     for change in changes.set:
         row = items.get(change.name)
@@ -158,6 +170,8 @@ def change_pantry(db: Session, user_id: uuid.UUID, changes: PantryChanges) -> Ch
             row.note = row.note if change.note is None else change.note
             row.changed_at = now
             done.changed.append(_item(row))
+            if change.state is not None:
+                _tell_list(shopping, row.name, row.state)
         elif change.place is None:
             done.not_found.append(change.name)
         else:
@@ -172,11 +186,40 @@ def change_pantry(db: Session, user_id: uuid.UUID, changes: PantryChanges) -> Ch
             db.add(row)
             items[row.name] = row
             done.added.append(_item(row))
+            _tell_list(shopping, row.name, row.state)
 
     if done.added:
         _check_room(len(items))
+    shopping.check_room()
     db.commit()
     return done
+
+
+def put_in_stock(db: Session, household_id: uuid.UUID, bought: Mapping[str, Place | None]) -> None:
+    """What was just bought, each with the place for it if it isn't in the pantry yet. For
+    `shopping`, which holds the household and commits."""
+    now = datetime.now(UTC)
+    rows = db.scalars(select(PantryItem).where(PantryItem.household_id == household_id))
+    items = {row.name: row for row in rows}
+    count = len(items)
+    for name, place in bought.items():
+        if (row := items.get(name)) is not None:
+            row.state = "in stock"
+            row.changed_at = now
+        elif place is not None:
+            count += 1
+            db.add(
+                PantryItem(
+                    household_id=household_id,
+                    name=name,
+                    state="in stock",
+                    place=place,
+                    note="",
+                    changed_at=now,
+                )
+            )
+    if count > len(items):
+        _check_room(count)
 
 
 class RemovedItem(BaseModel):
@@ -199,6 +242,9 @@ def restore_item(db: Session, user_id: uuid.UUID, item: RemovedItem) -> None:
         _check_room(len(items) + 1)
         fields = item.model_dump() | {"changed_at": min(item.changed_at, datetime.now(UTC))}
         db.add(PantryItem(household_id=household_id, **fields))
+        shopping = OpenList(db, household_id)
+        _tell_list(shopping, item.name, item.state)
+        shopping.check_room()
     db.commit()
 
 

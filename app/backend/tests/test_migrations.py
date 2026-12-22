@@ -353,3 +353,46 @@ def test_0013_gives_every_household_an_empty_plan(old_database: None, alembic_cf
 
     assert query("SELECT to_regclass('planned_meals')::text") == [(None,)]
     assert [query(table) for table in tables] == before
+
+
+def test_0014_puts_what_is_low_or_out_on_each_households_list(
+    old_database: None, alembic_cfg: Config
+) -> None:
+    insert_old_recipe("toast", "2", [])
+    command.upgrade(alembic_cfg, "0013")
+    with db.get_engine().begin() as c:
+        c.execute(text("INSERT INTO households (id) VALUES (gen_random_uuid())"))
+        for name, state in (("egg", "low"), ("rice", "out"), ("salt", "in stock")):
+            c.execute(
+                text(
+                    "INSERT INTO pantry_items SELECT id, :name, :state, 'fridge', 'n', now()"
+                    " FROM households"
+                ),
+                {"name": name, "state": state},
+            )
+        c.execute(
+            text(
+                "INSERT INTO planned_meals SELECT gen_random_uuid(), id, '2026-12-22', NULL,"
+                " 'Toast', false, NULL, NULL, false, now(), NULL FROM households"
+            )
+        )
+    names = ("users", "households", "recipes", "pantry_items", "planned_meals")
+    tables = [f"SELECT * FROM {name} ORDER BY 1, 2" for name in names]
+    before = [query(table) for table in tables]
+
+    command.upgrade(alembic_cfg, "0014")
+
+    assert [query(table) for table in tables] == before
+    items = "SELECT name, by_hand, restock, own, note, ticked, version FROM shopping_items"
+    for (household,) in query("SELECT id FROM households"):
+        assert query(f"{items} WHERE household_id = '{household}' ORDER BY name") == [
+            ("egg", False, True, {}, "", False, 1),
+            ("rice", False, True, {}, "", False, 1),
+        ]
+    assert query("SELECT count(*) FROM shopping_items") == [(4,)]
+    assert query("SELECT * FROM shopping_meals") == query("SELECT * FROM shopping_choices") == []
+
+    command.downgrade(alembic_cfg, "0013")
+
+    assert query("SELECT to_regclass('shopping_items')::text") == [(None,)]
+    assert [query(table) for table in tables] == before

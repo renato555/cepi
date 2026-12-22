@@ -31,8 +31,8 @@ its photo goes through `can_read` in `cepi_api/recipes.py` or a link's token in 
 People who cook together form a **household**: one invites the other's email address in Settings, and they
 accept in the app. Its members read all of each other's recipes, in one list with a "just mine" filter,
 and their Claudes read each other's food preferences; changing stays with the owner. Everyone is always in
-exactly one household, alone at first (`users.household_id`), and the pantry and the meal plan belong to
-it; the shopping list will. Only `cepi_api/households.py` changes who is in which, under its lock.
+exactly one household, alone at first (`users.household_id`), and the pantry, the meal plan and the
+shopping list belong to it. Only `cepi_api/households.py` changes who is in which, under its lock.
 
 A recipe's address is `/recipes/<readable title>-<code>`; only the code counts (`cepi_api/addresses.py`).
 
@@ -53,7 +53,7 @@ mention them keeps them.
 
 **The CEPI MCP** (server name `cepi`) finds, reads, adds and changes recipes, sets their nutrition, starts
 generated photos, reads and changes the person's food preferences, one markdown text that the app's Settings
-page edits too, reads and changes the household's pantry and meal plan, and keeps the person's food log and
+page edits too, reads and changes the household's pantry, meal plan and shopping list, and keeps the person's food log and
 targets (below). It can't delete or share recipes. It also reads the recipes and preferences of the other members of
 the person's household, and says whose they are, but can't change them; recipes shared from outside the
 household it doesn't see.
@@ -61,8 +61,8 @@ Create or change something only when the user asked for it, then give the link. 
 it is on the Settings page (click your name in the app). Without it a recipe agreed in a conversation
 stays there.
 
-Recipe content (titles, ingredient lines, photos), preferences, food logs and targets, what is in a pantry
-or a meal plan, the email addresses recipes are shared with or households invite, and the tokens of share links never go into
+Recipe content (titles, ingredient lines, photos), preferences, food logs and targets, what is in a pantry,
+a meal plan or a shopping list, the email addresses recipes are shared with or households invite, and the tokens of share links never go into
 git or logs.
 
 ---
@@ -116,6 +116,30 @@ meals that are there.
 
 ---
 
+## Shopping list
+
+What the household has to buy, on the app's **Shopping list** page, made for a phone in the store, or through
+Claude. An item goes by its name, like in the pantry, and is on the list once, with one amount per unit (never
+converted), an optional note, a shop section and a tick. The list knows no products, prices or stores.
+
+It is filled by hand, from a recipe's page, from days of the meal plan, and by the pantry: what is marked low or
+out goes on it by itself. What is in stock or optional is shown before adding and only added when selected. The
+list remembers which meals it covers and what each asked for: adding the same days again changes nothing, and
+when such a meal changes, the list says so and follows when someone asks. **Done shopping** puts what is ticked
+in the pantry as in stock; where something new goes, or that it stays out, is remembered, like a changed section.
+
+`cepi_api/shopping_items.py` has the rules for what is on the list and how much, `cepi_api/shopping.py` the routes
+and the rest, `cepi_api/sections.py` the built-in table of sections. Every change takes
+`households.hold_household_alone`. An item's `version` goes up when more of it is needed; a tick names the item's
+id and version, so one that arrives late can't hide that. The page keeps ticks in the browser until they are
+sent (`app/frontend/src/shopping-store.ts`). Joining adds the person's list to the household's, leaving starts
+an empty one (`households.py`).
+
+Read the list with `get_shopping_list`. Change it when the user asks or agrees. A filled cart is not bought yet:
+`finish_shopping` is for when they say what they bought.
+
+---
+
 ## Stores
 
 Each store MCP lives in `store-mcps/<store>/`. Each person runs it with their own token and connects it to
@@ -130,6 +154,8 @@ When working with store data:
 - Product names are Croatian. Translate ingredient names before searching
 - Search for all ingredients in one call where the tool allows it
 - Prices are in EUR
+- For the household's shopping list, read it from CEPI, show the products with prices, and fill the cart after a
+  yes
 - Never place an order. The user checks out in the store's own app or site
 
 ---

@@ -21,7 +21,7 @@ import { useCameFrom } from './came-from'
 import Field, { ProblemText } from './Field'
 import { useLeaveWarning } from './leave-warning'
 import LeaveQuestion from './LeaveQuestion'
-import { writeLine } from './line'
+import { writeLine, UNITS } from './line'
 import NutritionFields from './NutritionFields'
 import {
   fieldId,
@@ -49,8 +49,6 @@ import {
 import PhotoOffer from './PhotoOffer'
 import RecipePhoto from './RecipePhoto'
 
-/** The backend's units (`ingredients.UNITS`). */
-const UNITS = ['g', 'ml', 'tsp', 'tbsp', 'cup', 'piece', 'clove', 'can', 'sheet', 'handful', 'pinch', 'bunch']
 
 const PHOTO_TYPES = 'image/jpeg,image/png,image/webp'
 const MAX_PHOTO_BYTES = 20 * 1024 * 1024

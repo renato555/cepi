@@ -2,9 +2,10 @@
 
 Members read each other's recipes (`recipes.can_read`) and, through the MCP, food preferences.
 Both follow from `users.household_id` alone, so access begins and ends with it. So does access to
-what the household owns, its pantry (`pantry`) and its meal plan (`plan`): joining merges the
-person's own into them, and leaving leaves them behind. See docs/plans/households.md,
-docs/plans/pantry.md and docs/plans/meal-plan.md.
+what the household owns, its pantry (`pantry`), its meal plan (`plan`) and its shopping list
+(`shopping_items`): joining merges the person's own into them, and leaving leaves them behind. See
+docs/plans/households.md, docs/plans/pantry.md, docs/plans/meal-plan.md and
+docs/plans/shopping-list.md.
 """
 
 import uuid
@@ -21,6 +22,7 @@ from cepi_api.db import get_session
 from cepi_api.log import Day
 from cepi_api.models import Household, HouseholdInvitation, PantryItem, PlannedMeal, User
 from cepi_api.people import email_address, member_name, public_name
+from cepi_api.shopping_items import bring_along
 
 router = APIRouter(prefix="/api")
 
@@ -159,8 +161,8 @@ def withdraw(invitation_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Hous
 @router.delete("/household/members/{member_id}")
 def remove_member(member_id: uuid.UUID, user: CurrentUser, db: DbSession) -> HouseholdInfo:
     """Takes a member out of the user's household, or the user themself, who leaves that way. They
-    go on in a household of their own, with an empty pantry and meal plan. Fine when they are
-    already gone."""
+    go on in a household of their own, with an empty pantry, meal plan and shopping list. Fine when
+    they are already gone."""
     _lock(db, user)
     members = _members(db, user.household_id)
     leaving = next((member for member in members if member.id == member_id), None)
@@ -231,7 +233,7 @@ def accept(
 ) -> HouseholdInfo:
     """Moves the user into the household. Theirs, where they were alone, is gone then, with the
     invitations they had sent. Their pantry comes along, except for what the household has too, and
-    so do the meals they planned from today on."""
+    so do the meals they planned from today on and what is on their shopping list."""
     _lock(db, user)
     invitation = _find_received(db, user, invitation_id)
     left = user.household_id
@@ -239,6 +241,7 @@ def accept(
         raise HouseholdError(
             "You are in a household with others. Leave it first, in Settings, to accept this."
         )
+    bring_along(db, left, invitation.household_id, acceptance.today)
     theirs = select(PantryItem.name).where(PantryItem.household_id == invitation.household_id)
     db.execute(
         update(PantryItem)

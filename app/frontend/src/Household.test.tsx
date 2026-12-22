@@ -132,6 +132,7 @@ test('an invitation shows above the recipes, says what it means, and accepting b
   expect(dialog.getByText(/Claude can read the food preferences of everyone/)).toBeInTheDocument()
   expect(dialog.getByText(/Whoever joins brings along what is in their own/)).toBeInTheDocument()
   expect(dialog.getByText(/brings along the meals they planned from that day on/)).toBeInTheDocument()
+  expect(dialog.getByText(/brings along what is on theirs, and the same items add up/)).toBeInTheDocument()
 
   // Looking at it decides nothing.
   fireEvent.click(dialog.getByRole('button', { name: 'Not now' }))
@@ -186,6 +187,7 @@ test('someone alone can only invite, and reads what it means before', async () =
   expect(household.getByText(/Claude can read the food preferences of everyone/)).toBeInTheDocument()
   expect(household.getByText(/shares one pantry/)).toBeInTheDocument()
   expect(household.getByText(/shares one meal plan/)).toBeInTheDocument()
+  expect(household.getByText(/shares one shopping list/)).toBeInTheDocument()
 
   expect(household.getByRole('button', { name: 'Invite' })).toBeDisabled()
   fireEvent.change(household.getByLabelText('Email address'), { target: { value: 'cleo@example.com' } })
@@ -213,12 +215,12 @@ test('members are listed; removing one and leaving ask first', async () => {
 
   fireEvent.click(household.getByRole('button', { name: 'Remove Cleo' }))
   expect(fetchMock.mock.calls.some(([, i]) => i?.method === 'DELETE')).toBe(false)
-  expect(screen.getByRole('dialog')).toHaveTextContent('The pantry and the meal plan stay with you: Cleo starts with empty ones.')
+  expect(screen.getByRole('dialog')).toHaveTextContent('The pantry, the meal plan and the shopping list stay with you: Cleo starts with empty ones.')
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
   await waitFor(() => expect(household.queryByText('Cleo')).not.toBeInTheDocument())
 
   fireEvent.click(household.getByRole('button', { name: 'Leave the household' }))
-  expect(screen.getByRole('dialog')).toHaveTextContent('The pantry and the meal plan stay with the others')
+  expect(screen.getByRole('dialog')).toHaveTextContent('The pantry, the meal plan and the shopping list stay with the others')
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Leave' }))
   await waitFor(() => expect(household.queryByRole('list', { name: 'Members' })).not.toBeInTheDocument())
   expect(screen.queryByText(/Claude of everyone in your household/)).not.toBeInTheDocument()

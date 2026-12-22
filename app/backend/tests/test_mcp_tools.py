@@ -138,6 +138,12 @@ def test_these_are_all_the_tools_and_none_deletes_or_shares_a_recipe(
         "update_pantry",
         "get_meal_plan",
         "update_meal_plan",
+        "get_shopping_list",
+        "get_planned_needs",
+        "add_planned_days",
+        "follow_meal_plan",
+        "update_shopping_list",
+        "finish_shopping",
     }
     read_only = {name for name, tool in tools.items() if tool["annotations"]["readOnlyHint"]}
     assert read_only == {
@@ -147,6 +153,8 @@ def test_these_are_all_the_tools_and_none_deletes_or_shares_a_recipe(
         "get_log",
         "get_pantry",
         "get_meal_plan",
+        "get_shopping_list",
+        "get_planned_needs",
     }
 
     # How to write a recipe comes from the one definition of it.
@@ -894,3 +902,181 @@ def test_the_fullest_plan_fits_in_what_claude_takes(ana: User, claude: Claude) -
     assert text.count("breakfast") == 140
     # Claude Code takes 25,000 tokens; a token is 3 characters or more in such text.
     assert len(text) < 90_000
+
+
+# --- the shopping list ----------------------------------------------------------------------------
+
+
+def list_of(claude: Claude, today: str = MONDAY) -> dict[str, tuple]:
+    sections = claude("get_shopping_list", today=today)["sections"]
+    return {
+        each["name"]: (section, each.get("amount"), each.get("note"), each.get("ticked", False))
+        for section, items in sections.items()
+        for each in items
+    }
+
+
+def test_claude_changes_several_items_in_one_call(ana: User, claude: Claude) -> None:
+    assert claude("get_shopping_list", today=MONDAY) == {"sections": {}}
+    added = claude(
+        "update_shopping_list",
+        add=[
+            {"name": "Egg", "amount": 6, "unit": "piece", "note": "free range"},
+            {"name": "gift wrap", "section": "household"},
+            {"name": "leek"},
+            {"name": "oat"},
+        ],
+    )
+    assert added == {
+        "added": [
+            {"name": "egg", "amount": "6 piece", "note": "free range"},
+            {"name": "gift wrap"},
+            {"name": "leek"},
+            {"name": "oat"},
+        ]
+    }
+    changed = claude(
+        "update_shopping_list",
+        add=[{"name": "egg", "amount": 4, "unit": "piece"}],
+        change=[
+            {
+                "name": "leek",
+                "amounts": [{"amount": 200, "unit": "g"}, {"amount": 1, "unit": "piece"}],
+            },
+            {"name": "saffron", "note": "x"},
+        ],
+        tick=["gift wrap"],
+        remove=["oat", "sugar"],
+    )
+    assert changed == {
+        "changed": [
+            {"name": "egg", "amount": "10 piece", "note": "free range"},
+            {"name": "leek", "amount": "200 g + 1 piece"},
+            {"name": "gift wrap", "ticked": True},
+        ],
+        "removed": ["oat"],
+        "not_found": ["sugar", "saffron"],
+    }
+    assert list_of(claude) == {
+        "leek": ("produce", "200 g + 1 piece", None, False),
+        "egg": ("dairy and eggs", "10 piece", "free range", False),
+        "gift wrap": ("household", None, None, True),
+    }
+    shown = signed_in_client(ana).get("/api/shopping").json()["items"]
+    assert [each["name"] for each in shown] == ["leek", "egg", "gift wrap"]
+
+
+def test_claude_adds_planned_days_follows_the_plan_and_finishes(ana, claude: Claude) -> None:
+    lines = [
+        {"item": "leek", "amount": 2, "unit": "piece"},
+        {"item": "rice", "amount": 100, "unit": "g"},
+        {"item": "chive", "optional": True},
+        {"item": "bean", "amount": 1, "unit": "can"},
+    ]
+    stew = make_recipe(ana, "stew", ingredients=lines)
+    claude("update_pantry", set=[{"name": "rice", "place": "cupboard"}])
+    [meal, _] = claude(
+        "update_meal_plan",
+        add=[
+            {"day": MONDAY, "recipe_id": str(stew.id), "servings": 4},
+            {"day": TUESDAY, "text": "Picnic"},
+        ],
+    )["added"]
+
+    days = {"first": MONDAY, "last": SUNDAY}
+    stew_on_monday, picnic = {"day": MONDAY, "title": "Stew"}, {"day": TUESDAY, "title": "Picnic"}
+    assert claude("get_planned_needs", **days) == {
+        "meals": [stew_on_monday],
+        "needed": [{"name": "bean", "amount": "2 can"}, {"name": "leek", "amount": "4 piece"}],
+        "at_home": [{"name": "rice", "amount": "200 g"}],
+        "optional": [{"name": "chive"}],
+        "ingredients_unknown": [picnic],
+    }
+    assert list_of(claude) == {}
+    assert claude("add_planned_days", **days, take=["Chive"], leave=["bean"]) == {
+        "meals": [stew_on_monday],
+        "added": [{"name": "leek", "amount": "4 piece"}, {"name": "chive"}],
+        "left_out": [{"name": "rice", "amount": "200 g"}, {"name": "bean", "amount": "2 can"}],
+        "ingredients_unknown": [picnic],
+    }
+    again = claude("add_planned_days", **days, take=["rice"])
+    assert again == {"already_on_the_list": [stew_on_monday], "ingredients_unknown": [picnic]}
+
+    claude("update_meal_plan", change=[{"id": meal["id"], "servings": 5}])
+    change = {
+        "title": "Stew",
+        "day": MONDAY,
+        "change": "changed",
+        "more": [{"name": "leek", "amount": "1 piece"}, {"name": "bean", "amount": "0.5 can"}],
+        "left_out": [{"name": "rice", "amount": "50 g"}],
+    }
+    assert claude("get_shopping_list", today=MONDAY)["plan_changes"] == [change]
+    assert claude("follow_meal_plan", today=MONDAY) == {"plan_changes": [change]}
+    assert claude("follow_meal_plan", today=MONDAY) == {"plan_changes": []}
+
+    claude("update_shopping_list", add=[{"name": "dish soap"}], tick=["dish soap", "leek"])
+    refused = claude.fails("finish_shopping")
+    assert "Nothing was changed" in refused and "dish soap, leek" in refused
+    assert claude(
+        "finish_shopping",
+        bought=["leek", "dish soap", "chive", "jam"],
+        places=[
+            {"name": "leek", "place": "fridge"},
+            {"name": "Dish soap", "place": "none"},
+            {"name": "chive", "place": "fridge"},
+        ],
+    ) == {
+        "in_pantry": ["leek", "chive"],
+        "not_in_pantry": ["dish soap"],
+        "not_found": ["jam"],
+    }
+    assert set(list_of(claude)) == {"bean"}
+    assert pantry_of(claude)["leek"] == ("in stock", "fridge", None)
+    claude("update_shopping_list", add=[{"name": "dish soap"}], tick=["dish soap"])
+    assert claude("finish_shopping") == {"not_in_pantry": ["dish soap"]}
+
+
+def test_claude_uses_the_list_of_the_household_its_person_is_in(
+    web: TestClient, ana: User, ben: User, claude: Claude
+) -> None:
+    bens = Claude(web, ben)
+    claude("update_pantry", set=[{"name": "rice", "place": "cupboard", "state": "low"}])
+    assert list_of(bens) == {}
+    assert bens("update_shopping_list", remove=["rice"]) == {"not_found": ["rice"]}
+    live_together(ana, ben)
+    bens("update_shopping_list", change=[{"name": "rice", "note": "brown"}])
+    assert list_of(claude) == list_of(bens)
+    assert list_of(claude)["rice"][2] == "brown"
+    move_out(ben)
+    assert list_of(bens) == {}
+    assert bens("finish_shopping", bought=["rice"]) == {"not_found": ["rice"]}
+    assert set(list_of(claude)) == {"rice"}
+
+
+def test_a_list_change_that_is_refused_changes_nothing(claude: Claude, caplog) -> None:
+    caplog.set_level(logging.DEBUG)
+    good = {"name": "truffle"}
+    twice = claude.fails("update_shopping_list", add=[good], remove=["Truffle"])
+    assert "Nothing was changed. Say only one thing about each item." in twice
+    assert "unit" in claude.fails("update_shopping_list", add=[good | {"amount": 2}])
+    assert "section" in claude.fails("update_shopping_list", add=[good | {"section": "attic"}])
+    backwards = {"first": SUNDAY, "last": MONDAY}
+    assert "before the first" in claude.fails("get_planned_needs", **backwards)
+    assert "At most 14 days" in claude.fails("add_planned_days", first=MONDAY, last="2027-01-04")
+    many = [{"name": f"item {n}"} for n in range(300)]
+    claude("update_shopping_list", add=many)
+    assert "at most 300 items" in claude.fails("update_shopping_list", add=[good])
+    pantry = [{"name": "truffle", "place": "fridge", "state": "low"}]
+    assert "at most 300 items" in claude.fails("update_pantry", set=pantry)
+    assert len(list_of(claude)) == 300 and pantry_of(claude) == {}
+    assert "truffle" not in caplog.text and "item 7" not in caplog.text
+
+
+def test_the_fullest_list_fits_in_what_claude_takes(claude: Claude) -> None:
+    many = [
+        {"name": f"{n:03}" + "n" * 97, "amount": 1000, "unit": "piece", "note": "x" * 100}
+        for n in range(300)
+    ]
+    claude("update_shopping_list", add=many, tick=[each["name"] for each in many])
+    # Claude Code takes 25,000 tokens; a token is 3 characters or more in such text.
+    assert len(claude._call("get_shopping_list", {"today": MONDAY})[1]) < 90_000

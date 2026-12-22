@@ -15,6 +15,8 @@ import PublicRecipe, { PublicRecipePage } from './PublicRecipe'
 import RecipeDetail from './RecipeDetail'
 import { EditRecipe } from './RecipeForm'
 import Settings from './Settings'
+import Shopping from './Shopping'
+import { ShoppingContext, ShoppingStore } from './shopping-store'
 
 type State =
   | { kind: 'loading' }
@@ -123,6 +125,7 @@ function SignedIn({ user, onSignOut, onSignedOut }: SignedInProps) {
           { path: '/shared/:token', element: <PublicRecipePage onSignedOut={onSignedOut} /> },
           { path: '/log/:day?', element: <Log onSignedOut={onSignedOut} notFound={<PageNotFound />} /> },
           { path: '/plan/:day?', element: <Plan onSignedOut={onSignedOut} notFound={<PageNotFound />} /> },
+          { path: '/shopping', element: <Shopping onSignedOut={onSignedOut} /> },
           { path: '/pantry', element: <Pantry onSignedOut={onSignedOut} /> },
           { path: '/settings', element: <Settings onSignedOut={onSignedOut} /> },
           { path: '/connect', element: <ConnectApp user={user} onSignedOut={onSignedOut} /> },
@@ -131,7 +134,14 @@ function SignedIn({ user, onSignOut, onSignedOut }: SignedInProps) {
       },
     ]),
   )
-  return <RouterProvider router={router} />
+  // Here, so that ticks that couldn't be sent from the list are sent from any page.
+  const [shopping] = useState(() => new ShoppingStore(user.id))
+  useEffect(() => shopping.start(onSignedOut), [shopping, onSignedOut])
+  return (
+    <ShoppingContext value={shopping}>
+      <RouterProvider router={router} />
+    </ShoppingContext>
+  )
 }
 
 function Layout({ user, onSignOut }: Omit<SignedInProps, 'onSignedOut'>) {

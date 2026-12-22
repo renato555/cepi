@@ -1,0 +1,472 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import App from './App'
+import type { Need, PlanChange, PlanNeeds, RecipeDetail, ShoppingItem, Tick, User } from './api'
+import { addDays, today } from './days'
+
+const ben: User = { id: 'ben', email: 'ben@example.com', name: 'Ben', picture_url: null }
+
+const item = (name: string, more: Partial<ShoppingItem> = {}): ShoppingItem => ({
+  id: `id-${name.replaceAll(' ', '-')}`,
+  name,
+  amounts: [],
+  note: '',
+  section: 'other',
+  ticked: false,
+  version: 1,
+  in_pantry: false,
+  place: null,
+  ...more,
+})
+
+const FULL = [
+  item('leek', { section: 'produce', amounts: [{ amount: 3, unit: 'piece' }] }),
+  item('tomato', {
+    section: 'produce',
+    amounts: [
+      { amount: 200, unit: 'g' },
+      { amount: 1, unit: 'piece' },
+    ],
+    note: 'ripe ones',
+  }),
+  item('milk', { section: 'dairy and eggs', ticked: true, in_pantry: true }),
+  item('dish soap', { section: 'household' }),
+]
+
+const need = (name: string, more: Partial<Need> = {}): Need => ({
+  name,
+  amounts: [{ amount: 100, unit: 'g' }],
+  optional: false,
+  in_stock: false,
+  meals: ['Leek soup'],
+  ...more,
+})
+
+const NEEDS = [need('leek'), need('rice', { in_stock: true }), need('parsley', { optional: true })]
+
+/** The backend's list, as far as the page can tell. */
+function fakeApi(start: ShoppingItem[]) {
+  const api = {
+    items: start,
+    /** Every request but the plain reads, as [method and path, body]. */
+    sent: [] as [string, unknown][],
+    offline: false,
+    /** What every change of the list and every tick is answered with, when it isn't 200. */
+    status: 200,
+    planned: { meals: [], needs: [], covered: [], unknown: [] } as PlanNeeds,
+    changes: [] as PlanChange[],
+    plan: [] as { day: string; meals: { id: string; title: string }[] }[],
+    recipe: null as RecipeDetail | null,
+  }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (api.offline) throw new TypeError('Failed to fetch')
+      const [path, query] = url.split('?')
+      const method = init?.method ?? 'GET'
+      const body = init?.body ? JSON.parse(init.body as string) : undefined
+      const list = () => Response.json({ items: api.items })
+      if (path === '/api/me') return Response.json(ben)
+      if (path.startsWith('/api/plan')) return Response.json({ days: api.plan })
+      if (path.startsWith('/api/recipes/') && api.recipe) return Response.json(api.recipe)
+      if (!path.startsWith('/api/shopping')) return new Response(null, { status: 404 })
+      const rest = path.slice('/api/shopping'.length)
+      if (method === 'GET') {
+        if (rest === '') return list()
+        if (rest === '/suggestions') return Response.json(['leek', 'oat'])
+        if (rest === '/plan-changes') return Response.json(api.changes)
+        api.sent.push([`GET ${rest}?${query}`, undefined])
+        return Response.json(rest === '/planned' ? api.planned : NEEDS)
+      }
+      api.sent.push([`${method} ${rest}`, body])
+      if (api.status === 422) return Response.json({ detail: 'A list can have at most 300 items.' }, { status: 422 })
+      if (api.status !== 200) return new Response(null, { status: api.status })
+      if (rest === '/ticks') {
+        for (const tick of body.ticks as Tick[])
+          api.items = api.items.map((each) =>
+            each.id === tick.id && (each.version === tick.version || !tick.ticked)
+              ? { ...each, ticked: tick.ticked }
+              : each,
+          )
+        return list()
+      }
+      if (rest === '/finish') {
+        api.items = api.items.filter((each) => !body.items.some(({ id }: { id: string }) => id === each.id))
+        return list()
+      }
+      if (rest === '/plan-changes') api.changes = []
+      if (rest.startsWith('/removed/')) api.items = start
+      if (rest !== '') return list()
+      const removed = api.items.filter((each) => body.remove?.includes(each.name))
+      api.items = api.items.filter((each) => !removed.includes(each))
+      const not_found: string[] = []
+      for (const { name, amount, unit } of body.add ?? [])
+        api.items = [...api.items, item(name, amount ? { amounts: [{ amount, unit }] } : {})]
+      for (const { name, seen: _, ...change } of body.change ?? []) {
+        if (!api.items.some((each) => each.name === name)) not_found.push(name)
+        api.items = api.items.map((each) => (each.name === name ? { ...each, ...change } : each))
+      }
+      return Response.json({ items: api.items, removed: removed.map(({ id, name }) => ({ id, name })), not_found })
+    }),
+  )
+  return api
+}
+
+async function open(start: ShoppingItem[] = FULL, prepare: (api: ReturnType<typeof fakeApi>) => void = () => {}) {
+  const api = fakeApi(start)
+  prepare(api)
+  render(<App />)
+  await screen.findByLabelText('Add an item')
+  return api
+}
+
+const names = (section: string | RegExp) =>
+  within(screen.getByRole('region', { name: section }))
+    .getAllByRole('listitem')
+    .map((row) => row.querySelector('strong')!.textContent)
+const box = (name: string) => within(rowOf(name)).getByRole('checkbox')
+const rowOf = (name: string) => screen.getByText(name, { selector: '.tick strong' }).closest('li')!
+const type = (label: string, value: string, where: { getByLabelText: typeof screen.getByLabelText } = screen) =>
+  fireEvent.change(where.getByLabelText(label), { target: { value } })
+const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+const edit = (name: string) => {
+  press(`Edit ${name}`)
+  return within(screen.getByRole('form', { name: `Edit ${name}` }))
+}
+const goOnline = () => act(() => void window.dispatchEvent(new Event('online')))
+
+beforeEach(() => {
+  localStorage.clear()
+  window.history.replaceState(null, '', '/shopping')
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+test('items are grouped by shop section, and what is ticked is out of the way', async () => {
+  await open()
+  expect(screen.getByRole('link', { name: 'Shopping list' })).toHaveAttribute('aria-current', 'page')
+  expect(names('Fruit and vegetables')).toEqual(['leek', 'tomato'])
+  expect(names('Household')).toEqual(['dish soap'])
+  expect(names('In the basket')).toEqual(['milk'])
+  expect(screen.queryByRole('region', { name: 'Dairy and eggs' })).not.toBeInTheDocument()
+  expect(rowOf('leek')).toHaveTextContent('leek · 3 pieces')
+  expect(rowOf('tomato')).toHaveTextContent('tomato · 200 g + 1 piece')
+  expect(within(rowOf('tomato')).getByText('ripe ones')).toBeInTheDocument()
+})
+
+test('an empty list says how to fill it, and takes an item with an amount', async () => {
+  const api = await open([])
+  expect(screen.getByRole('heading', { name: 'Nothing to buy' })).toBeInTheDocument()
+  type('Add an item', '  Dish  SOAP ')
+  type('Amount', 'two')
+  expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled()
+  expect(screen.getByText(/Write a number/)).toBeInTheDocument()
+  type('Amount', '1 1/2')
+  type('Unit', 'can')
+  press('Add')
+  await waitFor(() => expect(names('Other')).toEqual(['dish soap']))
+  expect(api.sent).toEqual([['PATCH ', { add: [{ name: 'dish soap', amount: 1.5, unit: 'can' }] }]])
+  await waitFor(() => expect(screen.getByLabelText('Add an item')).toHaveValue(''))
+})
+
+test('typing something that is there says so', async () => {
+  await open()
+  type('Add an item', 'Leek')
+  expect(screen.getByText(/Already on the list \(3 pieces\)/)).toBeInTheDocument()
+})
+
+test('a change that fails says why and keeps what was typed', async () => {
+  const api = await open()
+  api.status = 422
+  type('Add an item', 'oat')
+  press('Add')
+  expect(await screen.findByRole('alert')).toHaveTextContent('A list can have at most 300 items.')
+  expect(screen.getByLabelText('Add an item')).toHaveValue('oat')
+})
+
+test('editing sends only what was changed, with the amounts the form started with', async () => {
+  const api = await open()
+  let form = edit('tomato')
+  type('Note', 'the small ones', form)
+  type('Shop section', 'tins and jars', form)
+  fireEvent.click(form.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(names('Tins and jars')).toEqual(['tomato']))
+  expect(api.sent).toEqual([
+    ['PATCH ', { change: [{ name: 'tomato', note: 'the small ones', section: 'tins and jars' }] }],
+  ])
+
+  form = edit('leek')
+  type('Amount', '4', form)
+  fireEvent.click(form.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(rowOf('leek')).toHaveTextContent('4 pieces'))
+  expect(api.sent[1][1]).toEqual({
+    change: [{ name: 'leek', amounts: [{ amount: 4, unit: 'piece' }], seen: [{ amount: 3, unit: 'piece' }] }],
+  })
+})
+
+test('a form that changes nothing sends nothing', async () => {
+  const api = await open()
+  fireEvent.click(edit('tomato').getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(screen.queryByRole('form', { name: 'Edit tomato' })).not.toBeInTheDocument())
+  expect(api.sent).toEqual([])
+})
+
+test('changing what someone else removed says that it is gone', async () => {
+  const api = await open()
+  const form = edit('leek')
+  type('Note', 'big', form)
+  api.items = api.items.filter(({ name }) => name !== 'leek')
+  fireEvent.click(form.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('“leek” is no longer on the list.')
+})
+
+test('a removed item can be brought back', async () => {
+  const api = await open()
+  fireEvent.click(edit('leek').getByRole('button', { name: 'Remove' }))
+  expect(await screen.findByText('Removed “leek”.')).toBeInTheDocument()
+  expect(names('Fruit and vegetables')).toEqual(['tomato'])
+  press('Undo')
+  await waitFor(() => expect(names('Fruit and vegetables')).toEqual(['leek', 'tomato']))
+  expect(api.sent.map(([what]) => what)).toEqual(['PATCH ', 'POST /removed/id-leek/restore'])
+})
+
+test('a tick shows at once and is sent with the version it was made for', async () => {
+  const api = await open()
+  fireEvent.click(box('leek'))
+  expect(names('In the basket')).toEqual(['leek', 'milk'])
+  await waitFor(() => expect(api.items[0].ticked).toBe(true))
+  expect(api.sent).toEqual([['POST /ticks', { ticks: [{ id: 'id-leek', version: 1, ticked: true }] }]])
+  await waitFor(() => expect(localStorage).toHaveLength(0))
+})
+
+test('without a connection ticks show, survive closing the page, and are sent later from any page', async () => {
+  const api = await open()
+  api.offline = true
+  fireEvent.click(box('leek'))
+  fireEvent.click(box('tomato'))
+  fireEvent.click(box('tomato'))
+  expect(await screen.findByText(/You can go on ticking/)).toBeInTheDocument()
+  expect(names('In the basket')).toEqual(['leek', 'milk'])
+  expect(api.items[0].ticked).toBe(false)
+
+  // Leaving the list and coming back keeps it.
+  fireEvent.click(screen.getByRole('link', { name: 'Pantry' }))
+  await screen.findByRole('heading', { name: 'Pantry' })
+  fireEvent.click(screen.getByRole('link', { name: 'Shopping list' }))
+  expect(await screen.findByText('leek', { selector: '.tick strong' })).toBeInTheDocument()
+  expect(names('In the basket')).toEqual(['leek', 'milk'])
+
+  cleanup()
+  api.offline = false
+  window.history.replaceState(null, '', '/pantry')
+  render(<App />)
+  await waitFor(() => expect(api.items[0].ticked).toBe(true))
+  expect(api.items[1].ticked).toBe(false)
+  await waitFor(() => expect(localStorage).toHaveLength(0))
+})
+
+test('ticks are sent when the connection comes back', async () => {
+  const api = await open()
+  api.offline = true
+  fireEvent.click(box('leek'))
+  await screen.findByText(/You can go on ticking/)
+  api.offline = false
+  goOnline()
+  await waitFor(() => expect(api.items[0].ticked).toBe(true))
+  await waitFor(() => expect(screen.queryByText(/You can go on ticking/)).not.toBeInTheDocument())
+})
+
+test('a server that is down keeps the ticks, one that refuses them drops them', async () => {
+  const api = await open()
+  api.status = 502
+  fireEvent.click(box('leek'))
+  await screen.findByText(/You can go on ticking/)
+  expect(localStorage).toHaveLength(1)
+  api.status = 422
+  goOnline()
+  expect(await screen.findByRole('alert')).toHaveTextContent('at most 300 items')
+  expect(localStorage).toHaveLength(0)
+  expect(names('Fruit and vegetables')).toEqual(['leek', 'tomato'])
+})
+
+test('a waiting tick does not hide that more is needed since', async () => {
+  const api = await open()
+  api.offline = true
+  fireEvent.click(box('leek'))
+  await screen.findByText(/You can go on ticking/)
+  api.items = api.items.map((each) => (each.name === 'leek' ? { ...each, version: 2 } : each))
+  api.offline = false
+  goOnline()
+  await waitFor(() => expect(names('Fruit and vegetables')).toEqual(['leek', 'tomato']))
+  expect(localStorage).toHaveLength(0)
+})
+
+test("someone else's waiting ticks are not sent", async () => {
+  localStorage.setItem('cepi-ticks-ana', JSON.stringify({ 'id-leek': { version: 1, ticked: true } }))
+  const api = await open()
+  goOnline()
+  await waitFor(() => expect(names('Fruit and vegetables')).toEqual(['leek', 'tomato']))
+  expect(api.sent).toEqual([])
+})
+
+test('the page picks up what the others changed', async () => {
+  const api = await open()
+  api.items = [...api.items, item('oat')]
+  act(() => void document.dispatchEvent(new Event('visibilitychange')))
+  await waitFor(() => expect(names('Other')).toEqual(['oat']))
+})
+
+test('planned days show what they need before anything is added', async () => {
+  const [first, later] = [today(), addDays(today(), 8)]
+  const api = await open(FULL, (api) => {
+    api.plan = [
+      { day: first, meals: [{ id: 'a', title: 'Leek soup' }] },
+      { day: addDays(first, 1), meals: [] },
+      { day: later, meals: [{ id: 'b', title: 'Pizza night' }] },
+    ]
+    api.planned = {
+      meals: [{ day: first, title: 'Leek soup' }],
+      needs: NEEDS,
+      covered: [{ day: first, title: 'Porridge' }],
+      unknown: [{ day: first, title: 'At grandma’s', recipe_unavailable: false }],
+    }
+  })
+  press('Add planned meals')
+  const dialog = within(await screen.findByRole('dialog', { name: 'Add planned meals' }))
+  expect(await dialog.findByRole('checkbox', { name: /Leek soup$/ })).toBeChecked()
+  expect(dialog.getByRole('checkbox', { name: /Pizza night/ })).not.toBeChecked()
+
+  expect(await dialog.findByRole('checkbox', { name: /^leek · 100 g/ })).toBeChecked()
+  const atHome = within(dialog.getByRole('group', { name: 'At home' })).getByRole('checkbox', { name: /rice/ })
+  expect(atHome).not.toBeChecked()
+  expect(within(dialog.getByRole('group', { name: 'Optional' })).getByRole('checkbox')).not.toBeChecked()
+  expect(dialog.getByText(/On the list already: Porridge/)).toBeInTheDocument()
+  expect(dialog.getByText(/doesn't know what these need.*At grandma’s/)).toBeInTheDocument()
+
+  fireEvent.click(atHome)
+  fireEvent.click(dialog.getByRole('button', { name: 'Add to the list' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(api.sent).toEqual([
+    [`GET /planned?day=${first}`, undefined],
+    [
+      'POST /planned',
+      {
+        days: [first],
+        take: [
+          { name: 'leek', optional: false },
+          { name: 'rice', optional: false },
+        ],
+        leave: [{ name: 'parsley', optional: true }],
+      },
+    ],
+  ])
+})
+
+test('a changed meal is reported, and the list follows with one tap', async () => {
+  const api = await open(FULL, (api) => {
+    api.changes = [
+      {
+        meal_id: 'a',
+        day: today(),
+        title: 'Leek soup',
+        change: 'changed',
+        more: [{ name: 'leek', amounts: [{ amount: 2, unit: 'piece' }] }],
+        less: [],
+        left_out: [],
+      },
+    ]
+  })
+  const notice = await screen.findByRole('region', { name: 'Changes in the meal plan' })
+  expect(notice).toHaveTextContent('Leek soup (Today) was changed. More to buy: 2 pieces leek.')
+  fireEvent.click(within(notice).getByRole('button', { name: 'Update the list' }))
+  await waitFor(() => expect(notice).not.toBeInTheDocument())
+  expect(api.sent).toEqual([['POST /plan-changes', { today: today() }]])
+})
+
+test('done shopping asks where new things go and starts with what is remembered', async () => {
+  const bought = [
+    item('milk', { ticked: true, in_pantry: true, section: 'dairy and eggs' }),
+    item('candle', { ticked: true }),
+    item('dish soap', { ticked: true, section: 'household' }),
+    item('pea', { ticked: true, section: 'frozen', place: 'cupboard' }),
+    item('leek', { section: 'produce' }),
+  ]
+  const api = await open(bought)
+  press('Done shopping')
+  const dialog = within(await screen.findByRole('dialog', { name: 'Done shopping?' }))
+  expect(dialog.getByText('In stock in the pantry again: milk.')).toBeInTheDocument()
+  expect(dialog.getByLabelText('dish soap')).toHaveValue('none')
+  expect(dialog.getByLabelText('pea')).toHaveValue('cupboard')
+  const done = dialog.getByRole('button', { name: 'Done shopping' })
+  expect(done).toBeDisabled()
+  type('candle', 'cupboard', dialog)
+  fireEvent.click(done)
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(api.sent).toEqual([
+    [
+      'POST /finish',
+      {
+        items: [
+          { id: 'id-milk' },
+          { id: 'id-candle', place: 'cupboard' },
+          { id: 'id-dish-soap', place: 'none' },
+          { id: 'id-pea', place: 'cupboard' },
+        ],
+      },
+    ],
+  ])
+  expect(screen.queryByRole('region', { name: 'In the basket' })).not.toBeInTheDocument()
+  expect(names('Fruit and vegetables')).toEqual(['leek'])
+})
+
+test('done shopping needs a connection', async () => {
+  const api = await open()
+  api.offline = true
+  press('Done shopping')
+  expect(await screen.findByRole('alert')).toHaveTextContent('This needs a connection.')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+test("a recipe's page adds its ingredients for the chosen servings", async () => {
+  window.history.replaceState(null, '', '/recipes/leek-soup-abc')
+  const api = fakeApi([])
+  api.recipe = {
+    id: 'r1',
+    address: 'leek-soup-abc',
+    mine: true,
+    in_household: true,
+    photo_generation: null,
+    title: 'Leek soup',
+    description: '',
+    servings: 2,
+    ingredients: [],
+    instructions: ['Cook.'],
+    notes: [],
+    tags: [],
+    nutrition: null,
+  } as unknown as RecipeDetail
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Add to shopping list' }))
+  const dialog = within(await screen.findByRole('dialog'))
+  expect(await dialog.findByRole('checkbox', { name: /leek/ })).toBeChecked()
+  fireEvent.click(dialog.getByRole('button', { name: 'One serving more' }))
+  const add = dialog.getByRole('button', { name: 'Add to the list' })
+  expect(add).toBeDisabled()
+  await waitFor(() => expect(add).toBeEnabled())
+  fireEvent.click(dialog.getByRole('checkbox', { name: /parsley/ }))
+  fireEvent.click(add)
+  expect(await screen.findByRole('link', { name: 'See the list' })).toHaveAttribute('href', '/shopping')
+  expect(api.sent.at(-1)).toEqual([
+    'POST /recipes/r1',
+    {
+      servings: 3,
+      take: [
+        { name: 'leek', optional: false },
+        { name: 'parsley', optional: true },
+      ],
+      leave: [{ name: 'rice', optional: false }],
+    },
+  ])
+})

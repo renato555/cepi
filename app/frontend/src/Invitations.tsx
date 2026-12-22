@@ -30,6 +30,10 @@ export function WhatMembersSee() {
         Everyone in a household shares one meal plan too. Whoever joins brings along the meals they planned from that
         day on, next to the household's; their earlier ones are dropped. Whoever leaves starts with an empty one.
       </li>
+      <li>
+        And everyone in a household shares one shopping list. Whoever joins brings along what is on theirs, and the same
+        items add up. Whoever leaves starts with an empty one.
+      </li>
       <li>Only you can change your recipes and your preferences, and you can leave at any time.</li>
     </ul>
   )

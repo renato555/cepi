@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import {
   changePantry,
   fetchPantry,
@@ -13,6 +14,7 @@ import {
   type PantryChange,
   type PantryItem,
 } from './api'
+import { asName } from './names'
 
 type Place = PantryItem['place']
 
@@ -29,9 +31,6 @@ function howLongAgo(time: string): string {
   if (days > -60) return RELATIVE.format(Math.ceil(days / 7), 'week')
   return RELATIVE.format(Math.ceil(days / 30), 'month')
 }
-
-/** As the backend writes a name: however it is typed, the same name is the same item. */
-const asName = (typed: string) => typed.normalize('NFC').toLowerCase().trim().replace(/\s+/g, ' ')
 
 /** What the user did that CEPI hasn't confirmed yet. */
 type Pending = { set: PantryChange } | { remove: string }
@@ -146,6 +145,9 @@ export default function Pantry({ onSignedOut }: Props) {
   return (
     <main className="page pantry">
       <h1>Pantry</h1>
+      <p className="hint">
+        What you mark as low or out goes on the <Link to="/shopping">shopping list</Link>.
+      </p>
       {items === null && !problem && <p className="status">Loading the pantry…</p>}
       {problem && (
         <p role="alert" className="notice">

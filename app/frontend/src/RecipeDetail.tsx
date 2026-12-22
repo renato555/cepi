@@ -13,6 +13,7 @@ import {
   type RecipeDetail as Recipe,
   type RecipeInFull,
 } from './api'
+import AddToList from './AddToList'
 import AddToPlan from './AddToPlan'
 import AteThis from './AteThis'
 import BackLink from './BackLink'
@@ -140,6 +141,7 @@ export default function RecipeDetail({ onSignedOut }: Props) {
           <AteThis key={current.recipe.id} recipe={current.recipe} onSignedOut={onSignedOut} />
           {/* Others have to save a copy first, so that everyone in the household can open it. */}
           {current.recipe.in_household && <AddToPlan recipe={current.recipe} onSignedOut={onSignedOut} />}
+          <AddToList recipe={current.recipe} onSignedOut={onSignedOut} />
           {current.recipe.mine ? (
             <OwnerActions recipe={current.recipe} onSignedOut={onSignedOut} />
           ) : (

@@ -148,7 +148,9 @@ button,
   .site-nav {
     order: 1;
     flex-basis: 100%;
-    gap: 1.5rem;
+    flex-wrap: wrap;
+    /* All four fit next to each other on a phone. */
+    gap: 0 1.1rem;
   }
 
   .site-nav a {
@@ -439,6 +441,169 @@ button,
 
   .pantry-edit {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Shopping list: rows like the pantry's, with a tick that the whole row answers to */
+
+.pantry h1 + .hint {
+  margin: -1rem 0 1.25rem;
+}
+
+.pantry .hint a {
+  color: var(--accent);
+}
+
+.shopping-add {
+  grid-template-columns: minmax(0, 1fr) 5.5rem 6.5rem auto;
+}
+
+.shopping-actions {
+  margin: 1rem 0 0;
+}
+
+.tick {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.9rem;
+  min-width: 0;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+
+.tick input {
+  flex: none;
+  width: 1.6rem;
+  height: 1.6rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.tick > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tick-note {
+  display: block;
+}
+
+.basket .tick strong {
+  font-weight: normal;
+  text-decoration: line-through;
+}
+
+.basket .tick > span {
+  color: var(--muted);
+}
+
+.basket-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin: 1.75rem 0 0.25rem;
+}
+
+.basket-head h2 {
+  margin: 0;
+}
+
+.shopping-edit {
+  display: grid;
+  gap: 0.6rem;
+  max-width: 26rem;
+  margin: 0.6rem 0;
+}
+
+.shopping-edit .row-actions button:last-child {
+  margin-left: auto;
+}
+
+.amount-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.plan-notice {
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  padding: 0.75rem 1rem 1rem;
+  margin: 0 0 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.plan-notice h2 {
+  font-size: 1.1rem;
+  margin: 0;
+}
+
+.plan-notice ul {
+  margin: 0.35rem 0 0.75rem;
+  padding-left: 1.2rem;
+}
+
+.offline {
+  border-radius: 0.5rem;
+  background: light-dark(#ffe2a8, #6b4a00);
+  padding: 0.6rem 0.9rem;
+  margin: 0 0 1rem;
+}
+
+.needs {
+  border: none;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.needs legend {
+  font-weight: 600;
+  padding: 0;
+}
+
+.needs .check {
+  align-items: start;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0.4rem 0;
+  min-height: 0;
+}
+
+.needs .check input {
+  flex: none;
+  margin: 0.2rem 0 0;
+}
+
+.needs .check > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.needs-unknown {
+  border-left: 3px solid var(--accent);
+  padding-left: 0.9rem;
+}
+
+.new-place {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 11rem;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.4rem;
+}
+
+.new-place > label {
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+
+@media (max-width: 36rem) {
+  .shopping-add {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
   }
 }
 

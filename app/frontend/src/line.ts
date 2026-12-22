@@ -2,7 +2,10 @@
 // reading an amount the way people write it. See docs/plans/recipe-editor.md, Solution → An
 // ingredient line.
 
-import type { IngredientLine } from './api'
+import type { Amount, IngredientLine } from './api'
+
+/** The backend's units (`ingredients.UNITS`). */
+export const UNITS = ['g', 'ml', 'tsp', 'tbsp', 'cup', 'piece', 'clove', 'can', 'sheet', 'handful', 'pinch', 'bunch']
 
 const FRACTIONS: [string, number][] = [
   ['⅛', 1 / 8],
@@ -58,6 +61,14 @@ const UNIT_PLURALS: Record<string, string> = {
   handful: 'handfuls',
   pinch: 'pinches',
   bunch: 'bunches',
+  piece: 'pieces',
+}
+
+/** What to buy: "200 g + 1 piece", or nothing when nobody said how much. */
+export function writeAmounts(amounts: Amount[]): string {
+  return amounts
+    .map(({ amount, unit }) => `${formatAmount(amount, unit)} ${(amount > 1 && UNIT_PLURALS[unit]) || unit}`)
+    .join(' + ')
 }
 
 const IRREGULAR_PLURALS: Record<string, string> = {

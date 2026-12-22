@@ -195,16 +195,26 @@ export class InvalidFormError extends Error {
 }
 
 /**
- * Thrown when the API refuses a photo, an email address, a change to the pantry or the meal plan, or a log entry; the
- * message is for the user.
+ * Thrown when the API refuses a photo, an email address, a change to the pantry, the meal plan or the shopping list, or a
+ * log entry; the message is for the user.
  */
 export class RefusedError extends Error {}
+
+/** Thrown when there is no answer from CEPI, or none that is its own: the request can be sent again later. */
+export class UnreachableError extends Error {}
 
 /** Thrown when the API doesn't start a generation; the message is for the user. */
 export class GenerationRefusedError extends Error {}
 
-async function send(method: string, url: string, body?: { json: unknown } | { file: Blob }): Promise<Response> {
+async function send(
+  method: string,
+  url: string,
+  body?: { json: unknown } | { file: Blob },
+  /** Gives up after this long. Only for what can be sent twice: it may have arrived. */
+  timeout?: number,
+): Promise<Response> {
   const init: RequestInit = { method }
+  if (timeout) init.signal = AbortSignal.timeout(timeout)
   if (body && 'json' in body) {
     init.headers = { 'Content-Type': 'application/json' }
     init.body = JSON.stringify(body.json)
@@ -215,7 +225,7 @@ async function send(method: string, url: string, body?: { json: unknown } | { fi
   try {
     response = await fetch(url, init)
   } catch {
-    throw new Error("CEPI can't be reached. Check your connection and try again.")
+    throw new UnreachableError("CEPI can't be reached. Check your connection and try again.")
   }
   if (response.status === 401) throw new SignedOutError()
   if (response.status === 404) throw new NotFoundError()
@@ -228,6 +238,8 @@ async function send(method: string, url: string, body?: { json: unknown } | { fi
     const answer = (await response.json().catch(() => null)) as { detail?: unknown } | null
     if (typeof answer?.detail === 'string') throw new GenerationRefusedError(answer.detail)
   }
+  if (response.status >= 500)
+    throw new UnreachableError(`Something went wrong (the API answered ${response.status}). Try again.`)
   if (!response.ok) throw new Error(`Something went wrong (the API answered ${response.status}). Try again.`)
   return response
 }
@@ -521,6 +533,148 @@ export async function restoreMeal(id: string): Promise<void> {
   await send('POST', `/api/plan/${id}/restore`)
 }
 
+// --- the shopping list ----------------------------------------------------------------------------
+
+/** In the order of a walk through the shop. */
+export const SECTIONS = [
+  'produce',
+  'meat and fish',
+  'dairy and eggs',
+  'bakery',
+  'pasta, rice and baking',
+  'tins and jars',
+  'oils, sauces and spices',
+  'snacks and sweets',
+  'drinks',
+  'frozen',
+  'household',
+  'other',
+] as const
+export type Section = (typeof SECTIONS)[number]
+
+export type Amount = { amount: number; unit: string }
+
+/** Where something goes once it is bought; "none" keeps it out of the pantry. */
+export type BoughtPlace = PantryItem['place'] | 'none'
+
+/** Something on the household's list. Its name is there once. */
+export type ShoppingItem = {
+  id: string
+  name: string
+  /** One per unit; empty when nobody said how much. */
+  amounts: Amount[]
+  /** Empty when there is none. */
+  note: string
+  section: Section
+  ticked: boolean
+  /** Goes up when more is needed: a tick from before doesn't count then. */
+  version: number
+  in_pantry: boolean
+  /** Where it went the last time that it was new to the pantry; null when nobody was asked. */
+  place: BoughtPlace | null
+}
+
+export type NewShoppingItem = { name: string; amount?: number; unit?: string }
+/** What is left out stays. `seen` has the amounts the form started with, so that what others added since stays too. */
+export type ShoppingItemChange = {
+  name: string
+  amounts?: Amount[]
+  seen?: Amount[]
+  note?: string
+  section?: Section
+}
+
+export type ShoppingChanges = { add?: NewShoppingItem[]; change?: ShoppingItemChange[]; remove?: string[] }
+
+type ShoppingList = { items: ShoppingItem[] }
+
+/** The list after a change. */
+export type ChangedShoppingList = ShoppingList & {
+  /** For `restoreShoppingItem`, for a while. */
+  removed: { id: string; name: string }[]
+  /** Items to change or remove that aren't there. */
+  not_found: string[]
+}
+
+/** How long to wait for an answer in a shop with a bad connection. */
+const SHOP_TIMEOUT = 15_000
+
+const shopping = async (method: string, path = '', json?: unknown, timeout?: number): Promise<ShoppingItem[]> => {
+  const response = await send(method, `/api/shopping${path}`, json === undefined ? undefined : { json }, timeout)
+  return ((await response.json()) as ShoppingList).items
+}
+
+/** The household's list, by section and name. */
+export const fetchShoppingList = () => shopping('GET', '', undefined, SHOP_TIMEOUT)
+
+export async function changeShoppingList(changes: ShoppingChanges): Promise<ChangedShoppingList> {
+  return (await send('PATCH', '/api/shopping', { json: changes })).json()
+}
+
+/** Brings back an item that was just removed. */
+export const restoreShoppingItem = (id: string) => shopping('POST', `/removed/${id}/restore`)
+
+export type Tick = { id: string; version: number; ticked: boolean }
+
+/** Ticks may be sent late, and twice. */
+export const sendTicks = (ticks: Tick[]) => shopping('POST', '/ticks', { ticks }, SHOP_TIMEOUT)
+
+/** Takes what is ticked off the list and puts it in the pantry. What is new to the pantry needs a place. */
+export const finishShopping = (items: { id: string; place?: BoughtPlace }[]) => shopping('POST', '/finish', { items })
+
+/** An item that meals or a recipe need. */
+export type Need = {
+  name: string
+  amounts: Amount[]
+  optional: boolean
+  /** The pantry has it, but doesn't know how much. */
+  in_stock: boolean
+  /** The titles of what needs it. */
+  meals: string[]
+}
+
+/** What a member chose; anything else is added unless it is in stock or optional. */
+export type Picks = Record<'take' | 'leave', { name: string; optional: boolean }[]>
+
+export type MealName = { day: string; title: string }
+
+/** What the meals of some days need that the list doesn't cover yet. */
+export type PlanNeeds = {
+  meals: MealName[]
+  needs: Need[]
+  /** On the list already. */
+  covered: MealName[]
+  /** Their ingredients aren't known: only a text, or the recipe can't be read. */
+  unknown: (MealName & { recipe_unavailable: boolean })[]
+}
+
+export const fetchPlanNeeds = (days: string[]) =>
+  load<PlanNeeds>(`/api/shopping/planned?${new URLSearchParams(days.map((day) => ['day', day]))}`)
+export const addPlannedDays = (days: string[], picks: Picks) => shopping('POST', '/planned', { days, ...picks })
+
+export const fetchRecipeNeeds = (id: string, servings: number) =>
+  load<Need[]>(`/api/shopping/recipes/${id}?servings=${servings}`)
+export const addRecipeToList = (id: string, servings: number, picks: Picks) =>
+  shopping('POST', `/recipes/${id}`, { servings, ...picks })
+
+type ItemAmounts = { name: string; amounts: Amount[] }
+
+/** A meal on the list that isn't in the plan any more as the list knows it, and what following it would do. */
+export type PlanChange = MealName & {
+  meal_id: string
+  change: 'changed' | 'moved' | 'removed'
+  more: ItemAmounts[]
+  less: ItemAmounts[]
+  /** It needs more of these, but they are at home or optional. */
+  left_out: ItemAmounts[]
+}
+
+export const fetchPlanChanges = (today: string) => load<PlanChange[]>(`/api/shopping/plan-changes?today=${today}`)
+export const followPlan = (today: string) => shopping('POST', '/plan-changes', { today })
+
+/** Names to suggest: those in the household's recipes and pantry, and of items it had on the list. */
+export const fetchShoppingSuggestions = () => load<string[]>('/api/shopping/suggestions')
+
 // --- settings -------------------------------------------------------------------------------------
 
 /** What `text` in the preferences may have at most (the backend's `PreferencesText`). */
@@ -535,7 +689,7 @@ export async function savePreferences(text: string): Promise<void> {
   await send('PUT', '/api/preferences', { json: { text } })
 }
 
-/** An app, such as Claude, that can use the user's recipes, preferences, pantry, meal plan and food log. */
+/** An app, such as Claude, that can use the user's recipes, preferences, pantry, meal plan, shopping list and food log. */
 export type ConnectedApp = { id: string; name: string; connected_at: string; last_used_at: string }
 
 /** `mcp_url` is the address to give to Claude. */

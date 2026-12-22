@@ -16,7 +16,7 @@ them. Brainstormed 2026-12-19.
 | 8 | households | Invite by email address; members read each other's recipes in one list, and their Claudes each other's preferences; pantry, plans and shopping list belong to the household (done) | 5 |
 | 9 | pantry | Items the household has at home: in stock, low or out, in the fridge, freezer or cupboard; a page in the app, and Claude reads and updates it (done) | 8 |
 | 10 | meal-plan | One running calendar per household: meals on days, each a recipe with servings to cook, leftovers of one, or free text; a page by week; logging a planned meal; Claude reads and changes it (done) | 2, 8 |
-| 11 | shopping-list | From the meal plan and what is low or out in the pantry, minus what is at home; ticked off in the store; Claude hands it to a store MCP | 9, 10 |
+| 11 | shopping-list | From the meal plan and what is low or out in the pantry, minus what is at home, from a recipe or by hand; ticked off in the store, also without a connection; what was bought goes in the pantry; Claude reads and changes it and hands it to a store MCP (done) | 9, 10 |
 | 12 | nutrition | Calories, protein, carbs, fat per serving, estimated by Claude; a daily log per person; daily targets (done) | 2, 4 |
 
 Photos (7) can go anywhere after 3. Households (8) came right before pantry and meal plans, so those
@@ -32,8 +32,8 @@ are household-owned from the start.
   everyone in it edits them; its members read each other's recipes and save copies. A person's
   preferences text and nutrition log stay personal: only they change them, and the household's Claudes
   read the preferences. Every user is in exactly one household, even alone. Whoever joins
-  brings their pantry and the meals they planned from that day on along, and whoever leaves starts with
-  empty ones (2026-12-22); what happens to the shopping list then is for the epic that adds it.
+  brings their pantry, their shopping list and the meals they planned from that day on along, and whoever
+  leaves starts with empty ones (2026-12-22).
 - **The MCP is the AI.** CEPI calls no language model: Claude in the user's own chat writes recipes,
   reads food photos and estimates nutrition, then stores the result through MCP tools. Generated
   recipe photos (Gemini) are the one paid AI feature.
@@ -47,5 +47,7 @@ are household-owned from the start.
 - **Meal-plan days hold free-form meals**: any number of meals per day, no fixed slots, each with an
   optional label (breakfast, lunch, dinner or snack). The plan is one running calendar, shown by week
   (2026-12-22).
+- **The shopping list knows no products, prices or stores** (2026-12-22): Claude finds those through the
+  person's own store MCP, in the conversation.
 - **Preferences** are one markdown text per person, edited in the app or by Claude when asked; the MCP
   tells Claude to read it (and the household members' texts) before suggesting meals.

@@ -12,6 +12,7 @@ export default function Header({ user, onSignOut }: Props) {
       </Link>
       <nav className="site-nav" aria-label="Pages">
         <NavLink to="/plan">Meal plan</NavLink>
+        <NavLink to="/shopping">Shopping list</NavLink>
         <NavLink to="/pantry">Pantry</NavLink>
         <NavLink to="/log">Food log</NavLink>
       </nav>
