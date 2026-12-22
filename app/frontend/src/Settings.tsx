@@ -189,7 +189,10 @@ function ConnectClaude({ url }: { url: string }) {
   return (
     <section aria-labelledby="connect-heading">
       <h2 id="connect-heading">Connect Claude</h2>
-      <p>With CEPI connected, Claude can save the recipes you agree on, find and change them, use your preferences, and keep your food log.</p>
+      <p>
+        With CEPI connected, Claude can save the recipes you agree on, find and change them, use your preferences, read
+        and update your household's pantry, and keep your food log.
+      </p>
       <p>This is CEPI's address for Claude:</p>
       <Copyable text={url} what="address" />
       <p>In Claude Code, add it with this command in a terminal:</p>
@@ -264,7 +267,7 @@ function Apps({ initial }: { initial: ConnectedApp[] }) {
           onConfirm={() => void disconnect(asking)}
           onCancel={() => setAsking(null)}
         >
-          <p>It can't use your recipes, preferences and food log any more, until you connect it again.</p>
+          <p>It can't use your recipes, preferences, pantry and food log any more, until you connect it again.</p>
         </ConfirmDialog>
       )}
     </section>

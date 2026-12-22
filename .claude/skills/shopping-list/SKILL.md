@@ -1,8 +1,8 @@
 ---
 name: shopping-list
-description: Generate a consolidated, categorized shopping list from one or more recipes or a week plan. Deduplicates quantities, groups items by category, and cross-references with Konzum market prices. Use this after planning a meal or a week to get a ready-to-use shopping list.
+description: Generate a consolidated, categorized shopping list from one or more recipes or a week plan. Deduplicates quantities, leaves out what the household's pantry has in stock, groups items by category, and cross-references with Konzum market prices. Use this after planning a meal or a week to get a ready-to-use shopping list.
 argument-hint: [saved recipes, dishes from the conversation or "week"]
-allowed-tools: Read Glob Grep Bash mcp__konzum__search_items mcp__cepi__search_recipes mcp__cepi__get_recipe mcp__cepi__get_preferences
+allowed-tools: Read Glob Grep Bash mcp__konzum__search_items mcp__cepi__search_recipes mcp__cepi__get_recipe mcp__cepi__get_preferences mcp__cepi__get_pantry
 ---
 
 # Skill: /shopping-list — Generate a Shopping List
@@ -23,7 +23,10 @@ paste its ingredients.
 
 1. Collect all ingredients from the specified recipes. A saved recipe's amounts are for its `servings`; scale them when the user cooks for a different number. Read the food preferences (`get_preferences`) for anything that decides which product to buy.
 2. **Deduplicate and combine** — merge the same ingredient across recipes (e.g. "200g spinach" + "100g spinach" = "300g spinach").
-3. **Group by category**:
+3. **Compare with the pantry** (`get_pantry`), matching by name:
+   - Leave out what is in stock. The pantry has no amounts, so name everything you left out, and put back what the user says is not enough. Fresh food that was last updated long ago may be gone: ask about it.
+   - What is low or out stays on the list. Offer the other low or out items too, and add them if the user wants.
+4. **Group by category**:
    - Produce (vegetables, fruit, herbs)
    - Meat & fish
    - Dairy & eggs
@@ -32,13 +35,13 @@ paste its ingredients.
    - Condiments & spices
    - Other
 
-4. Search Konzum with the `konzum` MCP's `search_items` tool, all items in one call:
+5. Search Konzum with the `konzum` MCP's `search_items` tool, all items in one call:
    - Translate ingredient names to Croatian before searching.
    - Prefer products marked as bought before.
    - Show the matched product name and price.
    - Flag items not found in the market with ❌.
 
-5. Output the list in a clean, copy-friendly format with a **total estimated cost** at the bottom.
+6. Output the list in a clean, copy-friendly format with a **total estimated cost** at the bottom.
 
 ## Output format
 
@@ -57,11 +60,13 @@ MEAT
 
 TOTAL ESTIMATED: ~€XX
 NOT FOUND IN MARKET: [item1, item2]
+LEFT OUT, AT HOME: [item3, item4]
 ```
 
 ## Notes
 
-- If the `cepi` MCP is not connected, say once that CEPI's Settings page (click your name in the app) has the command that connects it, and that `/mcp` then signs in. Carry on without it: ask the user to paste the ingredients of saved recipes.
+- If the `cepi` MCP is not connected, say once that CEPI's Settings page (click your name in the app) has the command that connects it, and that `/mcp` then signs in. Carry on without it: ask the user to paste the ingredients of saved recipes, and which of the items are at home.
+- When the user says what is at home or what they bought, update the pantry (`update_pantry`) and say what you changed. Otherwise offer it and wait for a yes; an item on the list is not bought yet.
 - Round up quantities to the nearest available package size.
 - Items flagged as not found should still appear in the list so the user doesn't forget them.
 - Offer to put the list in the Konzum cart with `update_cart`. Never place the order; the user checks out themselves.

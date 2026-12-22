@@ -11,6 +11,7 @@ export default function Header({ user, onSignOut }: Props) {
         CEPI
       </Link>
       <nav className="site-nav" aria-label="Pages">
+        <NavLink to="/pantry">Pantry</NavLink>
         <NavLink to="/log">Food log</NavLink>
       </nav>
       <div className="account">

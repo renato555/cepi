@@ -288,3 +288,29 @@ def test_0011_leaves_recipes_without_nutrition_and_can_be_taken_back(
 
     assert query(recipes) == before
     assert query("SELECT to_regclass('log_entries')::text") == [(None,)]
+
+
+def test_0012_gives_every_household_an_empty_pantry(
+    old_database: None, alembic_cfg: Config
+) -> None:
+    insert_old_recipe("toast", "2", [])
+    command.upgrade(alembic_cfg, "0011")
+    tables = [f"SELECT * FROM {name}" for name in ("users", "households", "recipes")]
+    before = [query(table) for table in tables]
+
+    command.upgrade(alembic_cfg, "0012")
+
+    assert query("SELECT * FROM pantry_items") == []
+    assert [query(table) for table in tables] == before
+    with db.get_engine().begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO pantry_items SELECT id, 'egg', 'low', 'fridge', '', now()"
+                " FROM households"
+            )
+        )
+
+    command.downgrade(alembic_cfg, "0011")
+
+    assert query("SELECT to_regclass('pantry_items')::text") == [(None,)]
+    assert [query(table) for table in tables] == before

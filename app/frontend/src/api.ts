@@ -194,7 +194,10 @@ export class InvalidFormError extends Error {
   }
 }
 
-/** Thrown when the API refuses a photo, an email address or a log entry; the message is for the user. */
+/**
+ * Thrown when the API refuses a photo, an email address, a change to the pantry or a log entry; the message is for the
+ * user.
+ */
 export class RefusedError extends Error {}
 
 /** Thrown when the API doesn't start a generation; the message is for the user. */
@@ -410,6 +413,55 @@ export async function saveTargets(targets: TypedNutritionValues): Promise<SomeNu
   return (await send('PUT', '/api/targets', { json: targets })).json()
 }
 
+// --- the pantry -----------------------------------------------------------------------------------
+
+export const PANTRY_STATES = ['in stock', 'low', 'out'] as const
+export const PANTRY_PLACES = ['fridge', 'freezer', 'cupboard'] as const
+
+/** Something the household has at home, or had. Its name is in the pantry once. */
+export type PantryItem = {
+  name: string
+  state: (typeof PANTRY_STATES)[number]
+  place: (typeof PANTRY_PLACES)[number]
+  /** Empty when there is none. */
+  note: string
+  /** When someone last changed or confirmed it. */
+  changed_at: string
+}
+
+/** What an item may have at most (the backend's `ItemChange`). */
+export const MAX_ITEM_NAME = 100
+export const MAX_ITEM_NOTE = 100
+
+/** What is left out stays as it is. An item that isn't there is added when it has a place. */
+export type PantryChange = Pick<PantryItem, 'name'> & Partial<Pick<PantryItem, 'state' | 'place' | 'note'>>
+
+export type PantryChanges = { set?: PantryChange[]; remove?: string[] }
+
+/** The pantry after a change. */
+export type ChangedPantry = {
+  items: PantryItem[]
+  /** As they were, for `restorePantryItem`. */
+  removed: PantryItem[]
+  /** Items to change or remove that aren't there. */
+  not_found: string[]
+}
+
+/** What the user's household has, sorted by name. */
+export const fetchPantry = async () => (await load<{ items: PantryItem[] }>('/api/pantry')).items
+
+export async function changePantry(changes: PantryChanges): Promise<ChangedPantry> {
+  return (await send('PATCH', '/api/pantry', { json: changes })).json()
+}
+
+/** Brings a removed item back; returns the pantry after it. */
+export async function restorePantryItem(item: PantryItem): Promise<PantryItem[]> {
+  return ((await (await send('POST', '/api/pantry/restore', { json: item })).json()) as { items: PantryItem[] }).items
+}
+
+/** Names to suggest for an item: those in the household's recipes and in its pantry. */
+export const fetchPantrySuggestions = () => load<string[]>('/api/pantry/suggestions')
+
 // --- settings -------------------------------------------------------------------------------------
 
 /** What `text` in the preferences may have at most (the backend's `PreferencesText`). */
@@ -424,7 +476,7 @@ export async function savePreferences(text: string): Promise<void> {
   await send('PUT', '/api/preferences', { json: { text } })
 }
 
-/** An app, such as Claude, that can use the user's recipes, preferences and food log. */
+/** An app, such as Claude, that can use the user's recipes, preferences, pantry and food log. */
 export type ConnectedApp = { id: string; name: string; connected_at: string; last_used_at: string }
 
 /** `mcp_url` is the address to give to Claude. */

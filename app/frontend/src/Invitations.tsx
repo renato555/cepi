@@ -21,6 +21,10 @@ export function WhatMembersSee() {
     <ul className="what-members-see">
       <li>Everyone in a household sees all recipes of everyone in it, new ones too, and can save copies.</li>
       <li>Everyone's Claude can read the food preferences of everyone in it.</li>
+      <li>
+        Everyone in a household shares one pantry, and they and their Claudes can change it. Whoever joins brings along
+        what is in their own; what the household already has stays as it is. Whoever leaves starts with an empty one.
+      </li>
       <li>Only you can change your recipes and your preferences, and you can leave at any time.</li>
     </ul>
   )

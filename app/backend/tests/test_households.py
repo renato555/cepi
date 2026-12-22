@@ -1,14 +1,13 @@
 """Households: inviting, accepting, leaving, and who can read and change what because of them."""
 
-import threading
 import uuid
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from fastapi.testclient import TestClient
 from helpers import (
     FakeImageModel,
+    at_once,
     image_file,
     live_together,
     make_recipe,
@@ -427,17 +426,6 @@ def test_sharing_stays_as_it_is_whoever_joins_or_leaves(
 
 
 # --- two requests at once -------------------------------------------------------------------------
-
-
-def at_once(*requests: Callable[[], object]) -> list:
-    barrier = threading.Barrier(len(requests))
-
-    def run(request: Callable[[], object]) -> object:
-        barrier.wait()
-        return request()
-
-    with ThreadPoolExecutor(len(requests)) as pool:
-        return list(pool.map(run, requests))
 
 
 def accepting(user: User, invitation_id: str) -> Callable[[], int]:

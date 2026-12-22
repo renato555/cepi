@@ -14,6 +14,7 @@ from cepi_api import (
     households,
     log,
     mcp_server,
+    pantry,
     preferences,
     recipes,
     sharing,
@@ -23,6 +24,7 @@ from cepi_api.db import get_session
 from cepi_api.generation import GenerationRefused, PhotoGenerationOff, PhotoQuotaUsedUp
 from cepi_api.households import HouseholdError
 from cepi_api.log import EntryNotFound, LogRefused
+from cepi_api.pantry import PantryError
 from cepi_api.photos import PhotoError
 from cepi_api.saving import RecipeNotFound
 from cepi_api.sharing import ShareError
@@ -42,6 +44,7 @@ app.include_router(auth.router)
 app.include_router(recipes.router)
 app.include_router(sharing.router)
 app.include_router(households.router)
+app.include_router(pantry.router)
 app.include_router(preferences.router)
 app.include_router(log.router)
 app.include_router(connected_apps.router)
@@ -56,6 +59,7 @@ def not_found(_request: Request, _error: Exception) -> JSONResponse:
 
 
 @app.exception_handler(HouseholdError)
+@app.exception_handler(PantryError)
 @app.exception_handler(PhotoError)
 @app.exception_handler(ShareError)
 @app.exception_handler(LogRefused)

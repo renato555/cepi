@@ -30,7 +30,8 @@ from cepi_api.db import Base
 
 class Household(Base):
     """People who cook together (`households`). Everyone is in exactly one, alone at first; what a
-    household owns together later hangs on it. One that nobody is in any more is deleted."""
+    household owns together, such as its pantry, hangs on it. One that nobody is in any more
+    is deleted."""
 
     __tablename__ = "households"
 
@@ -86,6 +87,25 @@ class HouseholdInvitation(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     invited_by: Mapped[User] = relationship()
+
+
+class PantryItem(Base):
+    """Something the household has at home (`pantry`), or had: it can be out."""
+
+    __tablename__ = "pantry_items"
+
+    household_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("households.id", ondelete="CASCADE"), primary_key=True
+    )
+    # Written like `RecipeIngredient.item`, always in lower case.
+    name: Mapped[str] = mapped_column(Text, primary_key=True)
+    # One of `pantry.State` and of `pantry.Place`.
+    state: Mapped[str] = mapped_column(String(10))
+    place: Mapped[str] = mapped_column(String(10))
+    # Empty when there is none.
+    note: Mapped[str] = mapped_column(Text)
+    # When someone last changed or confirmed it.
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class UserSession(Base):
@@ -389,6 +409,7 @@ __all__ = [
     "OAuthClient",
     "OAuthCode",
     "OAuthToken",
+    "PantryItem",
     "PhotoGeneration",
     "Recipe",
     "RecipeImage",

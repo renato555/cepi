@@ -1,8 +1,9 @@
 """Households: who is in the user's, inviting someone by email address, and leaving.
 
 Members read each other's recipes (`recipes.can_read`) and, through the MCP, food preferences.
-Both follow from `users.household_id` alone, so access begins and ends with it. See
-docs/plans/households.md.
+Both follow from `users.household_id` alone, so access begins and ends with it. So does access to
+what the household owns, its pantry (`pantry`): joining merges the person's own into it, and leaving
+leaves it behind. See docs/plans/households.md and docs/plans/pantry.md.
 """
 
 import uuid
@@ -10,13 +11,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, joinedload
 
 from cepi_api.auth import CurrentUser
 from cepi_api.db import get_session
-from cepi_api.models import Household, HouseholdInvitation, User
+from cepi_api.models import Household, HouseholdInvitation, PantryItem, User
 from cepi_api.people import email_address, member_name, public_name
 
 router = APIRouter(prefix="/api")
@@ -36,6 +37,13 @@ def _lock(db: Session, user: User) -> None:
     and they are rare. Afterwards `user.household_id` is what it is now."""
     db.execute(select(func.pg_advisory_xact_lock(_LOCK)))
     db.refresh(user, ["household_id"])
+
+
+def hold_household(db: Session, user_id: uuid.UUID) -> uuid.UUID:
+    """The household this person is in, for changing something that belongs to it: nobody joins or
+    leaves one until the transaction ends. Such changes don't wait for each other."""
+    db.execute(select(func.pg_advisory_xact_lock_shared(_LOCK)))
+    return db.scalars(select(User.household_id).where(User.id == user_id)).one()
 
 
 def _members(db: Session, household_id: uuid.UUID) -> list[User]:
@@ -140,7 +148,7 @@ def withdraw(invitation_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Hous
 @router.delete("/household/members/{member_id}")
 def remove_member(member_id: uuid.UUID, user: CurrentUser, db: DbSession) -> HouseholdInfo:
     """Takes a member out of the user's household, or the user themself, who leaves that way. They
-    go on in a household of their own. Fine when they are already gone."""
+    go on in a household of their own, with an empty pantry. Fine when they are already gone."""
     _lock(db, user)
     members = _members(db, user.household_id)
     leaving = next((member for member in members if member.id == member_id), None)
@@ -204,7 +212,7 @@ def list_received_invitations(user: CurrentUser, db: DbSession) -> list[Received
 @router.post("/invitations/{invitation_id}/accept")
 def accept(invitation_id: uuid.UUID, user: CurrentUser, db: DbSession) -> HouseholdInfo:
     """Moves the user into the household. Theirs, where they were alone, is gone then, with the
-    invitations they had sent."""
+    invitations they had sent. Their pantry comes along, except for what the household has too."""
     _lock(db, user)
     invitation = _find_received(db, user, invitation_id)
     left = user.household_id
@@ -212,6 +220,13 @@ def accept(invitation_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Househ
         raise HouseholdError(
             "You are in a household with others. Leave it first, in Settings, to accept this."
         )
+    theirs = select(PantryItem.name).where(PantryItem.household_id == invitation.household_id)
+    db.execute(
+        update(PantryItem)
+        .where(PantryItem.household_id == left, PantryItem.name.not_in(theirs))
+        .values(household_id=invitation.household_id)
+        .execution_options(synchronize_session=False)
+    )
     user.household_id = invitation.household_id
     db.delete(invitation)
     db.flush()

@@ -3,7 +3,9 @@
 import base64
 import hashlib
 import io
+import threading
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi.testclient import TestClient
@@ -95,6 +97,18 @@ def live_together(*people: User) -> None:
 def move_out(person: User, *, removed_by: User | None = None) -> None:
     client = signed_in_client(removed_by or person)
     assert client.delete(f"/api/household/members/{person.id}").status_code == 200
+
+
+def at_once(*requests: Callable[[], object]) -> list:
+    """Sends them at the same time; the answers are in the order of the requests."""
+    barrier = threading.Barrier(len(requests))
+
+    def run(request: Callable[[], object]) -> object:
+        barrier.wait()
+        return request()
+
+    with ThreadPoolExecutor(len(requests)) as pool:
+        return list(pool.map(run, requests))
 
 
 # --- generated photos -----------------------------------------------------------------------------

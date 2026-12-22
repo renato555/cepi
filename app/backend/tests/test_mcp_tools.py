@@ -133,14 +133,24 @@ def test_these_are_all_the_tools_and_none_deletes_or_shares_a_recipe(
         "update_log_entry",
         "delete_log_entry",
         "set_targets",
+        "get_pantry",
+        "update_pantry",
     }
     read_only = {name for name, tool in tools.items() if tool["annotations"]["readOnlyHint"]}
-    assert read_only == {"search_recipes", "get_recipe", "get_preferences", "get_log"}
+    assert read_only == {
+        "search_recipes",
+        "get_recipe",
+        "get_preferences",
+        "get_log",
+        "get_pantry",
+    }
 
     # How to write a recipe comes from the one definition of it.
     content = tools["create_recipe"]["inputSchema"]["$defs"]
     assert "title case" in content["RecipeContent"]["properties"]["title"]["description"]
     assert "lowercase singular" in content["NewIngredientLine"]["properties"]["item"]["description"]
+    change = tools["update_pantry"]["inputSchema"]["$defs"]["ItemChange"]["properties"]
+    assert "lowercase singular" in change["name"]["description"]
 
 
 # --- recipes --------------------------------------------------------------------------------------
@@ -655,3 +665,85 @@ def test_claude_reads_the_members_preferences_and_changes_only_the_persons_own(
     move_out(ben, removed_by=ana)
     assert claude("get_preferences") == {"version": 1, "text": "- More fish"}
     assert Claude(web, ben)("get_preferences") == {"version": 1, "text": "- No meat"}
+
+
+# --- the pantry -----------------------------------------------------------------------------------
+
+
+def pantry_of(claude: Claude) -> dict[str, tuple]:
+    items = claude("get_pantry")["items"]
+    return {each["name"]: (each["state"], each["place"], each.get("note")) for each in items}
+
+
+def test_claude_adds_changes_and_removes_several_items_in_one_call(ana, claude: Claude) -> None:
+    assert claude("get_pantry") == {"items": []}
+    egg = {"name": "egg", "place": "fridge", "note": "6 left"}
+    rice, stew = ({"name": n, "place": "cupboard"} for n in ("rice", "leftover stew"))
+    added = claude("update_pantry", set=[egg, rice, stew, {"name": "Salt", "place": "cupboard"}])
+    assert added == {"added": ["egg", "rice", "leftover stew", "salt"]}
+
+    today = datetime.now(UTC).date().isoformat()
+    assert claude(
+        "update_pantry",
+        set=[
+            {"name": "egg", "state": "low", "note": ""},
+            {"name": "saffron", "state": "out"},
+            {"name": "leek", "place": "fridge"},
+        ],
+        remove=["leftover stew", "sugar"],
+    ) == {
+        "added": ["leek"],
+        "changed": [{"name": "egg", "state": "low", "place": "fridge", "changed": today}],
+        "removed": ["leftover stew"],
+        "not_found": ["sugar", "saffron"],
+    }
+    assert pantry_of(claude) == {
+        "egg": ("low", "fridge", None),
+        "leek": ("in stock", "fridge", None),
+        "rice": ("in stock", "cupboard", None),
+        "salt": ("in stock", "cupboard", None),
+    }
+    # The app has the same.
+    shown = signed_in_client(ana).get("/api/pantry").json()["items"]
+    assert [each["name"] for each in shown] == ["egg", "leek", "rice", "salt"]
+
+
+def test_claude_uses_the_pantry_of_the_household_its_person_is_in(
+    web, ana, ben, claude: Claude
+) -> None:
+    bens = Claude(web, ben)
+    claude("update_pantry", set=[{"name": "rice", "place": "cupboard"}])
+    assert pantry_of(bens) == {}
+    assert bens("update_pantry", remove=["rice"]) == {"not_found": ["rice"]}
+
+    live_together(ana, ben)
+    bens("update_pantry", set=[{"name": "rice", "state": "out"}])
+    assert pantry_of(claude) == pantry_of(bens) == {"rice": ("out", "cupboard", None)}
+
+    move_out(ben)
+    assert pantry_of(bens) == {}
+    assert bens("update_pantry", set=[{"name": "rice", "state": "low"}]) == {"not_found": ["rice"]}
+    assert pantry_of(claude) == {"rice": ("out", "cupboard", None)}
+
+
+def test_a_pantry_change_that_is_refused_changes_nothing(claude: Claude, caplog) -> None:
+    caplog.set_level(logging.DEBUG)
+    good = {"name": "truffle", "place": "fridge"}
+    twice = claude.fails("update_pantry", set=[good, {"name": "Truffle", "state": "low"}])
+    assert "Nothing was changed. Name each item only once." in twice
+    assert "note" in claude.fails("update_pantry", set=[good | {"note": "x" * 101}])
+    assert "place" in claude.fails("update_pantry", set=[good | {"place": "garage"}])
+    many = [{"name": f"item {n}", "place": "cupboard"} for n in range(300)]
+    claude("update_pantry", set=many)
+    assert "at most 300 items" in claude.fails("update_pantry", set=[good])
+    assert len(pantry_of(claude)) == 300
+    assert "truffle" not in caplog.text and "item 7" not in caplog.text
+
+
+def test_the_fullest_pantry_fits_in_what_claude_takes(claude: Claude) -> None:
+    many = [
+        {"name": f"{n:03}" + "n" * 97, "place": "cupboard", "note": "x" * 100} for n in range(300)
+    ]
+    claude("update_pantry", set=many)
+    # Claude Code takes 25,000 tokens; a token is 3 characters or more in such text.
+    assert len(claude._call("get_pantry", {})[1]) < 90_000
