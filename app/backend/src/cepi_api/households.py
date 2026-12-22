@@ -1,11 +1,10 @@
 """Households: who is in the user's, inviting someone by email address, and leaving.
 
-Members read each other's recipes (`recipes.can_read`) and, through the MCP, food preferences.
+Members read each other's recipes (`recipes.can_read`) and, through the MCP, preferences.
 Both follow from `users.household_id` alone, so access begins and ends with it. So does access to
-what the household owns, its pantry (`pantry`), its meal plan (`plan`) and its shopping list
-(`shopping_items`): joining merges the person's own into them, and leaving leaves them behind. See
-docs/plans/households.md, docs/plans/pantry.md, docs/plans/meal-plan.md and
-docs/plans/shopping-list.md.
+what the household owns, its meal plan (`plan`) and its groceries (`groceries`): whoever joins uses
+the household's, and their own are gone; whoever leaves starts with empty ones. See
+docs/plans/households.md and docs/plans/simplify.md.
 """
 
 import uuid
@@ -13,16 +12,14 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, joinedload
 
 from cepi_api.auth import CurrentUser
 from cepi_api.db import get_session
-from cepi_api.log import Day
-from cepi_api.models import Household, HouseholdInvitation, PantryItem, PlannedMeal, User
+from cepi_api.models import Household, HouseholdInvitation, User
 from cepi_api.people import email_address, member_name, public_name
-from cepi_api.shopping_items import bring_along
 
 router = APIRouter(prefix="/api")
 
@@ -161,8 +158,8 @@ def withdraw(invitation_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Hous
 @router.delete("/household/members/{member_id}")
 def remove_member(member_id: uuid.UUID, user: CurrentUser, db: DbSession) -> HouseholdInfo:
     """Takes a member out of the user's household, or the user themself, who leaves that way. They
-    go on in a household of their own, with an empty pantry, meal plan and shopping list. Fine when
-    they are already gone."""
+    go on in a household of their own, with an empty meal plan and no groceries. Fine when they are
+    already gone."""
     _lock(db, user)
     members = _members(db, user.household_id)
     leaving = next((member for member in members if member.id == member_id), None)
@@ -223,17 +220,11 @@ def list_received_invitations(user: CurrentUser, db: DbSession) -> list[Received
     ]
 
 
-class Acceptance(BaseModel):
-    today: Day = Field(description="The calendar date where the user is.")
-
-
 @router.post("/invitations/{invitation_id}/accept")
-def accept(
-    invitation_id: uuid.UUID, acceptance: Acceptance, user: CurrentUser, db: DbSession
-) -> HouseholdInfo:
-    """Moves the user into the household. Theirs, where they were alone, is gone then, with the
-    invitations they had sent. Their pantry comes along, except for what the household has too, and
-    so do the meals they planned from today on and what is on their shopping list."""
+def accept(invitation_id: uuid.UUID, user: CurrentUser, db: DbSession) -> HouseholdInfo:
+    """Moves the user into the household. Theirs, where they were alone, is gone then, with its
+    meal plan, its groceries and the invitations they had sent. What is the person's own stays:
+    recipes, preferences, log and targets."""
     _lock(db, user)
     invitation = _find_received(db, user, invitation_id)
     left = user.household_id
@@ -241,24 +232,6 @@ def accept(
         raise HouseholdError(
             "You are in a household with others. Leave it first, in Settings, to accept this."
         )
-    bring_along(db, left, invitation.household_id, acceptance.today)
-    theirs = select(PantryItem.name).where(PantryItem.household_id == invitation.household_id)
-    db.execute(
-        update(PantryItem)
-        .where(PantryItem.household_id == left, PantryItem.name.not_in(theirs))
-        .values(household_id=invitation.household_id)
-        .execution_options(synchronize_session=False)
-    )
-    db.execute(
-        update(PlannedMeal)
-        .where(
-            PlannedMeal.household_id == left,
-            PlannedMeal.day >= acceptance.today,
-            PlannedMeal.removed_at.is_(None),
-        )
-        .values(household_id=invitation.household_id)
-        .execution_options(synchronize_session=False)
-    )
     user.household_id = invitation.household_id
     db.delete(invitation)
     db.flush()

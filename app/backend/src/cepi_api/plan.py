@@ -2,8 +2,9 @@
 
 It is one running calendar. A meal is a recipe, with the servings to cook or as leftovers, or free
 text. The API's routes and the MCP's tools call the same functions. What happens to a plan when
-someone joins or leaves is in `households`; logging a meal is the log's own work (`log`), and the
-plan never knows of it. See docs/plans/meal-plan.md.
+someone joins or leaves is in `households`; adding what meals need to the groceries is in
+`grocery_needs`. Logging a meal is the log's own work (`log`), and the plan never knows of it.
+See docs/plans/meal-plan.md.
 """
 
 import uuid
@@ -23,7 +24,7 @@ from cepi_api.households import hold_household_alone
 from cepi_api.ingredients import WRITE_CONFIG, Storable
 from cepi_api.log import Day, LinkedRecipe
 from cepi_api.models import PlannedMeal, Recipe, User
-from cepi_api.recipes import RecipeNutrition, can_read, is_in_household, nutrition_of
+from cepi_api.recipes import RecipeNutrition, can_read, nutrition_of
 from cepi_api.saving import MAX_SERVINGS
 
 router = APIRouter(prefix="/api/plan")
@@ -53,7 +54,7 @@ class NotInHousehold(PlanError):
     def __init__(self, recipe_ids: Iterable[uuid.UUID]) -> None:
         super().__init__(
             "Only recipes of your household can be planned, and this one isn't, or it is gone. "
-            "If someone shares it with you, save a copy first and plan that."
+            "If you have its public link, save a copy first and plan that."
         )
         self.recipe_ids = sorted(recipe_ids)
 
@@ -211,7 +212,7 @@ def _meals(user: User):
     """Meals, each with its recipe if this person can read it. The caller says which meals."""
     return (
         select(PlannedMeal, Recipe)
-        .outerjoin(Recipe, and_(Recipe.id == PlannedMeal.recipe_id, can_read(user)))
+        .outerjoin(Recipe, and_(Recipe.id == PlannedMeal.recipe_id, can_read(user.id)))
         .order_by(PlannedMeal.created_at, PlannedMeal.id)
     )
 
@@ -261,7 +262,7 @@ def _hold_recipes(
         return {}
     found = db.scalars(
         select(Recipe)
-        .where(Recipe.id.in_(recipe_ids), is_in_household(user.id))
+        .where(Recipe.id.in_(recipe_ids), can_read(user.id))
         .order_by(Recipe.id)
         .with_for_update(read=True, key_share=True, of=Recipe)
         .execution_options(populate_existing=True)
@@ -273,6 +274,8 @@ def _hold_recipes(
 
 
 def _plan_recipe(meal: PlannedMeal, recipe: Recipe) -> None:
+    if meal.recipe_id != recipe.id:
+        meal.in_groceries = False
     meal.title = recipe.title
     meal.recipe_id = recipe.id
     meal.from_recipe = True
@@ -302,7 +305,7 @@ def _set_portions(
     elif meal.servings is None:
         with db.no_autoflush:  # the meal isn't complete yet
             meal.servings = db.scalar(
-                select(Recipe.servings).where(Recipe.id == meal.recipe_id, can_read(user))
+                select(Recipe.servings).where(Recipe.id == meal.recipe_id, can_read(user.id))
             )
         if meal.servings is None:
             raise PlanError("Say how many servings to cook. Nothing was changed.")
@@ -323,6 +326,7 @@ def _change_meal(
         meal.title = change.text
         meal.recipe_id = None
         meal.from_recipe = False
+        meal.in_groceries = False
         meal.servings = None
         meal.leftovers = False
     elif change.recipe_id in recipes:
@@ -332,7 +336,7 @@ def _change_meal(
 
 
 def _check_room(db: Session, household_id: uuid.UUID, days: set[date]) -> None:
-    """Of the days that got a meal. Others can have more, after someone joined."""
+    """Of the days that got a meal. Others can have more, from when joining brought meals along."""
     full = db.scalar(
         select(PlannedMeal.day)
         .where(
@@ -403,6 +407,7 @@ def change_plan(db: Session, user: User, changes: PlanChanges) -> Changed:
             title=new.text,
             from_recipe=False,
             leftovers=False,
+            in_groceries=False,
             # In the order they were named.
             created_at=now + timedelta(microseconds=number),
         )

@@ -4,7 +4,9 @@ The API's routes and the MCP's tools call these. Each one takes the owner, touch
 recipes, and commits. See docs/plans/recipe-editor.md, Solution → API and save logic.
 """
 
+import json
 import uuid
+from collections.abc import Sequence
 from typing import Annotated, Self
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
@@ -44,6 +46,34 @@ class OutOfDate(Exception):
     """It was saved since the version that the change is based on. Nothing was written."""
 
 
+class RecipeTooLong(ValueError):
+    """A change would make the recipe too long. Nothing was written."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            f"The recipe would be too long: at most {MAX_CHARACTERS} characters altogether."
+        )
+
+
+Servings = Annotated[int, Field(strict=True, ge=1, le=MAX_SERVINGS)]
+Ingredients = Annotated[list[NewIngredientEntry], Field(min_length=1, max_length=MAX_LINES)]
+Instructions = Annotated[list[Paragraph], Field(min_length=1, max_length=100)]
+Notes = Annotated[list[Paragraph], Field(max_length=100)]
+
+_BOTH = PydanticCustomError(
+    "nutrition_and_removal", "Either set the nutrition or remove it, not both"
+)
+
+
+def _check_lines(entries: Sequence[NewIngredientEntry]) -> None:
+    if len(ingredient_rows(entries)) > MAX_LINES:
+        raise PydanticCustomError(
+            "too_many_lines",
+            "A recipe can have at most {max_lines} ingredient lines",
+            {"max_lines": MAX_LINES},
+        )
+
+
 class RecipeContent(BaseModel):
     """Everything a recipe says, as it is written. The descriptions say how to write one."""
 
@@ -59,10 +89,7 @@ class RecipeContent(BaseModel):
         "origin, or what makes it special. Empty when there is nothing to say.",
         examples=["A rich Roman pasta made with eggs, guanciale, and Pecorino — no cream."],
     )
-    servings: int = Field(
-        strict=True,
-        ge=1,
-        le=MAX_SERVINGS,
+    servings: Servings = Field(
         description="How many people the amounts feed as written: one whole number, not a range.",
     )
     prep_minutes: Minutes = Field(
@@ -75,23 +102,18 @@ class RecipeContent(BaseModel):
         "not include passive resting or cooling unless notable. 0 for no-cook recipes.",
         examples=[20, 75],
     )
-    ingredients: list[NewIngredientEntry] = Field(
-        min_length=1,
-        max_length=MAX_LINES,
+    ingredients: Ingredients = Field(
         description="Every ingredient in the order it is used. Recipes with distinct components "
         "group their lines instead of using one flat list.",
     )
-    instructions: list[Paragraph] = Field(
-        min_length=1,
-        max_length=100,
+    instructions: Instructions = Field(
         description="One step per item, without step numbers. Each step describes a single action "
         "or a tightly related set of actions. Include sensory cues (colour, texture, smell) to "
         "help the cook know when something is done. Mention temperatures and timings explicitly. "
         "Assume the reader is a competent home cook but not a professional.",
     )
-    notes: list[Paragraph] = Field(
+    notes: Notes = Field(
         default=[],
-        max_length=100,
         description="Left out when there is nothing to add. Anything that helps the cook succeed "
         "or adapt the recipe: substitutions for hard-to-find ingredients, make-ahead or storage "
         "instructions, common mistakes and how to avoid them, scaling advice if it does not scale "
@@ -106,12 +128,7 @@ class RecipeContent(BaseModel):
 
     @model_validator(mode="after")
     def _check_size(self) -> Self:
-        if len(ingredient_rows(self)) > MAX_LINES:
-            raise PydanticCustomError(
-                "too_many_lines",
-                "A recipe can have at most {max_lines} ingredient lines",
-                {"max_lines": MAX_LINES},
-            )
+        _check_lines(self.ingredients)
         if len(self.model_dump_json()) > MAX_CHARACTERS:
             raise PydanticCustomError(
                 "recipe_too_long",
@@ -138,16 +155,61 @@ class RecipeChange(RecipeContent):
     @model_validator(mode="after")
     def _check_removal(self) -> Self:
         if self.remove_nutrition and self.nutrition is not None:
-            raise PydanticCustomError(
-                "nutrition_and_removal", "Either set the nutrition or remove it, not both"
-            )
+            raise _BOTH
         return self
 
 
-def ingredient_rows(content: RecipeContent) -> list[RecipeIngredient]:
+class RecipePatch(BaseModel):
+    """What to change in a saved recipe. Send only the parts that change; the rest stays. Each part
+    is written like in a new recipe."""
+
+    model_config = WRITE_CONFIG
+
+    title: Title | None = None
+    description: Description | None = None
+    servings: Servings | None = Field(
+        default=None, description="Changing it doesn't scale the ingredient lines: send those too."
+    )
+    prep_minutes: Minutes | None = None
+    cook_minutes: Minutes | None = None
+    ingredients: Ingredients | None = Field(
+        default=None, description="All lines as they should be, also those that stay."
+    )
+    instructions: Instructions | None = Field(
+        default=None, description="All steps as they should be, also those that stay."
+    )
+    notes: Notes | None = Field(
+        default=None, description="All notes as they should be; an empty list removes them."
+    )
+    nutrition: Nutrition | None = Field(
+        default=None,
+        description="Your estimate for one serving of the recipe as it is after this change. "
+        "Sending the values it already has confirms them. Always send it when the ingredients or "
+        "servings change; without it the values it has are marked as outdated.",
+    )
+    remove_nutrition: bool = Field(
+        default=False,
+        description="True takes the nutrition out of the recipe, when the person asked for that.",
+    )
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.ingredients is not None:
+            _check_lines(self.ingredients)
+        if self.remove_nutrition and self.nutrition is not None:
+            raise _BOTH
+        return self
+
+    @property
+    def nutrition_confirmed(self) -> bool:
+        """Whoever sends values says that they are right for what this save says."""
+        return self.nutrition is not None
+
+
+def ingredient_rows(entries: Sequence[NewIngredientEntry]) -> list[RecipeIngredient]:
     """The recipe's lines as table rows, in order; groups become each line's heading."""
     rows = []
-    for entry in content.ingredients:
+    for entry in entries:
         grouped = isinstance(entry, NewIngredientGroup)
         for line in entry.items if grouped else [entry]:
             rows.append(
@@ -169,15 +231,24 @@ def lock_recipe(db: Session, owner_id: uuid.UUID, recipe_id: uuid.UUID) -> Recip
     return recipe
 
 
-def _fill(recipe: Recipe, content: RecipeContent) -> None:
-    recipe.title = content.title
-    recipe.description = content.description
-    recipe.servings = content.servings
-    recipe.prep_minutes = content.prep_minutes
-    recipe.cook_minutes = content.cook_minutes
-    recipe.instructions = list(content.instructions)
-    recipe.notes = list(content.notes)
-    recipe.ingredients = ingredient_rows(content)
+_TEXT_AND_NUMBERS = (
+    "title",
+    "description",
+    "servings",
+    "prep_minutes",
+    "cook_minutes",
+    "instructions",
+    "notes",
+)
+
+
+def _fill(recipe: Recipe, content: RecipeContent | RecipePatch) -> None:
+    """Writes the parts that `content` has: a `RecipePatch` can leave some out."""
+    for field in _TEXT_AND_NUMBERS:
+        if (value := getattr(content, field)) is not None:
+            setattr(recipe, field, value)
+    if content.ingredients is not None:
+        recipe.ingredients = ingredient_rows(content.ingredients)
 
 
 def _set_nutrition(recipe: Recipe, nutrition: Nutrition) -> None:
@@ -195,7 +266,9 @@ def _nutrition_basis(recipe: Recipe) -> tuple:
     return recipe.servings, sorted(lines, key=repr)
 
 
-def _change_nutrition(recipe: Recipe, change: RecipeChange, *, basis_changed: bool) -> None:
+def _change_nutrition(
+    recipe: Recipe, change: RecipeChange | RecipePatch, *, basis_changed: bool
+) -> None:
     """The rule for every save: values that stay as they were while what they were estimated from
     changed are outdated, until someone changes or confirms them."""
     if change.remove_nutrition:
@@ -209,6 +282,24 @@ def _change_nutrition(recipe: Recipe, change: RecipeChange, *, basis_changed: bo
         recipe.nutrition_outdated = False
     elif basis_changed:
         recipe.nutrition_outdated = True
+
+
+def _length(recipe: Recipe) -> int:
+    """About how many characters it has as JSON, as for `MAX_CHARACTERS`."""
+    content = {field: getattr(recipe, field) for field in _TEXT_AND_NUMBERS}
+    lines = [
+        {
+            "group": line.group_name,
+            "item": line.item,
+            "amount": line.amount,
+            "amount_max": line.amount_max,
+            "unit": line.unit,
+            "note": line.note,
+            "optional": line.optional,
+        }
+        for line in recipe.ingredients
+    ]
+    return len(json.dumps([content, lines], ensure_ascii=False, separators=(",", ":")))
 
 
 def _add(db: Session, recipe: Recipe) -> Recipe:
@@ -266,12 +357,12 @@ def update_recipe(
     db: Session,
     owner_id: uuid.UUID,
     recipe_id: uuid.UUID,
-    change: RecipeChange,
+    change: RecipeChange | RecipePatch,
     *,
     version: int | None = None,
 ) -> Recipe:
-    """Replace the recipe's whole content. Its code and photo stay, and so does its nutrition when
-    the change doesn't mention it (`_change_nutrition`).
+    """Replace the recipe's whole content, or with a `RecipePatch` the parts it has. The code and
+    photo stay, and so does the nutrition when the change doesn't mention it (`_change_nutrition`).
 
     With `version`, only if that is still the recipe's version; raises `OutOfDate` otherwise.
     """
@@ -279,32 +370,20 @@ def update_recipe(
     if version is not None and version != recipe.version:
         raise OutOfDate
     basis = _nutrition_basis(recipe)
-    # The old lines go first: a new line in an old one's position would otherwise be merged with it.
-    recipe.ingredients = []
-    db.flush()
+    length = _length(recipe)
+    if change.ingredients is not None:
+        # The old lines go first: a new line in an old one's position would otherwise be merged
+        # with it.
+        recipe.ingredients = []
+        db.flush()
     _fill(recipe, change)
+    # Several changes of parts can add up.
+    if isinstance(change, RecipePatch) and _length(recipe) > max(length, MAX_CHARACTERS):
+        db.rollback()
+        raise RecipeTooLong
     _change_nutrition(recipe, change, basis_changed=_nutrition_basis(recipe) != basis)
     recipe.version += 1
     recipe.updated_at = func.now()  # also when only the lines changed
-    db.commit()
-    return recipe
-
-
-def set_nutrition(
-    db: Session,
-    owner_id: uuid.UUID,
-    recipe_id: uuid.UUID,
-    nutrition: Nutrition,
-    *,
-    version: int,
-) -> Recipe:
-    """Set only the recipe's nutrition, as estimated from what the recipe says in this version, so
-    it isn't outdated afterwards. Raises `OutOfDate` when that isn't the recipe's version."""
-    recipe = lock_recipe(db, owner_id, recipe_id)
-    if version != recipe.version:
-        raise OutOfDate
-    _set_nutrition(recipe, nutrition)
-    recipe.version += 1
     db.commit()
     return recipe
 

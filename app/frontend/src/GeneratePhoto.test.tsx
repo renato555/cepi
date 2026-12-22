@@ -12,7 +12,6 @@ function soup(changes: Partial<PhotoGeneration> | null, image_url: string | null
     id: '00000000-0000-4000-8000-000000000001',
     address: 'soup-k3v9x2',
     mine: true,
-    in_household: true,
     owner_name: 'Ana',
     title: 'Soup',
     description: '',

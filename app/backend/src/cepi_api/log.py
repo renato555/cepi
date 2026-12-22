@@ -7,11 +7,12 @@ which works while the person can read the recipe. See docs/plans/nutrition.md.
 
 import uuid
 from collections.abc import Iterable, Sequence
-from datetime import date, timedelta
-from typing import Annotated
+from datetime import UTC, date, datetime, timedelta
+from typing import Annotated, NamedTuple, Self
 
 from fastapi import APIRouter, Depends, status
-from pydantic import AfterValidator, BaseModel, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
+from pydantic_core import PydanticCustomError
 from sqlalchemy import and_, func, select
 from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.orm import Session
@@ -45,6 +46,8 @@ DbSession = Annotated[Session, Depends(get_session)]
 MAX_SERVINGS_EATEN = 20
 MAX_TARGET = 20_000
 WEEK = 7
+# How many entries one call can add, change or delete.
+MAX_CHANGES = 50
 # How many different names the app gets to suggest from.
 RECENT = 200
 
@@ -116,14 +119,20 @@ class EntryChange(BaseModel):
     )
 
 
+class NamedEntryChange(EntryChange):
+    """What to correct in one entry of the log; what is left out stays."""
+
+    id: uuid.UUID = Field(description="The entry's id, from the log.")
+
+
 def _readable_recipe(db: Session, user: User, recipe_id: uuid.UUID) -> Recipe:
-    recipe = db.scalar(select(Recipe).where(Recipe.id == recipe_id, can_read(user)))
+    recipe = db.scalar(select(Recipe).where(Recipe.id == recipe_id, can_read(user.id)))
     if recipe is None:
         raise RecipeNotFound
     return recipe
 
 
-def add_entry(db: Session, user: User, new: NewEntry) -> LogEntry:
+def _add(db: Session, user: User, new: NewEntry) -> LogEntry:
     """Log it. Raises `RecipeNotFound` when the person can't read the recipe."""
     entry = LogEntry(user_id=user.id, day=new.day)
     if new.recipe_id is None:
@@ -146,7 +155,6 @@ def add_entry(db: Session, user: User, new: NewEntry) -> LogEntry:
         eaten = values_of(new.nutrition) if new.nutrition else each(recipe, lambda v: v * servings)
         write_values(entry, eaten)
     db.add(entry)
-    db.commit()
     return entry
 
 
@@ -161,7 +169,7 @@ def _lock_entry(db: Session, user: User, entry_id: uuid.UUID) -> LogEntry:
     return entry
 
 
-def change_entry(db: Session, user: User, entry_id: uuid.UUID, change: EntryChange) -> LogEntry:
+def _change(db: Session, user: User, entry_id: uuid.UUID, change: EntryChange) -> LogEntry:
     entry = _lock_entry(db, user, entry_id)
     if change.servings is not None:
         if entry.servings is None:
@@ -179,6 +187,17 @@ def change_entry(db: Session, user: User, entry_id: uuid.UUID, change: EntryChan
         entry.day = change.day
     if change.name is not None:
         entry.name = change.name
+    return entry
+
+
+def add_entry(db: Session, user: User, new: NewEntry) -> LogEntry:
+    entry = _add(db, user, new)
+    db.commit()
+    return entry
+
+
+def change_entry(db: Session, user: User, entry_id: uuid.UUID, change: EntryChange) -> LogEntry:
+    entry = _change(db, user, entry_id, change)
     db.commit()
     return entry
 
@@ -186,6 +205,54 @@ def change_entry(db: Session, user: User, entry_id: uuid.UUID, change: EntryChan
 def delete_entry(db: Session, user: User, entry_id: uuid.UUID) -> None:
     db.delete(_lock_entry(db, user, entry_id))
     db.commit()
+
+
+class LogChanges(BaseModel):
+    """Changes to some entries; all others stay as they are."""
+
+    model_config = WRITE_CONFIG
+
+    add: list[NewEntry] = Field(default=[], max_length=MAX_CHANGES)
+    change: list[NamedEntryChange] = Field(default=[], max_length=MAX_CHANGES)
+    delete: list[uuid.UUID] = Field(default=[], max_length=MAX_CHANGES)
+
+    @model_validator(mode="after")
+    def _check_ids(self) -> Self:
+        ids = [change.id for change in self.change] + self.delete
+        if len(set(ids)) < len(ids):
+            raise PydanticCustomError("entry_twice", "Name each entry only once")
+        return self
+
+
+class ChangedLog(NamedTuple):
+    added: list[LogEntry]
+    changed: list[LogEntry]
+    deleted: list[uuid.UUID]
+    not_found: list[uuid.UUID]
+
+
+def change_log(db: Session, user: User, changes: LogChanges) -> ChangedLog:
+    """Makes all the changes, except to entries that aren't there. When one isn't possible, it
+    raises what the functions above raise, and makes none."""
+    done = ChangedLog([], [], [], [])
+    for change in changes.change:
+        try:
+            done.changed.append(_change(db, user, change.id, change))
+        except EntryNotFound:
+            done.not_found.append(change.id)
+    for entry_id in changes.delete:
+        try:
+            db.delete(_lock_entry(db, user, entry_id))
+            done.deleted.append(entry_id)
+        except EntryNotFound:
+            done.not_found.append(entry_id)
+    now = datetime.now(UTC)
+    for number, new in enumerate(changes.add):
+        entry = _add(db, user, new)
+        entry.created_at = now + timedelta(microseconds=number)  # in the order they were named
+        done.added.append(entry)
+    db.commit()
+    return done
 
 
 # --- targets --------------------------------------------------------------------------------------
@@ -277,7 +344,7 @@ def _entries(user: User):
     """The person's entries, each with its recipe if they can read it."""
     return (
         select(LogEntry, Recipe)
-        .outerjoin(Recipe, and_(Recipe.id == LogEntry.recipe_id, can_read(user)))
+        .outerjoin(Recipe, and_(Recipe.id == LogEntry.recipe_id, can_read(user.id)))
         .where(LogEntry.user_id == user.id)
     )
 

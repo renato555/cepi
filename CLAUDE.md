@@ -2,17 +2,19 @@
 
 ## What is CEPI?
 
-CEPI is a meal planning and recipe tool used through **Claude Code**. Project skills cover brainstorming
-meals, planning the week and building shopping lists. Store MCPs in `store-mcps/` let Claude
-search a grocery shop and fill its cart.
+CEPI makes planning meals and buying for them easy: plan the week, get one groceries list, buy. It is a web app
+and an MCP, so that Claude can do the same in a conversation. How Claude plans meals is in the MCP's instructions,
+so that every Claude app does it; there are no skills for it. Store MCPs in `store-mcps/` let Claude search a grocery
+shop and fill its cart; nothing here needs one.
 
 Core goals:
-- Make **weekly meal brainstorming** fast and low-effort
-- **Minimize time in the market** with shopping lists matched to real store products and prices
+- Make **planning the week** fast and low-effort
+- **Minimize time in the market** with one list of what the planned meals need and isn't at home
+- Help a person eat for their own **targets**, such as enough protein
 - Keep recipes in a consistent, searchable format in the app's database
 
-The CEPI web app and the CEPI MCP, which gives Claude the person's recipes, food preferences, pantry, meal
-plan and food log, live in `app/` (see **App** below). Hosting, the shopping list and more come as epics
+The CEPI web app and the CEPI MCP, which gives Claude the person's recipes, preferences, meal plan,
+groceries and food log, live in `app/` (see **App** below). Hosting and more come as epics
 (`docs/plans/roadmap.md`).
 
 ---
@@ -23,16 +25,18 @@ Recipes live only in the app's database. There are no recipe files. The web app 
 detail page) and is where they are corrected, shared and deleted: **Edit**, **Share** and **Delete** on a
 recipe's page. It has no way to add one; that is what the CEPI MCP is for.
 
-A recipe belongs to one person, and only they change it. **Share** lets others read it live: a person, by
-email address (they find it under **Shared with you**), or anyone, by a public link that can be turned
-off. A reader can **save a copy**, which is their own recipe from then on. Every way to read a recipe or
-its photo goes through `can_read` in `cepi_api/recipes.py` or a link's token in `cepi_api/sharing.py`.
+A recipe belongs to one person, and only they change it. Their household reads it, and with **Share** anyone
+can, by a public link that can be turned off. A reader who is signed in can **save a copy**, which is their own
+recipe from then on. Every way to read a recipe or its photo goes through `can_read` in `cepi_api/recipes.py` or
+a link's token in `cepi_api/sharing.py`.
 
 People who cook together form a **household**: one invites the other's email address in Settings, and they
 accept in the app. Its members read all of each other's recipes, in one list with a "just mine" filter,
-and their Claudes read each other's food preferences; changing stays with the owner. Everyone is always in
-exactly one household, alone at first (`users.household_id`), and the pantry, the meal plan and the
-shopping list belong to it. Only `cepi_api/households.py` changes who is in which, under its lock.
+and their Claudes read each other's preferences; changing stays with the owner. Everyone is always in
+exactly one household, alone at first (`users.household_id`), and the meal plan and the groceries belong to it.
+Whoever joins uses the household's: their own plan and groceries are deleted, and the app says so before they
+accept. Whoever leaves starts with empty ones. Recipes, preferences, food log and targets always stay the
+person's own. Only `cepi_api/households.py` changes who is in which, under its lock.
 
 A recipe's address is `/recipes/<readable title>-<code>`; only the code counts (`cepi_api/addresses.py`).
 
@@ -51,92 +55,81 @@ save follows one rule (`_change_nutrition` in `saving.py`): values that stay the
 lines or servings change are marked outdated until someone changes or confirms them; a save that doesn't
 mention them keeps them.
 
-**The CEPI MCP** (server name `cepi`) finds, reads, adds and changes recipes, sets their nutrition, starts
-generated photos, reads and changes the person's food preferences, one markdown text that the app's Settings
-page edits too, reads and changes the household's pantry, meal plan and shopping list, and keeps the person's food log and
-targets (below). It can't delete or share recipes. It also reads the recipes and preferences of the other members of
-the person's household, and says whose they are, but can't change them; recipes shared from outside the
-household it doesn't see.
+**The CEPI MCP** (server name `cepi`) has 14 tools. `get_overview` reads what a suggestion needs in one call:
+everyone's preferences, the groceries, the planned days and the person's own targets. The others find, read, add and
+change recipes (`update_recipe` changes only the parts that are sent, nutrition included) and start generated photos;
+change the person's preferences, one markdown text that the app's Settings page edits too; change the household's
+meal plan and groceries, and add what planned days need; and keep the person's food log and targets. It can't delete
+or share recipes. It also reads the recipes and preferences of the other members of the person's household, and says
+whose they are, but can't change them. What it tells Claude at the start (`_INSTRUCTIONS` in `cepi_api/mcp_server.py`)
+is cut off at 4,096 characters.
 Create or change something only when the user asked for it, then give the link. The command that connects
 it is on the Settings page (click your name in the app). Without it a recipe agreed in a conversation
 stays there.
 
-Recipe content (titles, ingredient lines, photos), preferences, food logs and targets, what is in a pantry,
-a meal plan or a shopping list, the email addresses recipes are shared with or households invite, and the tokens of share links never go into
-git or logs.
+Recipe content (titles, ingredient lines, photos), preferences, food logs and targets, what is in a meal plan or the
+groceries, the email addresses households invite, and the tokens of share links never go into git or logs.
 
 ---
 
 ## Food log
 
 Each person has a log of what they ate, on the app's **Food log** page, and optional daily targets, under
-Settings. Both are personal health data: only their owner reads or changes them, whatever is shared and
-whoever is in their household.
-Entries come from a recipe's page or a planned meal (**Ate this**), are typed in, or are sent by Claude
-(`add_log_entry`, only when asked). An entry keeps its own numbers when its recipe changes or goes; the link to the recipe works
-while `can_read` allows it. A value nobody knows stays unknown, and totals with one say they are incomplete.
-Days are calendar dates sent by the browser or Claude; the server never works out what "today" is.
-`cepi_api/log.py` has the rules and the routes, `cepi_api/nutrition.py` the four values.
+Settings. Both are personal health data: only their owner reads or changes them, whatever is shared and whoever
+is in their household. Entries come from a recipe's page or a planned meal (**Ate this**), are typed in, or are
+sent by Claude (`update_log`, only when asked). An entry keeps its own numbers when its recipe changes or goes;
+the link to the recipe works while `can_read` allows it. A value nobody knows stays unknown, and totals with one
+say they are incomplete. Days are calendar dates sent by the browser or Claude; the server never works out what
+"today" is. `cepi_api/log.py` has the rules and the routes, `cepi_api/nutrition.py` the four values.
 
----
-
-## Pantry
-
-What the household has at home: items that are in stock, low or out ("low" and "out" mean buy again), each
-in the fridge, freezer or cupboard, with an optional short note and no amounts. Every member changes it, on
-the app's **Pantry** page or through Claude (`get_pantry`, `update_pantry`). An item goes by its name, written
-like a recipe's `item`, and is in a pantry once.
-
-`cepi_api/pantry.py` has the rules and does every write. A change takes `households.hold_household_alone`
-first, so that it lands in the household the person is in at that moment and other changes to that household's
-things wait; use that for anything else a household will own. Joining merges the person's pantry into the household's, whose version of an item wins; leaving starts
-an empty one. Both happen in `households.py`.
-
-Read the pantry before suggesting meals. Change it when the user says what changed; otherwise offer it and
-wait for a yes.
+Claude works out targets with the person: it asks what it needs to know (goal, weight, height, age, sex, training),
+proposes the four values with its reasoning, and saves them after a yes (`set_targets`). How is in the MCP's
+instructions, so that every Claude app does it. CEPI calculates nothing and keeps only the four values. The answers
+are never saved, also not in the preferences, which the household's other Claudes read.
 
 ---
 
 ## Meal plan
 
 What the household plans to eat: one running calendar with any number of meals on a day, on the app's **Meal
-plan** page, by week, or through Claude (`get_meal_plan`, `update_meal_plan`). A meal has an optional label
+plan** page, by week, or through Claude (`get_overview`, `update_meal_plan`). A meal has an optional label
 (breakfast, lunch, dinner, snack) and is a recipe of someone in the household with the servings to cook,
 leftovers of one (nothing is cooked or bought), or free text. Every member changes it.
 
-`cepi_api/plan.py` has the rules and does every write except joining and leaving, which are in
-`households.py`. A recipe in the plan is a link that `can_read` decides about; the meal keeps its title when
-the recipe goes. A removed meal is only marked, and kept for about an hour so that removing can be undone:
-every query of meals has to leave those out. Joining brings the person's meals from that day on along
-(whoever accepts sends their date), leaving starts an empty plan. The plan says how much is cooked; each
-person logs their own portion, and the plan never shows that they did.
+`cepi_api/plan.py` has the rules and does every write. A recipe in the plan is a link that `can_read` decides
+about; the meal keeps its title when the recipe goes. A removed meal is only marked, and kept for about an hour
+so that removing can be undone: every query of meals has to leave those out. The plan says how much is cooked;
+each person logs their own portion, and the plan never shows that they did.
 
 Read what is planned before planning days. Change it when the user asks or agrees, and ask before replacing
 meals that are there.
 
 ---
 
-## Shopping list
+## Groceries
 
-What the household has to buy, on the app's **Shopping list** page, made for a phone in the store, or through
-Claude. An item goes by its name, like in the pantry, and is on the list once, with one amount per unit (never
-converted), an optional note, a shop section and a tick. The list knows no products, prices or stores.
+What the household has to buy and what it has at home, on the app's **Groceries** page, made for a phone in the
+shop, or through Claude (`get_overview`, `update_groceries`). An item goes by its name, written like a recipe's
+`item`, and is there once: either **to buy**, with one amount per unit (they add up, never converted), or **at home**,
+without amounts. It has an optional note, a shop section, and the day it last changed. Used up means it is to buy,
+bought means it is at home; what shouldn't be bought again is removed, with undo. Groceries know no products, prices
+or stores.
 
-It is filled by hand, from a recipe's page, from days of the meal plan, and by the pantry: what is marked low or
-out goes on it by itself. What is in stock or optional is shown before adding and only added when selected. The
-list remembers which meals it covers and what each asked for: adding the same days again changes nothing, and
-when such a meal changes, the list says so and follows when someone asks. **Done shopping** puts what is ticked
-in the pantry as in stock; where something new goes, or that it stays out, is remembered, like a changed section.
+They are filled by hand, from a recipe's page, and from days of the meal plan: what those need is shown first, and
+what is at home or optional is only added when selected. A meal remembers only that it was added, so the same days
+add nothing twice; another recipe on it counts as not added. Later changes of the plan leave the groceries alone.
+A tick in the shop moves an item to what is at home at once; it stays in sight for a few hours, and unticking brings
+its amounts back.
 
-`cepi_api/shopping_items.py` has the rules for what is on the list and how much, `cepi_api/shopping.py` the routes
-and the rest, `cepi_api/sections.py` the built-in table of sections. Every change takes
-`households.hold_household_alone`. An item's `version` goes up when more of it is needed; a tick names the item's
-id and version, so one that arrives late can't hide that. The page keeps ticks in the browser until they are
-sent (`app/frontend/src/shopping-store.ts`). Joining adds the person's list to the household's, leaving starts
-an empty one (`households.py`).
+`cepi_api/groceries.py` has the rules, the routes and every write, `cepi_api/grocery_needs.py` what meals and recipes
+need, `cepi_api/sections.py` the built-in table of sections. Every change takes `households.hold_household_alone`
+first, so that it lands in the household the person is in at that moment and other changes to that household's things
+wait; use that for anything else a household will own. An item's `version` goes up when more of it is needed; a tick
+names the item's id and version, so one that arrives late can't hide that. The page keeps ticks in the browser until
+they are sent (`app/frontend/src/groceries-store.ts`).
 
-Read the list with `get_shopping_list`. Change it when the user asks or agrees. A filled cart is not bought yet:
-`finish_shopping` is for when they say what they bought.
+Read the groceries before suggesting meals. Change them when the user says what changed or agrees. A filled cart is not
+bought yet.
 
 ---
 
@@ -154,8 +147,8 @@ When working with store data:
 - Product names are Croatian. Translate ingredient names before searching
 - Search for all ingredients in one call where the tool allows it
 - Prices are in EUR
-- For the household's shopping list, read it from CEPI, show the products with prices, and fill the cart after a
-  yes
+- For the household's groceries, read what is to buy from CEPI, show the products with prices, and fill the cart after
+  a yes
 - Never place an order. The user checks out in the store's own app or site
 
 ---
@@ -166,10 +159,6 @@ When working with store data:
 cepi/
 ├── .claude/
 │   └── skills/                     # Project skills (Claude Code slash commands)
-│       ├── meal/SKILL.md           # /meal — single meal brainstorm
-│       ├── week/SKILL.md           # /week — weekly meal plan
-│       ├── market-check/SKILL.md   # /market-check — ingredient availability & prices
-│       ├── shopping-list/SKILL.md  # /shopping-list — generate a shopping list
 │       ├── nanobanana/             # /nanobanana — Gemini image generation (needs GEMINI_API_KEY)
 │       ├── dev-start/              # /dev-start — run the app; create, list, stop, delete environments
 │       │   ├── SKILL.md
@@ -229,8 +218,13 @@ does the work and keeps a git-ignored registry in `.dev/environments.json`.
 
 ## Preferences
 
+A person's preferences are what Claude remembers about them: what they like and can't eat, who eats, how they plan
+and cook. They are one text that the person reads and corrects in Settings. Claude offers to add what lasts and saves
+it after a yes; they go before the general planning advice in the MCP's instructions. The household's Claudes read
+them, so targets, body details and other private things stay out.
+
 Who the meals are for and any dietary needs are personal, so they are not stored in this repository.
-They are in the user's CEPI preferences (`get_preferences`), next to those of the others in their
+They are in the user's CEPI preferences (`get_overview`), next to those of the others in their
 household. Use what you know about the user besides, and
 ask when it is not clear.
 
@@ -264,5 +258,5 @@ See `docs/plans/README.md`.
 - **Always narrate your thinking** before taking actions — explain what you're about to do and why before calling tools.
 - **When asking the user questions, always use the `AskUserQuestion` tool** — never ask questions as plain text.
 - When brainstorming a meal, ask clarifying questions first (protein, cook time, dietary constraints, what's in the fridge).
-- When generating a shopping list, match items to store products with a store MCP and show prices.
+- When a store MCP is connected, offer to match what is to buy to its products and show prices.
 - When planning the week, prioritize ingredient reuse across meals to minimize shopping.

@@ -2,7 +2,7 @@
 
 import pytest
 from fastapi.testclient import TestClient
-from helpers import make_recipe, signed_in_client
+from helpers import live_together, make_recipe, signed_in_client
 
 from cepi_api.main import app
 from cepi_api.models import User
@@ -128,12 +128,12 @@ def test_values_are_kept_to_one_decimal_and_compared_like_that(stew: Stew) -> No
 def test_readers_the_link_and_copies_have_it_with_the_mark(ana: User, ben: User, stew) -> None:
     stew.save(servings=2)
     url = f"/api/recipes/{stew.id}"
-    stew.client.post(f"{url}/sharing/people", json={"email": "ben@example.com"})
+    live_together(ana, ben)
     link = stew.client.post(f"{url}/sharing/link").json()["link"]
     public = "/api/shared/" + link.rsplit("/", 1)[1]
     bens = signed_in_client(ben)
 
-    [card] = bens.get("/api/shared-with-me").json()
+    [card] = bens.get("/api/recipes").json()
     assert card["nutrition"] == OUTDATED
     assert bens.get(f"/api/recipes/{card['address']}").json()["nutrition"] == OUTDATED
     assert TestClient(app).get(public).json()["nutrition"] == OUTDATED

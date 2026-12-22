@@ -208,31 +208,6 @@ button,
 
 /* Gallery */
 
-.tabs {
-  display: flex;
-  gap: 1.5rem;
-  border-bottom: 1px solid var(--line);
-  margin-bottom: 1.25rem;
-}
-
-.tabs a {
-  padding: 0.5rem 0;
-  margin-bottom: -1px;
-  border-bottom: 2px solid transparent;
-  color: var(--muted);
-  text-decoration: none;
-  font-weight: 600;
-}
-
-.tabs a:hover {
-  color: inherit;
-}
-
-.tabs a[aria-current='page'] {
-  color: inherit;
-  border-bottom-color: var(--accent);
-}
-
 .list-bar {
   display: flex;
   flex-wrap: wrap;
@@ -268,126 +243,96 @@ button,
   font-weight: 600;
 }
 
-/* Pantry */
+/* Groceries */
 
-.pantry {
+.groceries {
   max-width: 48rem;
   /* Room below the last item for the offer to undo. */
   padding-bottom: 6rem;
 }
 
-.pantry h1 {
+.gallery h1,
+.groceries h1 {
   font-size: 1.8rem;
   line-height: 1.2;
   margin: 0 0 1.25rem;
 }
 
-.pantry-add {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 9rem auto;
-  align-items: end;
-  gap: 0.6rem;
-}
-
-.pantry button {
+.groceries button {
   min-height: 2.75rem;
 }
 
-.pantry button:disabled {
+.groceries button:disabled {
   opacity: 0.4;
   cursor: default;
 }
 
-.pantry-add + .hint {
+.groceries .filter button {
+  flex: 1 1 0;
+}
+
+.grocery-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5.5rem 6.5rem auto;
+  align-items: end;
+  gap: 0.6rem;
+  margin-top: 1.25rem;
+}
+
+.grocery-add.at-home {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.grocery-add + .hint {
   margin: 0.3rem 0 0;
 }
 
-.pantry .list-bar {
-  align-items: end;
-  margin: 1.75rem 0 1rem;
+.grocery-actions {
+  margin: 1rem 0 0;
 }
 
-.pantry .list-bar .field {
-  flex: 1 1 12rem;
+.grocery-search {
+  margin-top: 1.25rem;
 }
 
-.pantry-place h2 {
+.grocery-section h2 {
   font-size: 1.1rem;
   margin: 1.75rem 0 0.25rem;
 }
 
-.pantry-items {
+.grocery-section > .hint {
+  margin: 0;
+}
+
+.grocery-list {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.pantry-items > li {
+.grocery-list > li {
   border-bottom: 1px solid var(--line);
   padding: 0.6rem 0;
 }
 
-.pantry-item {
+.grocery {
   display: flex;
   align-items: center;
   gap: 0.6rem;
 }
 
-.pantry-text {
+.grocery > button {
+  flex: none;
+}
+
+.grocery-text {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.pantry-text p {
+.grocery-text p {
   margin: 0;
-}
-
-.states {
-  display: flex;
-  flex: none;
-}
-
-.states button {
-  border-radius: 0;
-  margin-left: -1px;
-}
-
-.states button:first-child {
-  border-radius: 0.5rem 0 0 0.5rem;
-  margin-left: 0;
-}
-
-.states button:last-child {
-  border-radius: 0 0.5rem 0.5rem 0;
-}
-
-.states button[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-  font-weight: 600;
-}
-
-.states button[aria-pressed='true'][data-state='low'] {
-  background: light-dark(#ffe2a8, #6b4a00);
-}
-
-.states button[aria-pressed='true'][data-state='out'] {
-  background: light-dark(#f8cfcb, #7a2620);
-}
-
-.pantry-edit {
-  display: grid;
-  grid-template-columns: 9rem minmax(0, 1fr);
-  gap: 0.6rem;
-  margin-top: 0.6rem;
-}
-
-.pantry-edit .row-actions {
-  grid-column: 1 / -1;
-}
-
-.pantry-edit .row-actions button:last-child {
-  margin-left: auto;
 }
 
 .undo {
@@ -413,54 +358,16 @@ button,
 }
 
 @media (max-width: 36rem) {
-  .pantry-add {
-    grid-template-columns: minmax(0, 1fr) auto;
+  .grocery-add {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
   }
 
-  .pantry-add .field:first-child {
+  .grocery-add:not(.at-home) .field:first-child {
     grid-column: 1 / -1;
   }
-
-  /* The name and Edit above, the states below them. */
-  .pantry-item {
-    flex-wrap: wrap;
-  }
-
-  .pantry-text {
-    flex-basis: calc(100% - 6rem);
-  }
-
-  .states {
-    order: 1;
-    flex: 1 0 100%;
-  }
-
-  .states button {
-    flex: 1;
-  }
-
-  .pantry-edit {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
-/* Shopping list: rows like the pantry's, with a tick that the whole row answers to */
-
-.pantry h1 + .hint {
-  margin: -1rem 0 1.25rem;
-}
-
-.pantry .hint a {
-  color: var(--accent);
-}
-
-.shopping-add {
-  grid-template-columns: minmax(0, 1fr) 5.5rem 6.5rem auto;
-}
-
-.shopping-actions {
-  margin: 1rem 0 0;
-}
+/* The whole row answers to the tick. */
 
 .tick {
   display: flex;
@@ -489,36 +396,23 @@ button,
   display: block;
 }
 
-.basket .tick strong {
+.just-bought .tick strong {
   font-weight: normal;
   text-decoration: line-through;
 }
 
-.basket .tick > span {
+.just-bought .tick > span {
   color: var(--muted);
 }
 
-.basket-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem 1rem;
-  margin: 1.75rem 0 0.25rem;
-}
-
-.basket-head h2 {
-  margin: 0;
-}
-
-.shopping-edit {
+.grocery-edit {
   display: grid;
   gap: 0.6rem;
   max-width: 26rem;
   margin: 0.6rem 0;
 }
 
-.shopping-edit .row-actions button:last-child {
+.grocery-edit .row-actions button:last-child {
   margin-left: auto;
 }
 
@@ -526,24 +420,6 @@ button,
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.6rem;
-}
-
-.plan-notice {
-  border-radius: 0.75rem;
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  padding: 0.75rem 1rem 1rem;
-  margin: 0 0 1.25rem;
-  overflow-wrap: anywhere;
-}
-
-.plan-notice h2 {
-  font-size: 1.1rem;
-  margin: 0;
-}
-
-.plan-notice ul {
-  margin: 0.35rem 0 0.75rem;
-  padding-left: 1.2rem;
 }
 
 .offline {
@@ -586,25 +462,6 @@ button,
 .needs-unknown {
   border-left: 3px solid var(--accent);
   padding-left: 0.9rem;
-}
-
-.new-place {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 11rem;
-  align-items: center;
-  gap: 0.6rem;
-  margin-top: 0.4rem;
-}
-
-.new-place > label {
-  overflow-wrap: anywhere;
-  margin: 0;
-}
-
-@media (max-width: 36rem) {
-  .shopping-add {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
-  }
 }
 
 /* Someone invites the user to their household */
@@ -1101,36 +958,23 @@ button,
   max-width: none;
 }
 
-.share-dialog section {
-  margin-top: 1.25rem;
-}
-
-.share-dialog h3 {
-  font-size: 1rem;
-  margin: 0;
-}
-
 .share-dialog p.hint {
-  margin: 0 0 0.6rem;
+  margin: 0.5rem 0 0.6rem;
+}
+
+.invitation-dialog .notice {
+  margin: 0.75rem 0;
 }
 
 .share-dialog button {
   min-height: 2.5rem;
 }
 
-.share-person {
+.invite {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
   gap: 0.6rem;
-}
-
-.share-dialog .apps {
-  margin: 0.25rem 0 0;
-}
-
-.share-dialog .apps li {
-  padding: 0.4rem 0;
 }
 
 .share-dialog .copyable {

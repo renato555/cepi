@@ -228,7 +228,6 @@ def test_detail_in_full_with_groups_and_notes(ana: User) -> None:
         "id": str(recipe.id),
         "address": f"tuna-pasta-{recipe.code}",
         "mine": True,
-        "in_household": True,
         "owner_name": "ana",
         "title": "Tuna Pasta",
         "description": "About tuna-pasta.",

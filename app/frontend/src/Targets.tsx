@@ -47,6 +47,7 @@ export default function Targets({ initial, onDirty }: Props) {
       <h2 id="targets-heading">Daily targets</h2>
       <p className="hint">
         What you want to eat a day. Your food log compares each day with them. Leave empty what you don't watch.
+        Not sure what fits you? Ask Claude to work it out with you.
       </p>
       <form
         noValidate

@@ -122,47 +122,63 @@ def test_these_are_all_the_tools_and_none_deletes_or_shares_a_recipe(
 ) -> None:
     tools = tools_of(web, claude)
     assert set(tools) == {
+        "get_overview",
         "search_recipes",
         "get_recipe",
         "create_recipe",
         "update_recipe",
-        "set_nutrition",
-        "get_preferences",
         "update_preferences",
-        "get_log",
-        "add_log_entry",
-        "update_log_entry",
-        "delete_log_entry",
-        "set_targets",
-        "get_pantry",
-        "update_pantry",
-        "get_meal_plan",
         "update_meal_plan",
-        "get_shopping_list",
         "get_planned_needs",
         "add_planned_days",
-        "follow_meal_plan",
-        "update_shopping_list",
-        "finish_shopping",
-    }
+        "update_groceries",
+        "get_log",
+        "update_log",
+        "set_targets",
+    }  # and generate_photo, with a key
     read_only = {name for name, tool in tools.items() if tool["annotations"]["readOnlyHint"]}
     assert read_only == {
+        "get_overview",
         "search_recipes",
         "get_recipe",
-        "get_preferences",
-        "get_log",
-        "get_pantry",
-        "get_meal_plan",
-        "get_shopping_list",
         "get_planned_needs",
+        "get_log",
     }
 
     # How to write a recipe comes from the one definition of it.
     content = tools["create_recipe"]["inputSchema"]["$defs"]
     assert "title case" in content["RecipeContent"]["properties"]["title"]["description"]
     assert "lowercase singular" in content["NewIngredientLine"]["properties"]["item"]["description"]
-    change = tools["update_pantry"]["inputSchema"]["$defs"]["ItemChange"]["properties"]
-    assert "lowercase singular" in change["name"]["description"]
+    item = tools["update_groceries"]["inputSchema"]["$defs"]["ToBuy"]["properties"]
+    assert "lowercase singular" in item["name"]["description"]
+
+
+def test_claude_is_told_how_to_work_out_targets(web: TestClient, claude: Claude) -> None:
+    told = initialize(web, claude)["instructions"]
+    tool = tools_of(web, claude)["set_targets"]["description"]
+    for text in (told, " ".join(tool.split())):
+        asked = text.index("goal, weight, height, age, sex, training")
+        assert "ropose" in text[asked:]
+        assert "a few questions at a time" in text and "estimate" in text
+    assert "Only the four values are saved: tell them that their answers aren't" in told
+    assert "not the answers" in tool
+
+
+def test_claude_is_told_what_to_remember(web: TestClient, claude: Claude) -> None:
+    told = initialize(web, claude)["instructions"]
+    tool = " ".join(tools_of(web, claude)["update_preferences"]["description"].split())
+    assert "offer to remember it" in told and "after a yes" in told
+    assert "follow them over the advice here" in told
+    assert "nothing private there" in told
+    assert "said yes to your offer" in tool and "private things don't belong" in tool
+
+
+def test_claude_is_told_how_to_plan_several_days(web: TestClient, claude: Claude) -> None:
+    told = initialize(web, claude)["instructions"]
+    steps = ("call get_overview", "ask in one go", "propose all of it as a table", "From plan to")
+    places = [told.index(step) for step in steps]
+    assert places == sorted(places)
+    assert "the same ingredients in several meals" in told
 
 
 # --- recipes --------------------------------------------------------------------------------------
@@ -268,7 +284,7 @@ def test_update_replaces_the_content_and_keeps_code_and_photo(ana, claude: Claud
     recipe = make_recipe(ana, "bean-stew", photo=("image/jpeg", b"photo"))
     read = claude("get_recipe", id=str(recipe.id))
     saved = claude(
-        "update_recipe", id=read["id"], version=read["version"], recipe=STEW | {"title": "Chili"}
+        "update_recipe", id=read["id"], version=read["version"], changes=STEW | {"title": "Chili"}
     )
     assert saved == {
         "id": read["id"],
@@ -289,14 +305,48 @@ def test_update_with_an_outdated_version_writes_nothing(ana: User, claude: Claud
     assert in_the_app.status_code == 200
 
     mine = STEW | {"title": "From Claude"}
-    message = claude.fails("update_recipe", id=saved["id"], version=saved["version"], recipe=mine)
+    message = claude.fails("update_recipe", id=saved["id"], version=saved["version"], changes=mine)
     assert "Nothing was saved" in message
     assert "Read it again with get_recipe" in message
     read = claude("get_recipe", id=saved["id"])
     assert read["recipe"]["title"] == "From the App"
 
-    claude("update_recipe", id=saved["id"], version=read["version"], recipe=mine)
+    claude("update_recipe", id=saved["id"], version=read["version"], changes=mine)
     assert claude("get_recipe", id=saved["id"])["recipe"]["title"] == "From Claude"
+
+
+def test_update_changes_only_what_is_sent(ana: User, claude: Claude) -> None:
+    saved = claude("create_recipe", recipe=STEW | {"nutrition": PER_SERVING})
+    expected = STEW | {"nutrition": PER_SERVING}
+    values = PER_SERVING | {"calories": 480}
+    for version, changes in enumerate(
+        (
+            {"title": "Chili"},
+            {"description": "", "notes": []},
+            {"cook_minutes": 0, "instructions": ["Stir."]},
+            {"ingredients": [{"item": "bean", "optional": False}], "nutrition": values},
+        ),
+        start=1,
+    ):
+        claude("update_recipe", id=saved["id"], version=version, changes=changes)
+        expected |= changes
+        read = claude("get_recipe", id=saved["id"])
+        assert (read["recipe"], read["version"]) == (expected, version + 1)
+        assert "nutrition_outdated" not in read
+
+    claude("update_recipe", id=saved["id"], version=5, changes={"remove_nutrition": True})
+    del expected["nutrition"]
+    assert claude("get_recipe", id=saved["id"])["recipe"] == expected
+
+
+def test_changes_of_parts_cant_make_a_recipe_too_long(claude: Claude) -> None:
+    saved = claude("create_recipe", recipe=STEW | {"notes": ["x" * 4000] * 11})
+    long = {"instructions": ["y" * 4000] * 2}
+    message = claude.fails("update_recipe", id=saved["id"], version=1, changes=long)
+    assert "Nothing was saved" in message and "at most 50000 characters" in message
+    read = claude("get_recipe", id=saved["id"])
+    assert (read["version"], read["recipe"]["instructions"]) == (1, STEW["instructions"])
+    claude("update_recipe", id=saved["id"], version=1, changes=long | {"notes": []})
 
 
 def test_someone_elses_recipe_looks_like_a_missing_one(web, ana, ben, claude: Claude) -> None:
@@ -308,7 +358,7 @@ def test_someone_elses_recipe_looks_like_a_missing_one(web, ana, ben, claude: Cl
     answers = {claude.fails("get_recipe", id=id) for id in (str(theirs.id), missing, "nonsense")}
     assert len(answers) == 1
     answers = {
-        claude.fails("update_recipe", id=id, version=1, recipe=STEW)
+        claude.fails("update_recipe", id=id, version=1, changes=STEW)
         for id in (str(theirs.id), missing, "nonsense")
     }
     assert len(answers) == 1
@@ -329,20 +379,18 @@ def test_claude_saves_a_recipe_with_its_nutrition(ana: User, claude: Claude) -> 
     assert card["nutrition"] == PER_SERVING | {"outdated": False}
 
 
-def test_what_get_recipe_gives_can_be_sent_back(claude: Claude) -> None:
+def test_nutrition_is_outdated_until_new_or_the_same_values_are_sent(claude: Claude) -> None:
     saved = claude("create_recipe", recipe=STEW | {"nutrition": PER_SERVING})
-    read = claude("get_recipe", id=saved["id"])
-    change = read["recipe"] | {"servings": 8}
-    claude("update_recipe", id=saved["id"], version=1, recipe=change)
-    read = claude("get_recipe", id=saved["id"])
-    assert read["nutrition_outdated"] is True
-    assert read["recipe"]["nutrition"] == PER_SERVING
 
-    claude("update_recipe", id=saved["id"], version=2, recipe=read["recipe"] | {"title": "Chili"})
-    assert claude("get_recipe", id=saved["id"])["nutrition_outdated"] is True
-    confirmed = read["recipe"] | {"nutrition_confirmed": True}
-    claude("update_recipe", id=saved["id"], version=3, recipe=confirmed)
-    assert "nutrition_outdated" not in claude("get_recipe", id=saved["id"])
+    def outdated() -> bool:
+        return claude("get_recipe", id=saved["id"]).get("nutrition_outdated", False)
+
+    claude("update_recipe", id=saved["id"], version=1, changes={"servings": 8})
+    assert outdated()
+    claude("update_recipe", id=saved["id"], version=2, changes={"title": "Chili"})
+    assert outdated()
+    claude("update_recipe", id=saved["id"], version=3, changes={"nutrition": PER_SERVING})
+    assert not outdated()
 
 
 def test_claude_finds_and_fills_in_what_is_missing_and_changes_nothing_else(
@@ -351,7 +399,7 @@ def test_claude_finds_and_fills_in_what_is_missing_and_changes_nothing_else(
     recipe = make_recipe(ana, "old-stew", photo=("image/jpeg", b"photo"), notes=["Good."])
     make_recipe(ana, "done", nutrition=PER_SERVING)
     outdated = claude("create_recipe", recipe=STEW | {"nutrition": PER_SERVING})
-    claude("update_recipe", id=outdated["id"], version=1, recipe=STEW | {"servings": 2})
+    claude("update_recipe", id=outdated["id"], version=1, changes={"servings": 2})
     browser = signed_in_client(ana)
     before = browser.get(f"/api/recipes/{recipe.address}").json()
 
@@ -363,7 +411,8 @@ def test_claude_finds_and_fills_in_what_is_missing_and_changes_nothing_else(
 
     for entry in found["recipes"]:
         version = claude("get_recipe", id=entry["id"])["version"]
-        result = claude("set_nutrition", id=entry["id"], version=version, nutrition=PER_SERVING)
+        changes = {"nutrition": PER_SERVING}
+        result = claude("update_recipe", id=entry["id"], version=version, changes=changes)
         assert result["version"] == version + 1
 
     assert claude("search_recipes", needs_nutrition=True)["total"] == 0
@@ -371,20 +420,12 @@ def test_claude_finds_and_fills_in_what_is_missing_and_changes_nothing_else(
     assert after == before | {"nutrition": PER_SERVING | {"outdated": False}}
 
 
-def test_set_nutrition_is_checked(ana: User, ben: User, claude: Claude) -> None:
-    recipe, theirs = make_recipe(ana, "stew"), make_recipe(ben, "theirs")
-    of_mine = {"id": str(recipe.id), "nutrition": PER_SERVING}
-    assert "Nothing was saved" in claude.fails("set_nutrition", version=2, **of_mine)
-    message = claude.fails(
-        "set_nutrition", id=str(recipe.id), version=1, nutrition={"calories": 500, "protein": -1}
-    )
+def test_nutrition_is_checked(ana: User, claude: Claude) -> None:
+    id = str(make_recipe(ana, "stew").id)
+    wrong = {"nutrition": {"calories": 500, "protein": -1}}
+    message = claude.fails("update_recipe", id=id, version=1, changes=wrong)
     assert "nutrition.protein" in message and "nutrition.fat" in message
-    assert "nutrition" not in claude("get_recipe", id=str(recipe.id))["recipe"]
-    answers = {
-        claude.fails("set_nutrition", id=id, version=1, nutrition=PER_SERVING)
-        for id in (str(theirs.id), "00000000-0000-4000-8000-000000000000", "nonsense")
-    }
-    assert len(answers) == 1
+    assert "nutrition" not in claude("get_recipe", id=id)["recipe"]
 
 
 # --- the food log ---------------------------------------------------------------------------------
@@ -394,9 +435,11 @@ DAY = "2026-12-22"
 
 def test_claude_logs_reads_changes_and_deletes(ana: User, claude: Claude) -> None:
     stew = make_recipe(ana, "stew", nutrition=PER_SERVING)
-    from_recipe = claude(
-        "add_log_entry", entry={"day": DAY, "recipe_id": str(stew.id), "servings": 1.5}
-    )
+    burek = {"day": DAY, "name": "Burek", "nutrition": {"calories": 600}}
+    eaten = [{"day": DAY, "recipe_id": str(stew.id), "servings": 1.5}, burek]
+    answer = claude("update_log", add=eaten)
+    assert set(answer) == {"added"}
+    from_recipe, snack = answer["added"]
     assert from_recipe == {
         "id": from_recipe["id"],
         "day": DAY,
@@ -405,9 +448,6 @@ def test_claude_logs_reads_changes_and_deletes(ana: User, claude: Claude) -> Non
         "nutrition": {"calories": 780, "protein": 47.2, "carbs": 90, "fat": 18},
         "recipe_url": f"http://localhost/recipes/{stew.address}",
     }
-    snack = claude(
-        "add_log_entry", entry={"day": DAY, "name": "Burek", "nutrition": {"calories": 600}}
-    )
     assert "servings" not in snack and "recipe_url" not in snack
 
     targets = {"calories": 2000, "protein": 150, "carbs": None, "fat": None}
@@ -425,15 +465,31 @@ def test_claude_logs_reads_changes_and_deletes(ana: User, claude: Claude) -> Non
         "incomplete": ["protein", "carbs", "fat"],
     }
 
-    changed = claude("update_log_entry", id=from_recipe["id"], change={"servings": 3})
-    assert changed["nutrition"]["calories"] == 1560
-    claude("update_log_entry", id=snack["id"], change={"day": "2026-12-20", "name": "Cheese burek"})
+    more, moved = claude(
+        "update_log",
+        change=[
+            {"id": from_recipe["id"], "servings": 3},
+            {"id": snack["id"], "day": "2026-12-20", "name": "Cheese burek"},
+        ],
+    )["changed"]
+    assert more["nutrition"]["calories"] == 1560
+    assert (moved["day"], moved["name"], moved["nutrition"]) == (
+        "2026-12-20",
+        "Cheese burek",
+        {"calories": 600},
+    )
     read = claude("get_log", day=DAY, days=3)
     assert [len(day["entries"]) for day in read["days"]] == [1, 0, 1]
     assert read["average_of_days_with_entries"]["calories"] == 1080
 
-    assert claude("delete_log_entry", id=snack["id"]) == {"deleted": snack["id"]}
-    assert "no log entry with this id" in claude.fails("delete_log_entry", id=snack["id"])
+    assert claude("update_log", delete=[snack["id"]]) == {"deleted": [snack["id"]]}
+    # What isn't there any more doesn't stop the rest.
+    gone = [snack["id"], str(uuid.uuid4())]
+    again = claude(
+        "update_log", add=[burek], change=[{"id": gone[0], "name": "x"}], delete=[gone[1]]
+    )
+    assert (again["not_found"], len(again["added"])) == (gone, 1)
+    claude("update_log", delete=[again["added"][0]["id"]])
     assert "average_of_days_with_entries" not in claude("get_log", day="2026-12-20")
     # The app has the same log.
     page = signed_in_client(ana).get("/api/log", params={"day": DAY}).json()
@@ -443,34 +499,46 @@ def test_claude_logs_reads_changes_and_deletes(ana: User, claude: Claude) -> Non
 def test_claude_hears_why_something_cant_be_logged(ana, ben, claude: Claude) -> None:
     plain, theirs = make_recipe(ana, "plain"), make_recipe(ben, "theirs", nutrition=PER_SERVING)
 
+    good = {"day": DAY, "name": "Toast", "nutrition": {"calories": 200}}
+    toast = claude("update_log", add=[good])["added"][0]["id"]
+
     def why(**entry) -> str:
-        return claude.fails("add_log_entry", entry={"day": DAY} | entry)
+        return claude.fails("update_log", add=[good, {"day": DAY} | entry])
 
     assert "has no nutrition" in why(recipe_id=str(plain.id), servings=1)
     assert "how many servings" in why(recipe_id=str(plain.id))
     assert "needs a name" in why(name="Burek")
     assert "There is no recipe" in why(recipe_id=str(theirs.id), servings=1)
     assert "At least one of the four" in why(name="Burek", nutrition={})
+    # One that isn't possible stops everything in the call.
+    wrong = [{"day": DAY, "recipe_id": str(plain.id), "servings": 1}]
+    claude.fails("update_log", add=wrong, change=[{"id": toast, "name": "x"}])
+    claude.fails("update_log", add=wrong, delete=[toast])
+    twice = claude.fails("update_log", change=[{"id": toast}], delete=[toast])
+    assert "Nothing was changed. Name each entry only once." in twice
+    [today] = claude("get_log", day=DAY)["days"]
+    assert [entry["name"] for entry in today["entries"]] == ["Toast"]
     # With Claude's own numbers it works without the recipe's.
     mine = {"day": DAY, "recipe_id": str(plain.id), "servings": 1, "nutrition": {"protein": 9}}
-    assert claude("add_log_entry", entry=mine)["nutrition"] == {"protein": 9}
+    assert claude("update_log", add=[mine])["added"][0]["nutrition"] == {"protein": 9}
 
 
 def test_the_log_and_targets_are_private_at_the_mcp(web, ana, ben, claude: Claude, caplog) -> None:
     caplog.set_level(logging.DEBUG)
     secret = {"day": DAY, "name": "Secret cake", "nutrition": {"calories": 1234}}
-    entry = claude("add_log_entry", entry=secret)
+    [entry] = claude("update_log", add=[secret])["added"]
     claude("set_targets", calories=1999, protein=None, carbs=None, fat=None)
 
     bens = Claude(web, ben)
     read = bens("get_log", day=DAY, days=14)
     assert read["targets"] == {} and all(day["entries"] == [] for day in read["days"])
     missing = "00000000-0000-4000-8000-000000000000"
-    for tool, rest in (("update_log_entry", {"change": {"name": "x"}}), ("delete_log_entry", {})):
-        assert len({bens.fails(tool, id=id, **rest) for id in (entry["id"], missing, "no")}) == 1
+    for id in (entry["id"], missing):
+        assert bens("update_log", change=[{"id": id, "name": "x"}]) == {"not_found": [id]}
+        assert bens("update_log", delete=[id]) == {"not_found": [id]}
     bens("set_targets", calories=None, protein=80, carbs=None, fat=None)
 
-    claude.fails("add_log_entry", entry=secret | {"servings": 1})
+    claude.fails("update_log", add=[secret | {"servings": 1}])
     mine = claude("get_log", day=DAY)
     assert mine["targets"] == {"calories": 1999}
     assert [e["name"] for e in mine["days"][0]["entries"]] == ["Secret cake"]
@@ -490,7 +558,7 @@ def test_all_four_targets_must_be_said(web: TestClient, claude: Claude) -> None:
 def test_photos_are_offered_only_with_a_key(photo_claude: Claude) -> None:
     told = initialize(photo_claude.web, photo_claude)["instructions"]
     assert told == mcp_server.instructions(photos=True)
-    assert "only when they asked for it or said yes" in told
+    assert "only when they asked or said yes" in told
     tool = tools_of(photo_claude.web, photo_claude)["generate_photo"]
     assert tool["annotations"]["readOnlyHint"] is False
     assert set(tool["inputSchema"]["properties"]) == {"id", "wish"}
@@ -543,9 +611,15 @@ def test_claude_cant_go_over_the_quota_or_to_others(
 # --- preferences ----------------------------------------------------------------------------------
 
 
+def preferences(claude: Claude) -> dict:
+    answer = claude("get_overview", only=["preferences"])
+    assert set(answer) == {"preferences"}
+    return answer["preferences"]
+
+
 def test_preferences_are_shared_with_the_app(ana: User, claude: Claude) -> None:
     browser = signed_in_client(ana)
-    assert claude("get_preferences") == {"version": 0, "text": ""}
+    assert preferences(claude) == {"version": 0, "text": ""}
     assert browser.get("/api/preferences").json() == {"text": ""}
 
     assert claude("update_preferences", version=0, text="- No coriander") == {"version": 1}
@@ -553,21 +627,21 @@ def test_preferences_are_shared_with_the_app(ana: User, claude: Claude) -> None:
 
     response = browser.put("/api/preferences", json={"text": "- No coriander\n- More fish"})
     assert response.status_code == 200
-    assert claude("get_preferences") == {"version": 2, "text": "- No coriander\n- More fish"}
+    assert preferences(claude) == {"version": 2, "text": "- No coriander\n- More fish"}
 
 
 def test_preferences_with_an_outdated_version_are_not_saved(ana: User, claude: Claude) -> None:
     signed_in_client(ana).put("/api/preferences", json={"text": "From the app"})
     message = claude.fails("update_preferences", version=0, text="From Claude")
     assert "Nothing was saved" in message
-    assert "Read them again with get_preferences" in message
-    assert claude("get_preferences")["text"] == "From the app"
+    assert "Read them again with get_overview" in message
+    assert preferences(claude)["text"] == "From the app"
 
 
 def test_preferences_are_private_and_limited(web, ana, ben, claude: Claude, caplog) -> None:
     caplog.set_level(logging.DEBUG)
     claude("update_preferences", version=0, text="Only for Ana")
-    assert Claude(web, ben)("get_preferences")["text"] == ""
+    assert preferences(Claude(web, ben))["text"] == ""
     assert web.get("/api/preferences").status_code == 401
     assert web.put("/api/preferences", json={"text": "x"}).status_code == 401
 
@@ -575,7 +649,7 @@ def test_preferences_are_private_and_limited(web, ana, ben, claude: Claude, capl
     for wrong in ("x" * 20_001, "null \x00 character"):
         assert browser.put("/api/preferences", json={"text": wrong}).status_code == 422
         assert "text" in claude.fails("update_preferences", version=1, text=wrong)
-    assert claude("get_preferences")["text"] == "Only for Ana"
+    assert preferences(claude)["text"] == "Only for Ana"
     assert "Only for Ana" not in caplog.text
 
 
@@ -605,16 +679,11 @@ def test_claude_finds_and_reads_the_members_recipes(web, ana, ben, claude: Claud
     assert titles(Claude(web, ben)("search_recipes")) == ["Bean Stew"]
 
 
-def test_recipes_shared_from_outside_the_household_stay_out(ana, ben, claude: Claude) -> None:
+def test_a_public_link_doesnt_bring_a_recipe_to_claude(ana, ben, claude: Claude) -> None:
     tart = make_recipe(ben, "tart")
-    url = f"/api/recipes/{tart.id}/sharing/people"
-    signed_in_client(ben).post(url, json={"email": ana.email})
-    assert signed_in_client(ana).get(f"/api/recipes/{tart.address}").status_code == 200
-
+    signed_in_client(ben).post(f"/api/recipes/{tart.id}/sharing/link")
     assert claude("search_recipes")["total"] == 0
     assert "no recipe with this id" in claude.fails("get_recipe", id=str(tart.id))
-    message = claude.fails("update_recipe", id=str(tart.id), version=1, recipe=STEW)
-    assert "no recipe with this id" in message
 
 
 def test_claude_cant_change_a_members_recipe_and_hears_why(
@@ -625,7 +694,7 @@ def test_claude_cant_change_a_members_recipe_and_hears_why(
     before = signed_in_client(ben).get(f"/api/recipes/{stew.address}").json()
 
     for message in (
-        photo_claude.fails("update_recipe", id=str(stew.id), version=1, recipe=STEW),
+        photo_claude.fails("update_recipe", id=str(stew.id), version=1, changes=STEW),
         photo_claude.fails("generate_photo", id=str(stew.id)),
     ):
         assert "Nothing was changed: this recipe belongs to ben" in message
@@ -648,10 +717,12 @@ def test_nutrition_in_a_household(web, ana, ben, claude: Claude) -> None:
     # Only what the person can fill in themself.
     assert titles(claude("search_recipes", needs_nutrition=True)) == ["Bean Pie"]
     assert claude("get_recipe", id=str(stew.id))["recipe"]["nutrition"] == values
-    message = claude.fails("set_nutrition", id=str(stew.id), version=1, nutrition=values)
+    changes = {"nutrition": values}
+    message = claude.fails("update_recipe", id=str(stew.id), version=1, changes=changes)
     assert "Nothing was changed: this recipe belongs to ben" in message
 
-    entry = claude("add_log_entry", entry={"day": DAY, "recipe_id": str(stew.id), "servings": 1})
+    eaten = {"day": DAY, "recipe_id": str(stew.id), "servings": 1}
+    [entry] = claude("update_log", add=[eaten])["added"]
     assert entry["nutrition"] == values
     theirs = Claude(web, ben)("get_log", day=DAY)
     assert theirs["days"][0]["entries"] == [] and theirs["targets"] == {}
@@ -661,104 +732,108 @@ def test_claude_reads_the_members_preferences_and_changes_only_the_persons_own(
     web, ana, ben, claude: Claude
 ) -> None:
     signed_in_client(ben).put("/api/preferences", json={"text": "- No meat"})
-    assert claude("get_preferences") == {"version": 0, "text": ""}
+    assert preferences(claude) == {"version": 0, "text": ""}
     live_together(ana, ben)
 
-    read = claude("get_preferences")
+    read = preferences(claude)
     assert read == {"version": 0, "text": "", "others": [{"name": "ben", "text": "- No meat"}]}
     claude("update_preferences", version=0, text="- More fish")
 
-    bens = Claude(web, ben)("get_preferences")
+    bens = preferences(Claude(web, ben))
     assert (bens["text"], bens["version"]) == ("- No meat", 1)
     assert bens["others"] == [{"name": "ana", "text": "- More fish"}]
     # The app shows each person only their own.
     assert signed_in_client(ana).get("/api/preferences").json() == {"text": "- More fish"}
 
     move_out(ben, removed_by=ana)
-    assert claude("get_preferences") == {"version": 1, "text": "- More fish"}
-    assert Claude(web, ben)("get_preferences") == {"version": 1, "text": "- No meat"}
+    assert preferences(claude) == {"version": 1, "text": "- More fish"}
+    assert preferences(Claude(web, ben)) == {"version": 1, "text": "- No meat"}
 
 
-# --- the pantry -----------------------------------------------------------------------------------
+# --- what a suggestion needs ----------------------------------------------------------------------
 
 
-def pantry_of(claude: Claude) -> dict[str, tuple]:
-    items = claude("get_pantry")["items"]
-    return {each["name"]: (each["state"], each["place"], each.get("note")) for each in items}
-
-
-def test_claude_adds_changes_and_removes_several_items_in_one_call(ana, claude: Claude) -> None:
-    assert claude("get_pantry") == {"items": []}
-    egg = {"name": "egg", "place": "fridge", "note": "6 left"}
-    rice, stew = ({"name": n, "place": "cupboard"} for n in ("rice", "leftover stew"))
-    added = claude("update_pantry", set=[egg, rice, stew, {"name": "Salt", "place": "cupboard"}])
-    assert added == {"added": ["egg", "rice", "leftover stew", "salt"]}
+def test_one_call_gives_what_a_suggestion_needs_without_anyone_elses_targets(
+    web: TestClient, ana: User, ben: User, claude: Claude, caplog
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    bens = Claude(web, ben)
+    assert claude("get_overview") == {
+        "preferences": {"version": 0, "text": ""},
+        "targets": {},
+        "groceries": {"to_buy": {}, "at_home": {}},
+    }
+    live_together(ana, ben)
+    claude("update_preferences", version=0, text="- More fish")
+    bens("update_preferences", version=0, text="- No meat")
+    claude("set_targets", calories=None, protein=150, carbs=None, fat=None)
+    bens("set_targets", calories=1777, protein=None, carbs=None, fat=66)
+    bens(
+        "update_groceries",
+        to_buy=[{"name": "leek", "amount": 2, "unit": "piece"}, {"name": "milk"}],
+        at_home=[{"name": "rice", "note": "brown"}],
+    )
+    [soup] = bens("update_meal_plan", add=[{"day": DAY, "text": "Soup"}])["added"]
 
     today = datetime.now(UTC).date().isoformat()
-    assert claude(
-        "update_pantry",
-        set=[
-            {"name": "egg", "state": "low", "note": ""},
-            {"name": "saffron", "state": "out"},
-            {"name": "leek", "place": "fridge"},
+    shared = {
+        "groceries": {
+            "to_buy": {
+                "produce": [{"name": "leek", "amount": "2 piece"}],
+                "dairy and eggs": [{"name": "milk"}],
+            },
+            "at_home": {
+                "pasta, rice and baking": [{"name": "rice", "note": "brown", "changed": today}]
+            },
+        },
+        "plan": [
+            {"day": DAY, "meals": [{"id": soup["id"], "title": "Soup"}]},
+            {"day": "2026-12-23", "meals": []},
         ],
-        remove=["leftover stew", "sugar"],
-    ) == {
-        "added": ["leek"],
-        "changed": [{"name": "egg", "state": "low", "place": "fridge", "changed": today}],
-        "removed": ["leftover stew"],
-        "not_found": ["sugar", "saffron"],
     }
-    assert pantry_of(claude) == {
-        "egg": ("low", "fridge", None),
-        "leek": ("in stock", "fridge", None),
-        "rice": ("in stock", "cupboard", None),
-        "salt": ("in stock", "cupboard", None),
+    days = {"first": DAY, "last": "2026-12-23"}
+    assert claude("get_overview", **days) == {
+        "preferences": {
+            "version": 1,
+            "text": "- More fish",
+            "others": [{"name": "ben", "text": "- No meat"}],
+        },
+        "targets": {"protein": 150},
+        **shared,
     }
-    # The app has the same.
-    shown = signed_in_client(ana).get("/api/pantry").json()["items"]
-    assert [each["name"] for each in shown] == ["egg", "leek", "rice", "salt"]
+    theirs = bens("get_overview", **days)
+    assert theirs["targets"] == {"calories": 1777, "fat": 66}
+    assert {part: theirs[part] for part in shared} == shared
+
+    # Only some parts, and one day.
+    assert claude("get_overview", only=["targets"]) == {"targets": {"protein": 150}}
+    assert claude("get_overview", first=DAY, only=["plan"]) == {"plan": shared["plan"][:1]}
+    assert "plan" not in claude("get_overview")
+    for days in ({"last": DAY}, {"only": ["plan"]}):
+        assert "Give the first day" in claude.fails("get_overview", **days)
+    assert "leek" not in caplog.text and "1777" not in caplog.text
 
 
-def test_claude_uses_the_pantry_of_the_household_its_person_is_in(
-    web, ana, ben, claude: Claude
-) -> None:
-    bens = Claude(web, ben)
-    claude("update_pantry", set=[{"name": "rice", "place": "cupboard"}])
-    assert pantry_of(bens) == {}
-    assert bens("update_pantry", remove=["rice"]) == {"not_found": ["rice"]}
+def test_what_doesnt_fit_in_one_answer_is_named(ana: User, claude: Claude) -> None:
+    many = [{"name": f"{n:03}" + "n" * 97, "note": "x" * 100} for n in range(300)]
+    claude("update_groceries", at_home=many)
+    recipe = make_recipe(ana, "long", title="long title " * 18 + "ab", nutrition=PER_SERVING)
+    meal = {"recipe_id": str(recipe.id), "label": "breakfast", "servings": 100}
+    days = [f"2026-12-{day}" for day in range(10, 24)]
+    claude("update_meal_plan", add=[meal | {"day": day} for day in days for _ in range(10)])
 
-    live_together(ana, ben)
-    bens("update_pantry", set=[{"name": "rice", "state": "out"}])
-    assert pantry_of(claude) == pantry_of(bens) == {"rice": ("out", "cupboard", None)}
-
-    move_out(ben)
-    assert pantry_of(bens) == {}
-    assert bens("update_pantry", set=[{"name": "rice", "state": "low"}]) == {"not_found": ["rice"]}
-    assert pantry_of(claude) == {"rice": ("out", "cupboard", None)}
-
-
-def test_a_pantry_change_that_is_refused_changes_nothing(claude: Claude, caplog) -> None:
-    caplog.set_level(logging.DEBUG)
-    good = {"name": "truffle", "place": "fridge"}
-    twice = claude.fails("update_pantry", set=[good, {"name": "Truffle", "state": "low"}])
-    assert "Nothing was changed. Name each item only once." in twice
-    assert "note" in claude.fails("update_pantry", set=[good | {"note": "x" * 101}])
-    assert "place" in claude.fails("update_pantry", set=[good | {"place": "garage"}])
-    many = [{"name": f"item {n}", "place": "cupboard"} for n in range(300)]
-    claude("update_pantry", set=many)
-    assert "at most 300 items" in claude.fails("update_pantry", set=[good])
-    assert len(pantry_of(claude)) == 300
-    assert "truffle" not in caplog.text and "item 7" not in caplog.text
-
-
-def test_the_fullest_pantry_fits_in_what_claude_takes(claude: Claude) -> None:
-    many = [
-        {"name": f"{n:03}" + "n" * 97, "place": "cupboard", "note": "x" * 100} for n in range(300)
-    ]
-    claude("update_pantry", set=many)
-    # Claude Code takes 25,000 tokens; a token is 3 characters or more in such text.
-    assert len(claude._call("get_pantry", {})[1]) < 90_000
+    days = {"first": days[0], "last": days[-1]}
+    failed, text = claude._call("get_overview", days)
+    assert not failed and len(text) <= mcp_server.MAX_ANSWER
+    answer = json.loads(text)
+    assert "preferences" in answer and "targets" in answer
+    assert answer["read_with_only"]
+    for part in answer["read_with_only"]:
+        assert part not in answer
+        text = claude._call("get_overview", {**days, "only": [part]})[1]
+        assert set(json.loads(text)) == {part}
+        # Claude Code takes 25,000 tokens; a token is 3 characters or more in such text.
+        assert len(text) < 90_000
 
 
 # --- the meal plan --------------------------------------------------------------------------------
@@ -769,13 +844,13 @@ VALUES = {"calories": 520, "protein": 31.5, "carbs": 60, "fat": 4.2}
 
 def plan_of(claude: Claude, first: str = MONDAY, last: str = SUNDAY) -> dict[str, list[dict]]:
     """The days that have meals."""
-    days = claude("get_meal_plan", first=first, last=last)["days"]
+    days = claude("get_overview", first=first, last=last, only=["plan"])["plan"]
     return {each["day"]: each["meals"] for each in days if each["meals"]}
 
 
 def test_claude_plans_and_changes_a_week_in_single_calls(ana: User, claude: Claude) -> None:
     stew = make_recipe(ana, "stew", nutrition=VALUES)
-    empty = claude("get_meal_plan", first=MONDAY, last=SUNDAY)["days"]
+    empty = claude("get_overview", first=MONDAY, last=SUNDAY)["plan"]
     assert [(day["day"][-2:], day["meals"]) for day in empty] == [
         (str(day), []) for day in range(21, 28)
     ]
@@ -853,7 +928,7 @@ def test_claude_logs_a_planned_meal_for_its_person_only(
     before = plan_of(claude)
     [meal] = before[MONDAY]
     entry = {"day": MONDAY, "recipe_id": meal["recipe_id"], "servings": 1.5}
-    assert claude("add_log_entry", entry=entry)["nutrition"]["calories"] == 780
+    assert claude("update_log", add=[entry])["added"][0]["nutrition"]["calories"] == 780
     bens = Claude(web, ben)
     assert bens("get_log", day=MONDAY)["days"][0]["entries"] == []
     assert plan_of(bens) == plan_of(claude) == before
@@ -874,9 +949,6 @@ def test_a_plan_change_that_is_refused_changes_nothing(
     caplog.set_level(logging.DEBUG)
     good = {"day": MONDAY, "text": "Truffle toast"}
     theirs = make_recipe(ben, "pie")
-    signed_in_client(ben).post(
-        f"/api/recipes/{theirs.id}/sharing/people", json={"email": ana.email}
-    )
     refused = claude.fails(
         "update_meal_plan", add=[good, {"day": MONDAY, "recipe_id": str(theirs.id)}]
     )
@@ -887,86 +959,72 @@ def test_a_plan_change_that_is_refused_changes_nothing(
     assert "a recipe or a text" in claude.fails("update_meal_plan", add=[good, {"day": MONDAY}])
     many = [good] * 11
     assert "at most 10 meals" in claude.fails("update_meal_plan", add=many)
-    assert "At most 14 days" in claude.fails("get_meal_plan", first=MONDAY, last="2027-01-04")
-    assert "before the first" in claude.fails("get_meal_plan", first=SUNDAY, last=MONDAY)
+    assert "At most 14 days" in claude.fails("get_overview", first=MONDAY, last="2027-01-04")
+    assert "before the first" in claude.fails("get_overview", first=SUNDAY, last=MONDAY)
     assert plan_of(claude) == {}
     assert "Truffle" not in caplog.text
 
 
-def test_the_fullest_plan_fits_in_what_claude_takes(ana: User, claude: Claude) -> None:
-    recipe = make_recipe(ana, "long", title="long title " * 18 + "ab", nutrition=VALUES)
-    meal = {"recipe_id": str(recipe.id), "label": "breakfast", "servings": 100}
-    days = [f"2026-12-{day}" for day in range(10, 24)]
-    claude("update_meal_plan", add=[meal | {"day": day} for day in days for _ in range(10)])
-    text = claude._call("get_meal_plan", {"first": days[0], "last": days[-1]})[1]
-    assert text.count("breakfast") == 140
-    # Claude Code takes 25,000 tokens; a token is 3 characters or more in such text.
-    assert len(text) < 90_000
+# --- the groceries --------------------------------------------------------------------------------
 
 
-# --- the shopping list ----------------------------------------------------------------------------
+def groceries_of(claude: Claude) -> tuple[dict[str, str | None], set[str]]:
+    """What is to buy, with amounts, and what is at home."""
+    found = claude("get_overview", only=["groceries"])["groceries"]
+    to_buy, at_home = (
+        [each for items in found[part].values() for each in items] for part in ("to_buy", "at_home")
+    )
+    return {each["name"]: each.get("amount") for each in to_buy}, {each["name"] for each in at_home}
 
 
-def list_of(claude: Claude, today: str = MONDAY) -> dict[str, tuple]:
-    sections = claude("get_shopping_list", today=today)["sections"]
-    return {
-        each["name"]: (section, each.get("amount"), each.get("note"), each.get("ticked", False))
-        for section, items in sections.items()
-        for each in items
-    }
-
-
-def test_claude_changes_several_items_in_one_call(ana: User, claude: Claude) -> None:
-    assert claude("get_shopping_list", today=MONDAY) == {"sections": {}}
+def test_claude_changes_several_groceries_in_one_call(ana: User, claude: Claude) -> None:
+    today = datetime.now(UTC).date().isoformat()
     added = claude(
-        "update_shopping_list",
-        add=[
+        "update_groceries",
+        to_buy=[
             {"name": "Egg", "amount": 6, "unit": "piece", "note": "free range"},
             {"name": "gift wrap", "section": "household"},
             {"name": "leek"},
-            {"name": "oat"},
         ],
+        at_home=[{"name": "rice"}, {"name": "leftover stew", "note": "eat soon"}],
     )
     assert added == {
-        "added": [
+        "added": ["egg", "gift wrap", "leek", "rice", "leftover stew"],
+        "to_buy": [
+            {"name": "leek"},
             {"name": "egg", "amount": "6 piece", "note": "free range"},
             {"name": "gift wrap"},
-            {"name": "leek"},
-            {"name": "oat"},
-        ]
-    }
-    changed = claude(
-        "update_shopping_list",
-        add=[{"name": "egg", "amount": 4, "unit": "piece"}],
-        change=[
-            {
-                "name": "leek",
-                "amounts": [{"amount": 200, "unit": "g"}, {"amount": 1, "unit": "piece"}],
-            },
-            {"name": "saffron", "note": "x"},
         ],
-        tick=["gift wrap"],
-        remove=["oat", "sugar"],
+        "at_home": [
+            {"name": "rice", "changed": today},
+            {"name": "leftover stew", "note": "eat soon", "changed": today},
+        ],
+    }
+    amounts = [{"amount": 200, "unit": "g"}, {"amount": 1, "unit": "piece"}]
+    changed = claude(
+        "update_groceries",
+        to_buy=[{"name": "rice"}, {"name": "egg", "amount": 4, "unit": "piece"}],
+        at_home=[{"name": "gift wrap"}],
+        change=[{"name": "leek", "amounts": amounts}, {"name": "saffron", "note": "x"}],
+        remove=["leftover stew", "sugar"],
     )
     assert changed == {
-        "changed": [
-            {"name": "egg", "amount": "10 piece", "note": "free range"},
+        "to_buy": [
             {"name": "leek", "amount": "200 g + 1 piece"},
-            {"name": "gift wrap", "ticked": True},
+            {"name": "egg", "amount": "10 piece", "note": "free range"},
+            {"name": "rice"},
         ],
-        "removed": ["oat"],
+        "at_home": [{"name": "gift wrap", "changed": today}],
+        "removed": ["leftover stew"],
         "not_found": ["sugar", "saffron"],
     }
-    assert list_of(claude) == {
-        "leek": ("produce", "200 g + 1 piece", None, False),
-        "egg": ("dairy and eggs", "10 piece", "free range", False),
-        "gift wrap": ("household", None, None, True),
-    }
-    shown = signed_in_client(ana).get("/api/shopping").json()["items"]
-    assert [each["name"] for each in shown] == ["leek", "egg", "gift wrap"]
+    expected = {"leek": "200 g + 1 piece", "egg": "10 piece", "rice": None}
+    assert groceries_of(claude) == (expected, {"gift wrap"})
+    shown = signed_in_client(ana).get("/api/groceries").json()["items"]
+    assert [each["name"] for each in shown] == ["leek", "egg", "rice", "gift wrap"]
 
 
-def test_claude_adds_planned_days_follows_the_plan_and_finishes(ana, claude: Claude) -> None:
+def test_claude_adds_what_planned_days_need(ana: User, claude: Claude) -> None:
     lines = [
         {"item": "leek", "amount": 2, "unit": "piece"},
         {"item": "rice", "amount": 100, "unit": "g"},
@@ -974,7 +1032,7 @@ def test_claude_adds_planned_days_follows_the_plan_and_finishes(ana, claude: Cla
         {"item": "bean", "amount": 1, "unit": "can"},
     ]
     stew = make_recipe(ana, "stew", ingredients=lines)
-    claude("update_pantry", set=[{"name": "rice", "place": "cupboard"}])
+    claude("update_groceries", at_home=[{"name": "rice"}])
     [meal, _] = claude(
         "update_meal_plan",
         add=[
@@ -992,91 +1050,57 @@ def test_claude_adds_planned_days_follows_the_plan_and_finishes(ana, claude: Cla
         "optional": [{"name": "chive"}],
         "ingredients_unknown": [picnic],
     }
-    assert list_of(claude) == {}
+    assert groceries_of(claude) == ({}, {"rice"})
     assert claude("add_planned_days", **days, take=["Chive"], leave=["bean"]) == {
         "meals": [stew_on_monday],
         "added": [{"name": "leek", "amount": "4 piece"}, {"name": "chive"}],
         "left_out": [{"name": "rice", "amount": "200 g"}, {"name": "bean", "amount": "2 can"}],
         "ingredients_unknown": [picnic],
     }
-    again = claude("add_planned_days", **days, take=["rice"])
-    assert again == {"already_on_the_list": [stew_on_monday], "ingredients_unknown": [picnic]}
-
+    nothing = {"already_added": [stew_on_monday], "ingredients_unknown": [picnic]}
+    assert claude("add_planned_days", **days, take=["rice"]) == nothing
     claude("update_meal_plan", change=[{"id": meal["id"], "servings": 5}])
-    change = {
-        "title": "Stew",
-        "day": MONDAY,
-        "change": "changed",
-        "more": [{"name": "leek", "amount": "1 piece"}, {"name": "bean", "amount": "0.5 can"}],
-        "left_out": [{"name": "rice", "amount": "50 g"}],
-    }
-    assert claude("get_shopping_list", today=MONDAY)["plan_changes"] == [change]
-    assert claude("follow_meal_plan", today=MONDAY) == {"plan_changes": [change]}
-    assert claude("follow_meal_plan", today=MONDAY) == {"plan_changes": []}
-
-    claude("update_shopping_list", add=[{"name": "dish soap"}], tick=["dish soap", "leek"])
-    refused = claude.fails("finish_shopping")
-    assert "Nothing was changed" in refused and "dish soap, leek" in refused
-    assert claude(
-        "finish_shopping",
-        bought=["leek", "dish soap", "chive", "jam"],
-        places=[
-            {"name": "leek", "place": "fridge"},
-            {"name": "Dish soap", "place": "none"},
-            {"name": "chive", "place": "fridge"},
-        ],
-    ) == {
-        "in_pantry": ["leek", "chive"],
-        "not_in_pantry": ["dish soap"],
-        "not_found": ["jam"],
-    }
-    assert set(list_of(claude)) == {"bean"}
-    assert pantry_of(claude)["leek"] == ("in stock", "fridge", None)
-    claude("update_shopping_list", add=[{"name": "dish soap"}], tick=["dish soap"])
-    assert claude("finish_shopping") == {"not_in_pantry": ["dish soap"]}
+    assert claude("get_planned_needs", **days) == nothing
+    assert groceries_of(claude) == ({"leek": "4 piece", "chive": None}, {"rice"})
 
 
-def test_claude_uses_the_list_of_the_household_its_person_is_in(
+def test_claude_uses_the_groceries_of_the_household_its_person_is_in(
     web: TestClient, ana: User, ben: User, claude: Claude
 ) -> None:
     bens = Claude(web, ben)
-    claude("update_pantry", set=[{"name": "rice", "place": "cupboard", "state": "low"}])
-    assert list_of(bens) == {}
-    assert bens("update_shopping_list", remove=["rice"]) == {"not_found": ["rice"]}
+    claude("update_groceries", at_home=[{"name": "rice"}])
+    assert groceries_of(bens) == ({}, set())
+    assert bens("update_groceries", remove=["rice"]) == {"not_found": ["rice"]}
     live_together(ana, ben)
-    bens("update_shopping_list", change=[{"name": "rice", "note": "brown"}])
-    assert list_of(claude) == list_of(bens)
-    assert list_of(claude)["rice"][2] == "brown"
+    bens("update_groceries", to_buy=[{"name": "rice"}])
+    assert groceries_of(claude) == groceries_of(bens) == ({"rice": None}, set())
     move_out(ben)
-    assert list_of(bens) == {}
-    assert bens("finish_shopping", bought=["rice"]) == {"not_found": ["rice"]}
-    assert set(list_of(claude)) == {"rice"}
+    assert groceries_of(bens) == ({}, set())
+    assert groceries_of(claude) == ({"rice": None}, set())
 
 
-def test_a_list_change_that_is_refused_changes_nothing(claude: Claude, caplog) -> None:
+def test_a_grocery_change_that_is_refused_changes_nothing(claude: Claude, caplog) -> None:
     caplog.set_level(logging.DEBUG)
     good = {"name": "truffle"}
-    twice = claude.fails("update_shopping_list", add=[good], remove=["Truffle"])
+    twice = claude.fails("update_groceries", to_buy=[good], remove=["Truffle"])
     assert "Nothing was changed. Say only one thing about each item." in twice
-    assert "unit" in claude.fails("update_shopping_list", add=[good | {"amount": 2}])
-    assert "section" in claude.fails("update_shopping_list", add=[good | {"section": "attic"}])
+    assert "unit" in claude.fails("update_groceries", to_buy=[good | {"amount": 2}])
+    assert "section" in claude.fails("update_groceries", at_home=[good | {"section": "attic"}])
     backwards = {"first": SUNDAY, "last": MONDAY}
     assert "before the first" in claude.fails("get_planned_needs", **backwards)
     assert "At most 14 days" in claude.fails("add_planned_days", first=MONDAY, last="2027-01-04")
-    many = [{"name": f"item {n}"} for n in range(300)]
-    claude("update_shopping_list", add=many)
-    assert "at most 300 items" in claude.fails("update_shopping_list", add=[good])
-    pantry = [{"name": "truffle", "place": "fridge", "state": "low"}]
-    assert "at most 300 items" in claude.fails("update_pantry", set=pantry)
-    assert len(list_of(claude)) == 300 and pantry_of(claude) == {}
+    claude("update_groceries", to_buy=[{"name": f"item {n}"} for n in range(300)])
+    assert "at most 300 items" in claude.fails("update_groceries", at_home=[good])
+    to_buy, at_home = groceries_of(claude)
+    assert (len(to_buy), at_home) == (300, set())
     assert "truffle" not in caplog.text and "item 7" not in caplog.text
 
 
-def test_the_fullest_list_fits_in_what_claude_takes(claude: Claude) -> None:
+def test_the_fullest_groceries_fit_in_what_claude_takes(claude: Claude) -> None:
     many = [
         {"name": f"{n:03}" + "n" * 97, "amount": 1000, "unit": "piece", "note": "x" * 100}
         for n in range(300)
     ]
-    claude("update_shopping_list", add=many, tick=[each["name"] for each in many])
+    claude("update_groceries", to_buy=many)
     # Claude Code takes 25,000 tokens; a token is 3 characters or more in such text.
-    assert len(claude._call("get_shopping_list", {"today": MONDAY})[1]) < 90_000
+    assert len(claude._call("get_overview", {"only": ["groceries"]})[1]) < 90_000

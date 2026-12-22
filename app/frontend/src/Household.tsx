@@ -75,7 +75,7 @@ export default function Household({ household, onChange, invitations }: Props) {
       <p>{alone ? 'Do you cook with someone? Invite them to your household.' : 'Invite someone else:'}</p>
       <WhatMembersSee />
       <form
-        className="share-person"
+        className="invite"
         noValidate
         onSubmit={async (event) => {
           event.preventDefault()
@@ -139,14 +139,14 @@ export default function Household({ household, onChange, invitations }: Props) {
           {asking.me ? (
             <p>
               You and the others won't see each other's recipes and preferences any more. Your own recipes and the
-              copies you saved stay yours. The pantry, the meal plan and the shopping list stay with the
-              others: you and your Claude start with empty ones.
+              copies you saved stay yours. The meal plan and the groceries stay with the others: you and
+              your Claude start with empty ones.
             </p>
           ) : (
             <p>
               {asking.name} and the rest of you won't see each other's recipes and preferences any more. Everyone keeps
-              their own recipes and the copies they saved. The pantry, the meal plan and the shopping list stay with
-              you: {asking.name} starts with empty ones.
+              their own recipes and the copies they saved. The meal plan and the groceries stay with you:{' '}
+              {asking.name} starts with empty ones.
             </p>
           )}
         </ConfirmDialog>

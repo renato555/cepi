@@ -21,7 +21,7 @@ export default function SaveCopy({ save, onSignedOut }: Props) {
     } catch (failure) {
       if (failure instanceof SignedOutError) return onSignedOut()
       setBusy(false)
-      if (failure instanceof NotFoundError) setError("This recipe isn't shared any more.")
+      if (failure instanceof NotFoundError) setError("This recipe is gone, or you can't read it any more.")
       else setError(failure instanceof Error ? failure.message : String(failure))
     }
   }

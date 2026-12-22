@@ -9,7 +9,6 @@ import {
   type Household,
   type Invitation,
 } from './api'
-import { today } from './days'
 
 const LIST = new Intl.ListFormat('en-GB', { type: 'conjunction' })
 
@@ -21,19 +20,12 @@ export function WhatMembersSee() {
   return (
     <ul className="what-members-see">
       <li>Everyone in a household sees all recipes of everyone in it, new ones too, and can save copies.</li>
-      <li>Everyone's Claude can read the food preferences of everyone in it.</li>
+      <li>Everyone's Claude can read the preferences of everyone in it: what they like and how they plan.</li>
       <li>
-        Everyone in a household shares one pantry, and they and their Claudes can change it. Whoever joins brings along
-        what is in their own; what the household already has stays as it is. Whoever leaves starts with an empty one.
+        Everyone in a household shares one meal plan and the groceries, and they and their Claudes can change them.
+        Whoever joins uses the household's, and their own are deleted. Whoever leaves starts with empty ones.
       </li>
-      <li>
-        Everyone in a household shares one meal plan too. Whoever joins brings along the meals they planned from that
-        day on, next to the household's; their earlier ones are dropped. Whoever leaves starts with an empty one.
-      </li>
-      <li>
-        And everyone in a household shares one shopping list. Whoever joins brings along what is on theirs, and the same
-        items add up. Whoever leaves starts with an empty one.
-      </li>
+      <li>Everyone's recipes, preferences, food log and daily targets stay their own. Nobody else sees the last two.</li>
       <li>Only you can change your recipes and your preferences, and you can leave at any time.</li>
     </ul>
   )
@@ -172,6 +164,10 @@ function InvitationDialog({ invitation, onAnswered, onClose, onSignedOut }: Dial
     >
       <h2 id={titleId}>Join {invitation.invited_by} in a household?</h2>
       {others.length > 0 && <p>Also in it: {listOf(others)}.</p>}
+      <p className="notice">
+        When you accept, your own meal plan and groceries are deleted, and you use the household's. This can't be undone.
+        Your recipes, preferences, food log and daily targets stay.
+      </p>
       <WhatMembersSee />
       {problem && (
         <p role="alert" className="problem">
@@ -193,7 +189,7 @@ function InvitationDialog({ invitation, onAnswered, onClose, onSignedOut }: Dial
           type="button"
           className="button"
           disabled={busy}
-          onClick={() => void answer(() => acceptInvitation(invitation.id, today()))}
+          onClick={() => void answer(() => acceptInvitation(invitation.id))}
         >
           Accept
         </button>

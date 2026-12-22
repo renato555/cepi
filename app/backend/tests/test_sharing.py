@@ -1,16 +1,15 @@
-"""Sharing: who can read a recipe and its photo, with whom it is shared, links and copies."""
+"""Sharing: who can read a recipe and its photo, links and copies."""
 
 import logging
-import uuid
 
 import pytest
 from fastapi.testclient import TestClient
-from helpers import make_recipe, make_user, signed_in_client
+from helpers import live_together, make_recipe, move_out, signed_in_client
 from sqlalchemy import func, select, update
 
 from cepi_api import db
 from cepi_api.main import app
-from cepi_api.models import Recipe, RecipeLink, RecipeShare, User
+from cepi_api.models import Recipe, RecipeLink, User
 
 PHOTO = ("image/jpeg", b"a photo")
 TOAST = {
@@ -37,13 +36,6 @@ def stew(ana: User) -> Recipe:
     )
 
 
-def share(owner: User, recipe: Recipe, email: str) -> dict:
-    url = f"/api/recipes/{recipe.id}/sharing/people"
-    response = signed_in_client(owner).post(url, json={"email": email})
-    assert response.status_code == 200, response.text
-    return response.json()
-
-
 def turn_on_link(owner: User, recipe: Recipe) -> str:
     """Returns the link's address in the API."""
     response = signed_in_client(owner).post(f"/api/recipes/{recipe.id}/sharing/link")
@@ -66,106 +58,34 @@ def statuses(client: TestClient, recipe: Recipe) -> tuple[int, int]:
     )
 
 
-# --- with a person --------------------------------------------------------------------------------
+# --- who can read it ------------------------------------------------------------------------------
 
 
-def test_a_shared_recipe_is_readable_for_that_person_only(
-    ana: User, ben: User, stew: Recipe
-) -> None:
-    cleo = make_user("cleo@example.com")
-    make_recipe(ana, "another-secret")
-    assert statuses(signed_in_client(ben), stew) == (404, 404)
-
-    sharing = share(ana, stew, "  Ben@Example.com ")
-
-    assert [person["email"] for person in sharing["people"]] == ["ben@example.com"]
+def test_only_the_household_reads_it_without_a_link(ana: User, ben: User, stew: Recipe) -> None:
+    link = turn_on_link(ana, stew)
     client = signed_in_client(ben)
-    [card] = client.get("/api/shared-with-me").json()
-    assert (card["id"], card["address"]) == (str(stew.id), stew.address)
-    assert (card["title"], card["owner_name"]) == ("Stew", "ana")
-    assert client.get(card["image_url"]).content == PHOTO[1]
-    shown = client.get(f"/api/recipes/{stew.address}").json()
-    assert (shown["mine"], shown["owner_name"]) == (False, "ana")
-    assert "ana@example.com" not in str(shown) + str(card)
-
-    # Not among their own, and nobody else gets anything.
-    assert client.get("/api/recipes").json() == []
-    assert client.get("/api/ingredient-items").json() == []
-    assert statuses(signed_in_client(cleo), stew) == (404, 404)
-    assert signed_in_client(cleo).get("/api/shared-with-me").json() == []
-    assert signed_in_client(ana).get("/api/shared-with-me").json() == []
+    # Having a link doesn't open the recipe's own page.
+    assert client.get(link).status_code == 200
+    assert statuses(client, stew) == (404, 404)
+    assert client.get("/api/recipes").json() == client.get("/api/ingredient-items").json() == []
+    assert client.post(f"/api/recipes/{stew.id}/copy").status_code == 404
     assert statuses(TestClient(app), stew) == (401, 401)
 
-
-def test_a_share_waits_for_someone_who_signs_in_later(ana: User, stew: Recipe) -> None:
-    share(ana, stew, "dora@example.com")
-    dora = make_user("Dora@Example.com")  # as Google writes it
-    assert statuses(signed_in_client(dora), stew) == (200, 200)
+    live_together(ana, ben)
+    assert statuses(client, stew) == (200, 200)
 
 
-def test_the_reader_sees_later_changes(ana: User, ben: User, stew: Recipe) -> None:
-    share(ana, stew, "ben@example.com")
-    signed_in_client(ana).put(f"/api/recipes/{stew.id}", json=TOAST)
-    shown = signed_in_client(ben).get(f"/api/recipes/{stew.address}").json()
-    assert shown["title"] == "Toast"
-
-
-def test_sharing_twice_is_once(ana: User, stew: Recipe) -> None:
-    share(ana, stew, "ben@example.com")
-    assert len(share(ana, stew, "BEN@example.com")["people"]) == 1
-
-
-@pytest.mark.parametrize(
-    ("email", "message"),
-    [
-        ("ben", "This isn't an email address."),
-        ("ben@example", "This isn't an email address."),
-        ("a@b.c d@e.f", "This isn't an email address."),
-        ("ben\x00@example.com", "This isn't an email address."),
-        ("x" * 320 + "@example.com", "This isn't an email address."),
-        ("Ana@example.com", "This is your own address; the recipe is already yours."),
-    ],
-)
-def test_an_address_that_cannot_be_shared_with(
-    ana: User, stew: Recipe, email: str, message: str
-) -> None:
-    url = f"/api/recipes/{stew.id}/sharing/people"
-    response = signed_in_client(ana).post(url, json={"email": email})
-    assert (response.status_code, response.json()) == (422, {"detail": message})
-    assert count(RecipeShare) == 0
-
-
-def test_the_owner_stops_sharing(ana: User, ben: User, stew: Recipe) -> None:
-    [person] = share(ana, stew, "ben@example.com")["people"]
-    client = signed_in_client(ben)
-    etag = client.get(f"/api/recipes/{stew.id}/image").headers["etag"]
-    url = f"/api/recipes/{stew.id}/sharing/people/{person['id']}"
-
-    for _ in range(2):  # the second time it is already gone
-        assert signed_in_client(ana).delete(url).json() == {"people": [], "link": None}
-
-    assert statuses(client, stew) == (404, 404)
-    cached = client.get(f"/api/recipes/{stew.id}/image", headers={"If-None-Match": etag})
-    assert cached.status_code == 404
-    assert client.get("/api/shared-with-me").json() == []
-    assert client.post(f"/api/recipes/{stew.id}/copy").status_code == 404
-
-
-def test_the_reader_removes_it_from_their_list(ana: User, ben: User, stew: Recipe) -> None:
-    share(ana, stew, "ben@example.com")
-    share(ana, stew, "cleo@example.com")
-    client = signed_in_client(ben)
-
-    assert client.delete(f"/api/shared-with-me/{stew.id}").status_code == 204
-
-    assert client.get("/api/shared-with-me").json() == []
-    assert statuses(client, stew) == (404, 404)
-    sharing = signed_in_client(ana).get(f"/api/recipes/{stew.id}/sharing").json()
-    assert [person["email"] for person in sharing["people"]] == ["cleo@example.com"]
+def test_a_recipe_cant_be_shared_by_email_address(ana: User, ben: User, stew: Recipe) -> None:
+    client = signed_in_client(ana)
+    url = f"/api/recipes/{stew.id}/sharing"
+    body = {"email": ben.email}
+    assert client.post(f"{url}/people", json=body).status_code == 404
+    assert client.get("/api/shared-with-me").status_code == 404
+    assert client.get(url).json() == {"link": None}
+    assert statuses(signed_in_client(ben), stew) == (404, 404)
 
 
 def test_a_reader_cannot_change_or_share(ana: User, ben: User, stew: Recipe) -> None:
-    [person] = share(ana, stew, "ben@example.com")["people"]
     link = turn_on_link(ana, stew)
     client = signed_in_client(ben)
     before = signed_in_client(ana).get(f"/api/recipes/{stew.address}").json()
@@ -174,23 +94,18 @@ def test_a_reader_cannot_change_or_share(ana: User, ben: User, stew: Recipe) -> 
     for response in (
         client.put(url, json=TOAST),
         client.delete(url),
-        client.put(f"{url}/image", content=b"x"),
         client.delete(f"{url}/image"),
         client.get(f"{url}/sharing"),
-        client.post(f"{url}/sharing/people", json={"email": "cleo@example.com"}),
-        client.delete(f"{url}/sharing/people/{person['id']}"),
         client.post(f"{url}/sharing/link"),
         client.delete(f"{url}/sharing/link"),
     ):
-        # A photo is checked before the recipe is looked up.
-        assert response.status_code in (404, 422), response.request.url
+        assert response.status_code == 404, response.request.url
         assert "ana@" not in response.text
+    # A photo is checked before the recipe is looked up.
     assert client.put(f"{url}/image", content=b"x").status_code == 422
 
     assert signed_in_client(ana).get(f"/api/recipes/{stew.address}").json() == before
-    assert statuses(client, stew) == (200, 200)
     assert TestClient(app).get(link).status_code == 200
-    assert count(RecipeShare) == 1
 
 
 def test_sharing_needs_a_session(ana: User, stew: Recipe) -> None:
@@ -198,16 +113,12 @@ def test_sharing_needs_a_session(ana: User, stew: Recipe) -> None:
     url = f"/api/recipes/{stew.id}"
     for response in (
         nobody.get(f"{url}/sharing"),
-        nobody.post(f"{url}/sharing/people", json={"email": "ben@example.com"}),
-        nobody.delete(f"{url}/sharing/people/{uuid.uuid4()}"),
         nobody.post(f"{url}/sharing/link"),
         nobody.delete(f"{url}/sharing/link"),
         nobody.post(f"{url}/copy"),
-        nobody.get("/api/shared-with-me"),
-        nobody.delete(f"/api/shared-with-me/{stew.id}"),
     ):
         assert response.status_code == 401
-    assert (count(RecipeShare), count(RecipeLink)) == (0, 0)
+    assert count(RecipeLink) == 0
 
 
 # --- by link --------------------------------------------------------------------------------------
@@ -224,7 +135,7 @@ def test_a_link_opens_the_recipe_and_photo_without_signing_in(ana: User, stew: R
     body = response.json()
     own = signed_in_client(ana).get(f"/api/recipes/{stew.address}").json()
     # Everything the recipe says, and nothing that leads anywhere else.
-    assert set(body) == set(own) - {"id", "address", "mine", "in_household", "photo_generation"}
+    assert set(body) == set(own) - {"id", "address", "mine", "photo_generation"}
     assert body == {field: own[field] for field in body} | {"image_url": body["image_url"]}
     assert body["owner_name"] == "ana"
     for private in ("ana@example.com", str(stew.id), str(ana.id), stew.code):
@@ -256,7 +167,7 @@ def test_a_link_stays_the_same_until_it_is_turned_off(ana: User, stew: Recipe) -
 
     off = signed_in_client(ana).delete(f"/api/recipes/{stew.id}/sharing/link")
 
-    assert off.json() == {"people": [], "link": None}
+    assert off.json() == {"link": None}
     missing = nobody.get("/api/shared/no-such-token")
     for url in (first, photo):
         response = nobody.get(url, headers={"If-None-Match": etag})
@@ -277,13 +188,11 @@ def test_wrong_tokens_are_404(ana: User, stew: Recipe) -> None:
         assert TestClient(app).get(f"/api/shared/{wrong}/image").status_code == 404, wrong
 
 
-def test_deleting_the_recipe_ends_all_sharing(ana: User, ben: User, stew: Recipe) -> None:
-    share(ana, stew, "ben@example.com")
+def test_deleting_the_recipe_ends_sharing(ana: User, stew: Recipe) -> None:
     link = turn_on_link(ana, stew)
     assert signed_in_client(ana).delete(f"/api/recipes/{stew.id}").status_code == 204
     assert TestClient(app).get(link).status_code == 404
-    assert signed_in_client(ben).get("/api/shared-with-me").json() == []
-    assert (count(RecipeShare), count(RecipeLink)) == (0, 0)
+    assert count(RecipeLink) == 0
 
 
 def test_tokens_stay_out_of_the_access_log(
@@ -300,21 +209,21 @@ def test_tokens_stay_out_of_the_access_log(
             "/api/auth/google/login?next=/shared/SECRET-to_ken&x=1",
         ):
             log.info(line, "127.0.0.1:1", "GET", path, "1.1", 200)
-        log.info(line, "127.0.0.1:1", "GET", "/api/shared-with-me", "1.1", 200)
+        log.info(line, "127.0.0.1:1", "GET", "/api/recipes", "1.1", 200)
     assert "SECRET" not in caplog.text
     assert "/api/shared/[token]/image?v=1" in caplog.text
-    assert "/api/shared-with-me" in caplog.text
+    assert "/api/recipes" in caplog.text
 
 
 # --- copies ---------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("way", ["person", "link"])
+@pytest.mark.parametrize("way", ["household", "link"])
 def test_a_copy_is_the_readers_own_and_stands_alone(
     ana: User, ben: User, stew: Recipe, way: str
 ) -> None:
-    if way == "person":
-        share(ana, stew, "ben@example.com")
+    if way == "household":
+        live_together(ana, ben)
         url = f"/api/recipes/{stew.id}/copy"
     else:
         url = f"{turn_on_link(ana, stew)}/copy"
@@ -332,6 +241,8 @@ def test_a_copy_is_the_readers_own_and_stands_alone(
     }
     assert copy["id"] != original["id"] and copy["address"] != original["address"]
     assert bens.get(copy["image_url"]).content == PHOTO[1]
+    if way == "household":
+        move_out(ben)
     assert [card["id"] for card in bens.get("/api/recipes").json()] == [copy["id"]]
 
     # Changes on either side stay there, and so does the end of sharing.

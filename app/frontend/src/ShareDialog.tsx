@@ -2,9 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import {
   fetchSharing,
   NotFoundError,
-  shareWithPerson,
   SignedOutError,
-  stopSharingWithPerson,
   turnLinkOff,
   turnLinkOn,
   type RecipeDetail,
@@ -23,12 +21,11 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** Who can read the recipe: people by email address, and anyone with the public link. */
+/** Who can read the recipe: the household always, and anyone with the public link while it is on. */
 export default function ShareDialog({ recipe, onClose, onSignedOut }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const id = useId()
   const [sharing, setSharing] = useState<Sharing | null>(null)
-  const [email, setEmail] = useState('')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
 
@@ -51,17 +48,15 @@ export default function ShareDialog({ recipe, onClose, onSignedOut }: Props) {
     }
   }, [recipe.id, onSignedOut])
 
-  /** Makes one change and shows what sharing looks like after it. Returns whether it worked. */
-  async function run(change: () => Promise<Sharing>): Promise<boolean> {
+  /** Makes one change and shows what sharing looks like after it. */
+  async function run(change: () => Promise<Sharing>) {
     setBusy(true)
     setProblem(null)
     try {
       setSharing(await change())
-      return true
     } catch (error) {
       if (error instanceof SignedOutError) onSignedOut()
       else setProblem(messageOf(error))
-      return false
     } finally {
       setBusy(false)
     }
@@ -84,75 +79,26 @@ export default function ShareDialog({ recipe, onClose, onSignedOut }: Props) {
         </p>
       )}
       {!sharing && !problem && <p className="status">Loading…</p>}
-      {sharing && (
+      {sharing?.link && (
         <>
-          <section aria-labelledby={`${id}-people`}>
-            <h3 id={`${id}-people`}>With a person</h3>
-            <p className="hint">
-              They find it under “Shared with you” when they sign in to CEPI with this Google address. CEPI doesn't
-              write to them, so tell them yourself.
-            </p>
-            <form
-              className="share-person"
-              noValidate
-              onSubmit={async (event) => {
-                event.preventDefault()
-                if (await run(() => shareWithPerson(recipe.id, email))) setEmail('')
-              }}
-            >
-              <div className="field">
-                <label htmlFor={`${id}-email`}>Email address</label>
-                <input
-                  id={`${id}-email`}
-                  type="email"
-                  autoComplete="off"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                />
-              </div>
-              <button type="submit" disabled={busy || email.trim() === ''}>
-                Share
-              </button>
-            </form>
-            {sharing.people.length > 0 && (
-              <ul className="apps" aria-label="Shared with">
-                {sharing.people.map((person) => (
-                  <li key={person.id}>
-                    <div>{person.email}</div>
-                    <button
-                      type="button"
-                      aria-label={`Stop sharing with ${person.email}`}
-                      disabled={busy}
-                      onClick={() => void run(() => stopSharingWithPerson(recipe.id, person.id))}
-                    >
-                      Remove
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-          <section aria-labelledby={`${id}-link`}>
-            <h3 id={`${id}-link`}>With a link</h3>
-            {sharing.link ? (
-              <>
-                <p className="hint">
-                  Anyone with this link can read the recipe and sees your name. Turned off, it stops working for good.
-                </p>
-                <Copyable text={sharing.link} what="link" />
-                <button type="button" disabled={busy} onClick={() => void run(() => turnLinkOff(recipe.id))}>
-                  Turn off the link
-                </button>
-              </>
-            ) : (
-              <>
-                <p className="hint">Anyone with the link can read the recipe, without signing in, and sees your name.</p>
-                <button type="button" disabled={busy} onClick={() => void run(() => turnLinkOn(recipe.id))}>
-                  Create a link
-                </button>
-              </>
-            )}
-          </section>
+          <p className="hint">
+            Anyone with this link can read the recipe and sees your name. Turned off, it stops working for good.
+          </p>
+          <Copyable text={sharing.link} what="link" />
+          <button type="button" disabled={busy} onClick={() => void run(() => turnLinkOff(recipe.id))}>
+            Turn off the link
+          </button>
+        </>
+      )}
+      {sharing && !sharing.link && (
+        <>
+          <p className="hint">
+            With a link, anyone can read the recipe without signing in, and sees your name. Whoever uses CEPI can save a
+            copy. Your household reads it anyway.
+          </p>
+          <button type="button" disabled={busy} onClick={() => void run(() => turnLinkOn(recipe.id))}>
+            Create a link
+          </button>
         </>
       )}
       <div className="dialog-actions">

@@ -3,18 +3,18 @@ import { Link } from 'react-router'
 import { addPlannedDays, fetchPlan, fetchPlanNeeds, SignedOutError, type PlannedDay, type PlanNeeds } from './api'
 import { addDays, nearName, today, writeDay, writeShortDay } from './days'
 import Dialog from './Dialog'
+import { useGroceries } from './groceries-store'
 import { toPicks, type Picked } from './needs'
 import NeedsPicker from './NeedsPicker'
-import { useShopping } from './shopping-store'
 
 /** How far ahead the user can shop: what can be read of the plan at once. */
 const DAYS = 14
 
 type Props = { onClose: () => void; onAdded: () => void; onSignedOut: () => void }
 
-/** Picks days of the meal plan, shows what their meals need, and puts it on the list. */
+/** Picks days of the meal plan, shows what their meals need, and adds it to the groceries. */
 export default function AddPlannedDays({ onClose, onAdded, onSignedOut }: Props) {
-  const [store] = useShopping()
+  const [store] = useGroceries()
   const [planned, setPlanned] = useState<PlannedDay[] | null>(null)
   const [days, setDays] = useState<string[]>([])
   const [loaded, setLoaded] = useState<{ days: string; needs: PlanNeeds } | null>(null)
@@ -111,7 +111,11 @@ export default function AddPlannedDays({ onClose, onAdded, onSignedOut }: Props)
         )}
         {needs && days.length > 0 && (
           <>
-            {needs.covered.length > 0 && <p className="hint">On the list already: {names(needs.covered)}.</p>}
+            {needs.already_added.length > 0 && (
+              <p className="hint">
+                Added before: {names(needs.already_added)}. If one changed since, correct the groceries yourself.
+              </p>
+            )}
             {needs.unknown.length > 0 && (
               <p className="needs-unknown">
                 CEPI doesn't know what these need, so add it yourself: {names(needs.unknown)}.
@@ -131,7 +135,7 @@ export default function AddPlannedDays({ onClose, onAdded, onSignedOut }: Props)
             className="primary"
             disabled={busy || days.length === 0 || !needs || needs.meals.length === 0}
           >
-            Add to the list
+            Add to groceries
           </button>
         </div>
       </form>

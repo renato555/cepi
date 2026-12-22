@@ -9,7 +9,6 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 from helpers import (
-    TODAY,
     at_once,
     live_together,
     make_recipe,
@@ -71,11 +70,6 @@ def stored() -> int:
     """Meals in the database, whoever they belong to, removed ones included."""
     with db.new_session() as s:
         return s.scalar(select(func.count()).select_from(PlannedMeal)) or 0
-
-
-def share(owner: User, recipe: Recipe, email: str) -> None:
-    url = f"/api/recipes/{recipe.id}/sharing/people"
-    assert signed_in_client(owner).post(url, json={"email": email}).status_code == 200
 
 
 # --- meals ----------------------------------------------------------------------------------------
@@ -295,7 +289,6 @@ def test_how_much_can_be_read_at_once(ana: User) -> None:
 def test_only_recipes_of_the_household_can_be_planned(ana: User, ben: User, cleo: User) -> None:
     live_together(ana, ben)
     bens, cleos = make_recipe(ben, "stew"), make_recipe(cleo, "pie")
-    share(cleo, cleos, ana.email)
     id = add(ana, MONDAY, bens)
     for body in (
         {"add": [{"day": MONDAY, "recipe_id": str(cleos.id)}]},
@@ -305,7 +298,8 @@ def test_only_recipes_of_the_household_can_be_planned(ana: User, ben: User, cleo
         assert "save a copy first" in refused(ana, **body)
     assert titles(ana) == [("21", "Stew")]
 
-    copy = signed_in_client(ana).post(f"/api/recipes/{cleos.id}/copy").json()
+    link = signed_in_client(cleo).post(f"/api/recipes/{cleos.id}/sharing/link").json()["link"]
+    copy = signed_in_client(ana).post(link.replace("http://localhost", "/api") + "/copy").json()
     change(ana, add=[{"day": MONDAY, "recipe_id": copy["id"]}])
     assert titles(ben) == [("21", "Stew"), ("21", "Pie")]
 
@@ -343,9 +337,9 @@ def test_a_recipe_of_someone_who_left_is_only_a_title(ana: User, ben: User) -> N
     refused(ana, add=[{"day": MONDAY, "recipe_id": str(stew.id)}])
     change(ana, change=[{"id": id, "day": TUESDAY}])
 
-    # Being in a plan gives no access, but sharing does.
+    # Being in a plan gives no access; living together again does.
     assert signed_in_client(ana).get(f"/api/recipes/{stew.address}").status_code == 404
-    share(ben, stew, ana.email)
+    live_together(ana, ben)
     [meal] = meals(ana)
     assert (meal["title"], meal["recipe"]["id"]) == ("Secret Stew", str(stew.id))
 
@@ -399,43 +393,19 @@ def test_plan_routes_need_a_session() -> None:
     assert stored() == 0
 
 
-def test_joining_brings_the_meals_from_that_day_on_along(
-    ana: User, ben: User, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(plan, "MAX_MEALS_PER_DAY", 1)
-    pie = make_recipe(ben, "pie")
-    add(ana, MONDAY, "ana's old")
-    add(ana, TODAY, "ana's")
-    add(ben, MONDAY, "ben's old")
-    removed = add(ben, SUNDAY, "removed")
-    change(ben, remove=[removed])
-    add(ben, TODAY, pie, servings=3)
-    add(ben, "2026-12-26", "ben's later")
-
-    live_together(ana, ben)  # on TODAY, and never refused because of the limit
-
-    expected = [("21", "ana's old"), ("22", "ana's"), ("22", "Pie"), ("26", "ben's later")]
-    assert titles(ana) == titles(ben) == expected
-    assert meals(ana)[2]["recipe"]["id"] == str(pie.id)
-    assert stored() == 4
-    refused(ana, add=[{"day": TODAY, "text": "more"}])
-    change(ana, change=[{"id": meals(ana)[1]["id"], "text": "changed"}])
-
-
-def test_accepting_needs_the_persons_date(ana: User, ben: User) -> None:
-    signed_in_client(ana).post("/api/household/invitations", json={"email": ben.email})
-    client = signed_in_client(ben)
-    [invitation] = client.get("/api/invitations").json()
-    url = f"/api/invitations/{invitation['id']}/accept"
-    for body in (None, {}, {"today": "soon"}):
-        assert client.post(url, json=body).status_code == 422
-    assert client.get("/api/invitations").json() == [invitation]
+def test_whoever_joins_uses_the_households_plan_and_their_own_is_gone(ana: User, ben: User) -> None:
+    add(ana, MONDAY, "ana's")
+    add(ben, MONDAY, "ben's")
+    add(ben, SUNDAY, make_recipe(ben, "pie"), servings=3)
+    live_together(ana, ben)
+    assert titles(ana) == titles(ben) == [("21", "ana's")]
+    assert stored() == 1
 
 
 @pytest.mark.parametrize("way", ["leaves", "is removed"])
 def test_leaving_leaves_the_plan_and_starts_an_empty_one(ana: User, ben: User, way: str) -> None:
-    pie = add(ben, SUNDAY, "pie")
     live_together(ana, ben)
+    pie = add(ben, SUNDAY, "pie")
     soup = add(ana, MONDAY, "soup")
     move_out(ben, removed_by=None if way == "leaves" else ana)
 
@@ -519,7 +489,7 @@ def test_planning_a_recipe_while_it_is_deleted(ana: User, ben: User) -> None:
         change(ana, remove=[meal["id"] for meal in meals(ana)])
 
 
-def test_a_change_while_joining_or_leaving_is_never_lost() -> None:
+def test_a_change_while_joining_or_leaving_is_in_one_of_the_two() -> None:
     for n in range(ROUNDS):
         a, b = (make_user(f"{name}{n}@example.com") for name in ("ana", "ben"))
         host, guest = signed_in_client(a), signed_in_client(b)
@@ -528,12 +498,14 @@ def test_a_change_while_joining_or_leaving_is_never_lost() -> None:
 
         def accept(client=guest, id=invitation["id"]) -> int:
             url = f"/api/invitations/{id}/accept"
-            return client.post(url, json={"today": TODAY}).status_code
+            return client.post(url).status_code
 
         pie = [{"day": SUNDAY, "text": "pie"}]
         assert at_once(accept, changing(b, add=pie)) == [200, 200]
-        # Added before or after, it is in the household Ben is in now.
-        assert titles(a) == titles(b) == [("27", "pie")]
+        # Before joining, it is one of the things that are gone then.
+        assert titles(a) == titles(b)
+        assert titles(b) in ([], [("27", "pie")])
+        change(a, remove=[meal["id"] for meal in meals(a)])
 
         def leave(client=guest, id=b.id) -> int:
             return client.delete(f"/api/household/members/{id}").status_code
@@ -541,8 +513,8 @@ def test_a_change_while_joining_or_leaving_is_never_lost() -> None:
         assert at_once(leave, changing(b, add=[{"day": MONDAY, "text": "egg"}])) == [200, 200]
         # Either in time for the household, or into his own; never both or neither.
         assert (titles(a), titles(b)) in (
-            ([("21", "egg"), ("27", "pie")], []),
-            ([("27", "pie")], [("21", "egg")]),
+            ([("21", "egg")], []),
+            ([], [("21", "egg")]),
         )
 
 

@@ -1,16 +1,13 @@
-import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
-import { Link, NavLink, useNavigationType, useSearchParams } from 'react-router'
-import { fetchRecipes, fetchSharedWithMe, recipePage, SignedOutError, type RecipeCard } from './api'
+import { useEffect, useLayoutEffect, useState } from 'react'
+import { Link, useNavigationType, useSearchParams } from 'react-router'
+import { fetchRecipes, recipePage, SignedOutError, type RecipeCard } from './api'
 import type { CameFrom } from './came-from'
 import { InvitationNotice } from './Invitations'
 import { writeNutrition } from './nutrition'
 import RecipePhoto from './RecipePhoto'
 
-/** Which list a page shows; also what its cards tell the recipe's page, so Back returns here. */
-type List = Exclude<CameFrom['from'], 'recipe'>
-
 /** Where the list was scrolled when a card was opened, so Back can return to the same place. */
-const scrollKey = (list: List) => `cepi.${list}-scroll`
+const SCROLL_KEY = 'cepi.gallery-scroll'
 
 type Load =
   | { kind: 'loading' }
@@ -24,42 +21,13 @@ type Props = {
 
 /** `/`: the recipes of the user's household, their own included, as a card grid. */
 export default function Gallery({ onSignedOut }: Props) {
-  return (
-    <RecipeList list="gallery" fetchList={fetchRecipes} onSignedOut={onSignedOut}>
-      <h2>No recipes yet</h2>
-      <p>
-        Recipes come in through Claude. <Link to="/settings">Connect Claude</Link>, agree on a dish with it and say
-        “save it”: the recipe shows up here.
-      </p>
-    </RecipeList>
-  )
-}
-
-/** `/shared-with-you`: recipes that people outside the household share with the user. */
-export function SharedWithYou({ onSignedOut }: Props) {
-  return (
-    <RecipeList list="shared" fetchList={fetchSharedWithMe} onSignedOut={onSignedOut}>
-      <h2>Nothing shared with you</h2>
-      <p>When someone shares a recipe with your email address, it shows up here.</p>
-    </RecipeList>
-  )
-}
-
-type RecipeListProps = Props & {
-  list: List
-  fetchList: () => Promise<RecipeCard[]>
-  /** What to say when there is nothing. */
-  children: ReactNode
-}
-
-function RecipeList({ list, fetchList, onSignedOut, children }: RecipeListProps) {
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
   // One more to load the list again.
   const [round, setRound] = useState(0)
 
   useEffect(() => {
     let current = true
-    fetchList()
+    fetchRecipes()
       .then((recipes) => current && setLoad({ kind: 'loaded', recipes }))
       .catch((error: unknown) => {
         if (!current) return
@@ -69,21 +37,24 @@ function RecipeList({ list, fetchList, onSignedOut, children }: RecipeListProps)
     return () => {
       current = false
     }
-  }, [fetchList, onSignedOut, round])
+  }, [onSignedOut, round])
 
   return (
-    <main className="page">
+    <main className="page gallery">
       <InvitationNotice onJoined={() => setRound((n) => n + 1)} onSignedOut={onSignedOut} />
-      <nav className="tabs" aria-label="Recipes">
-        <NavLink to="/" end>
-          Your recipes
-        </NavLink>
-        <NavLink to="/shared-with-you">Shared with you</NavLink>
-      </nav>
+      <h1>Recipes</h1>
       {load.kind === 'loading' && <p className="status">Loading the recipes…</p>}
       {load.kind === 'error' && <p role="alert">Couldn't load the recipes: {load.message}</p>}
-      {load.kind === 'loaded' && load.recipes.length === 0 && <section className="empty">{children}</section>}
-      {load.kind === 'loaded' && load.recipes.length > 0 && <RecipeGrid list={list} recipes={load.recipes} />}
+      {load.kind === 'loaded' && load.recipes.length === 0 && (
+        <section className="empty">
+          <h2>No recipes yet</h2>
+          <p>
+            Recipes come in through Claude. <Link to="/settings">Connect Claude</Link>, agree on a dish with it and say
+            “save it”: the recipe shows up here.
+          </p>
+        </section>
+      )}
+      {load.kind === 'loaded' && load.recipes.length > 0 && <RecipeGrid recipes={load.recipes} />}
     </main>
   )
 }
@@ -91,21 +62,21 @@ function RecipeList({ list, fetchList, onSignedOut, children }: RecipeListProps)
 /** In the address while the household's list shows only the user's own, so Back finds it again. */
 const JUST_MINE = 'mine'
 
-function RecipeGrid({ list, recipes }: { list: List; recipes: RecipeCard[] }) {
+function RecipeGrid({ recipes }: { recipes: RecipeCard[] }) {
   const navigationType = useNavigationType()
   const [params, setParams] = useSearchParams()
   // Someone whose list has only their own recipes has nothing to filter.
-  const canFilter = list === 'gallery' && recipes.some((recipe) => !recipe.mine)
+  const canFilter = recipes.some((recipe) => !recipe.mine)
   const justMine = canFilter && params.has(JUST_MINE)
   const shown = justMine ? recipes.filter((recipe) => recipe.mine) : recipes
 
   // Coming back (browser Back or the detail page's Back): return to where the user was. The value
   // is used once; opening the list any other way starts at the top.
   useLayoutEffect(() => {
-    const saved = sessionStorage.getItem(scrollKey(list))
-    sessionStorage.removeItem(scrollKey(list))
+    const saved = sessionStorage.getItem(SCROLL_KEY)
+    sessionStorage.removeItem(SCROLL_KEY)
     if (saved !== null && navigationType === 'POP') window.scrollTo(0, Number(saved))
-  }, [list, navigationType])
+  }, [navigationType])
 
   return (
     <>
@@ -133,7 +104,7 @@ function RecipeGrid({ list, recipes }: { list: List; recipes: RecipeCard[] }) {
       <ul className="recipe-grid">
         {shown.map((recipe) => (
           <li key={recipe.id}>
-            <Card list={list} recipe={recipe} />
+            <Card recipe={recipe} />
           </li>
         ))}
       </ul>
@@ -141,7 +112,7 @@ function RecipeGrid({ list, recipes }: { list: List; recipes: RecipeCard[] }) {
   )
 }
 
-function Card({ list, recipe }: { list: List; recipe: RecipeCard }) {
+function Card({ recipe }: { recipe: RecipeCard }) {
   return (
     <article className="recipe-card">
       <RecipePhoto url={recipe.image_url} />
@@ -151,13 +122,13 @@ function Card({ list, recipe }: { list: List; recipe: RecipeCard }) {
           <Link
             className="card-link"
             to={recipePage(recipe.address)}
-            state={{ from: list } satisfies CameFrom}
-            onClick={() => sessionStorage.setItem(scrollKey(list), String(window.scrollY))}
+            state={{ from: 'gallery' } satisfies CameFrom}
+            onClick={() => sessionStorage.setItem(SCROLL_KEY, String(window.scrollY))}
           >
             {recipe.title}
           </Link>
         </h2>
-        {!recipe.mine && recipe.owner_name && <p className="recipe-owner">From {recipe.owner_name}</p>}
+        {!recipe.mine && <p className="recipe-owner">From {recipe.owner_name}</p>}
         {recipe.description && <p className="recipe-description">{recipe.description}</p>}
         <p className="recipe-time">
           <span className="visually-hidden">Total time: </span>

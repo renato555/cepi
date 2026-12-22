@@ -10,7 +10,7 @@ from sqlalchemy import delete, func, select
 
 from cepi_api import db
 from cepi_api.main import app
-from cepi_api.models import LogEntry, NutritionTargets, Recipe, User
+from cepi_api.models import LogEntry, NutritionTargets, User
 
 PER_SERVING = {"calories": 520, "protein": 31.5, "carbs": 60, "fat": 12}
 UNKNOWN = dict.fromkeys(PER_SERVING)
@@ -35,11 +35,6 @@ def page(client: TestClient, day: str = DAY) -> dict:
     response = client.get("/api/log", params={"day": day})
     assert response.status_code == 200, response.text
     return response.json()
-
-
-def share(client: TestClient, recipe: Recipe, email: str) -> dict:
-    url = f"/api/recipes/{recipe.id}/sharing/people"
-    return client.post(url, json={"email": email}).json()["people"][0]
 
 
 # --- adding ---------------------------------------------------------------------------------------
@@ -95,7 +90,7 @@ def test_only_a_readable_recipe_with_nutrition_can_be_logged(ana, ben, client) -
 
     assert status(plain.id) == 422
     assert (status(theirs.id), status(uuid.uuid4())) == (404, 404)
-    share(signed_in_client(ben), theirs, "ana@example.com")
+    live_together(ana, ben)
     assert status(theirs.id) == 201
     assert [status(theirs.id, wrong) for wrong in (0, -1, 21, None)] == [422] * 4
 
@@ -124,14 +119,13 @@ def test_an_entry_stays_when_its_recipe_changes_or_goes(ana: User, client: TestC
     assert page(client)["entries"] == [entry | {"recipe": None}]
 
 
-def test_the_link_goes_when_the_recipe_is_no_longer_shared(ana, ben, client) -> None:
+def test_the_link_goes_when_the_recipe_cant_be_read_any_more(ana, ben, client) -> None:
     stew = make_recipe(ben, "stew", nutrition=PER_SERVING)
-    bens = signed_in_client(ben)
-    person = share(bens, stew, "ana@example.com")
+    live_together(ana, ben)
     entry = add(client, recipe_id=str(stew.id), servings=1)
     assert entry["recipe"]["address"] == stew.address
 
-    bens.delete(f"/api/recipes/{stew.id}/sharing/people/{person['id']}")
+    move_out(ben)
 
     assert page(client)["entries"] == [entry | {"recipe": None}]
     assert client.get("/api/log/recent").json() == [entry | {"recipe": None}]
@@ -246,7 +240,7 @@ def test_targets_are_all_optional_and_replaced_together(client: TestClient) -> N
 def test_nobody_else_can_read_or_change_them(ana, ben, client, caplog) -> None:
     caplog.set_level(logging.DEBUG)
     stew = make_recipe(ana, "stew", nutrition=PER_SERVING)
-    share(client, stew, "ben@example.com")
+    live_together(ana, ben)
     add(client, recipe_id=str(stew.id), servings=1)
     entry = add(client, "Secret cake", calories=1234)
     client.put("/api/targets", json={"calories": 1999})
@@ -260,7 +254,7 @@ def test_nobody_else_can_read_or_change_them(ana, ben, client, caplog) -> None:
     assert bens.patch(url, json={"name": "Mine"}).status_code == 404
     assert bens.delete(url).status_code == 404
     bens.put("/api/targets", json={"calories": 1000})
-    # Nothing about the log is in the shared recipe.
+    # Nothing about the log is in what a member reads of the recipe.
     shown = bens.get(f"/api/recipes/{stew.address}").json()
     assert not {"log", "entries", "servings_eaten"} & set(shown)
 

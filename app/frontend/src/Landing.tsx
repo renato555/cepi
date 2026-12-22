@@ -5,7 +5,7 @@ export default function Landing({ error }: { error: string | null }) {
   return (
     <main className="landing">
       <h1>CEPI</h1>
-      <p className="tagline">Your recipes, meal plans and shopping lists in one place.</p>
+      <p className="tagline">Your recipes, meal plans and groceries in one place.</p>
       {error && (
         <p role="alert" className="notice">
           {error}

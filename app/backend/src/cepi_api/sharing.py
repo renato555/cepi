@@ -1,8 +1,8 @@
-"""Sharing a recipe: with a person, by email address, and with anyone, by a public link.
+"""Sharing a recipe with anyone, by a public link, and saving a copy.
 
 A shared recipe stays its owner's; the reader sees it live, read-only, and can save a copy that is
-theirs. See docs/plans/recipe-sharing.md. `recipes.can_read` is the rule for signed-in readers;
-here a valid token is the only other way in.
+theirs. See docs/plans/recipe-sharing.md. `recipes.can_read` is the rule for the household; here a
+valid token is the only other way in.
 """
 
 import logging
@@ -13,7 +13,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, delete, not_, select
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -21,10 +21,9 @@ from cepi_api import saving
 from cepi_api.auth import CurrentUser
 from cepi_api.config import Settings, get_settings
 from cepi_api.db import get_session
-from cepi_api.models import Recipe, RecipeLink, RecipeShare, User
-from cepi_api.people import email_address, public_name
+from cepi_api.models import Recipe, RecipeLink, User
+from cepi_api.people import public_name
 from cepi_api.recipes import (
-    RecipeCard,
     RecipeDetail,
     RecipeId,
     RecipeInFull,
@@ -32,9 +31,6 @@ from cepi_api.recipes import (
     detail,
     image_version,
     in_full,
-    is_in_household,
-    is_shared_with,
-    list_cards,
     photo_response,
     photo_updated_at,
 )
@@ -46,38 +42,18 @@ DbSession = Annotated[Session, Depends(get_session)]
 AppSettings = Annotated[Settings, Depends(get_settings)]
 
 
-class ShareError(ValueError):
-    """The recipe can't be shared like this; the message says why, for the user."""
-
-
 # --- the owner's side -----------------------------------------------------------------------------
 
 
-class SharedPerson(BaseModel):
-    id: uuid.UUID
-    email: str
-
-
 class Sharing(BaseModel):
-    """Who can read a recipe besides its owner."""
+    """Whether people outside the owner's household can read a recipe."""
 
-    people: list[SharedPerson]
     link: str | None = Field(description="The public link; null while it is off.")
 
 
-class NewPerson(BaseModel):
-    email: str
-
-
 def _sharing(db: Session, recipe_id: uuid.UUID, settings: Settings) -> Sharing:
-    people = db.scalars(
-        select(RecipeShare).where(RecipeShare.recipe_id == recipe_id).order_by(RecipeShare.email)
-    )
     token = db.scalar(select(RecipeLink.token).where(RecipeLink.recipe_id == recipe_id))
-    return Sharing(
-        people=[SharedPerson(id=person.id, email=person.email) for person in people],
-        link=f"{settings.public_origin}/shared/{token}" if token else None,
-    )
+    return Sharing(link=f"{settings.public_origin}/shared/{token}" if token else None)
 
 
 @router.get("/recipes/{recipe_id}/sharing")
@@ -87,48 +63,6 @@ def get_sharing(
     owned = select(Recipe.id).where(Recipe.id == recipe_id, Recipe.owner_id == user.id)
     if db.scalar(owned) is None:
         raise RecipeNotFound
-    return _sharing(db, recipe_id, settings)
-
-
-@router.post("/recipes/{recipe_id}/sharing/people")
-def share_with_person(
-    recipe_id: RecipeId,
-    person: NewPerson,
-    user: CurrentUser,
-    db: DbSession,
-    settings: AppSettings,
-) -> Sharing:
-    """Shares the recipe with an email address; fine when it already is. The answer is the same
-    whether or not the address has an account."""
-    saving.lock_recipe(db, user.id, recipe_id)
-    email = email_address(person.email)
-    if email is None:
-        raise ShareError("This isn't an email address.")
-    if email == user.email.lower():
-        raise ShareError("This is your own address; the recipe is already yours.")
-    db.execute(
-        insert(RecipeShare)
-        .values(id=uuid.uuid4(), recipe_id=recipe_id, email=email)
-        .on_conflict_do_nothing()
-    )
-    db.commit()
-    return _sharing(db, recipe_id, settings)
-
-
-@router.delete("/recipes/{recipe_id}/sharing/people/{share_id}")
-def stop_sharing_with_person(
-    recipe_id: RecipeId,
-    share_id: uuid.UUID,
-    user: CurrentUser,
-    db: DbSession,
-    settings: AppSettings,
-) -> Sharing:
-    """Fine when it is already gone, e.g. because the reader removed it."""
-    saving.lock_recipe(db, user.id, recipe_id)
-    db.execute(
-        delete(RecipeShare).where(RecipeShare.id == share_id, RecipeShare.recipe_id == recipe_id)
-    )
-    db.commit()
     return _sharing(db, recipe_id, settings)
 
 
@@ -158,31 +92,13 @@ def turn_link_off(
     return _sharing(db, recipe_id, settings)
 
 
-# --- a person it is shared with -------------------------------------------------------------------
-
-
-@router.get("/shared-with-me")
-def list_shared_with_me(user: CurrentUser, db: DbSession) -> list[RecipeCard]:
-    """The recipes shared with the signed-in user by people outside their household, by title. Those
-    of the household are in its own list."""
-    return list_cards(db, and_(is_shared_with(user), not_(is_in_household(user.id))), user)
-
-
-@router.delete("/shared-with-me/{recipe_id}", status_code=status.HTTP_204_NO_CONTENT)
-def remove_from_my_list(recipe_id: RecipeId, user: CurrentUser, db: DbSession) -> None:
-    """The user doesn't want the recipe any more. Fine when it is already gone."""
-    db.execute(
-        delete(RecipeShare).where(
-            RecipeShare.recipe_id == recipe_id, RecipeShare.email == user.email.lower()
-        )
-    )
-    db.commit()
+# --- copies ---------------------------------------------------------------------------------------
 
 
 @router.post("/recipes/{recipe_id}/copy", status_code=status.HTTP_201_CREATED)
-def copy_shared_recipe(recipe_id: RecipeId, user: CurrentUser, db: DbSession) -> RecipeDetail:
-    """Saves a copy that is the user's own."""
-    source = db.scalar(select(Recipe).where(Recipe.id == recipe_id, can_read(user)))
+def copy_members_recipe(recipe_id: RecipeId, user: CurrentUser, db: DbSession) -> RecipeDetail:
+    """Saves a copy of a recipe of the household that is the user's own."""
+    source = db.scalar(select(Recipe).where(Recipe.id == recipe_id, can_read(user.id)))
     if source is None:
         raise RecipeNotFound
     return detail(db, saving.copy_recipe(db, user.id, source), user)

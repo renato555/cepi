@@ -8,7 +8,6 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
-    Double,
     ForeignKey,
     Index,
     Integer,
@@ -31,8 +30,8 @@ from cepi_api.db import Base
 
 class Household(Base):
     """People who cook together (`households`). Everyone is in exactly one, alone at first; what a
-    household owns together, its pantry, its meal plan and its shopping list, hangs on it. One that
-    nobody is in any more is deleted."""
+    household owns together, its meal plan and its groceries, hangs on it. One that nobody is in any
+    more is deleted."""
 
     __tablename__ = "households"
 
@@ -90,23 +89,48 @@ class HouseholdInvitation(Base):
     invited_by: Mapped[User] = relationship()
 
 
-class PantryItem(Base):
-    """Something the household has at home (`pantry`), or had: it can be out."""
+class Grocery(Base):
+    """Something the household has at home or has to buy (`groceries`)."""
 
-    __tablename__ = "pantry_items"
-
-    household_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("households.id", ondelete="CASCADE"), primary_key=True
+    __tablename__ = "groceries"
+    __table_args__ = (
+        # A removed one doesn't count: the item can be added again before that one is gone.
+        Index(
+            "uq_groceries_household_id_name",
+            "household_id",
+            "name",
+            unique=True,
+            postgresql_where=text("removed_at IS NULL"),
+        ),
+        CheckConstraint(
+            "CASE WHEN to_buy THEN bought IS NULL ELSE amounts = '{}' END",
+            name="ck_groceries_amounts",
+        ),
+        CheckConstraint("(bought IS NULL) = (bought_at IS NULL)", name="ck_groceries_bought"),
     )
+
+    # A tick names it, so that one sent late finds nothing when the item went and came back.
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    household_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("households.id", ondelete="CASCADE"))
     # Written like `RecipeIngredient.item`, always in lower case.
-    name: Mapped[str] = mapped_column(Text, primary_key=True)
-    # One of `pantry.State` and of `pantry.Place`.
-    state: Mapped[str] = mapped_column(String(10))
-    place: Mapped[str] = mapped_column(String(10))
+    name: Mapped[str] = mapped_column(Text)
+    # Otherwise it is at home.
+    to_buy: Mapped[bool] = mapped_column(Boolean)
+    # How much to buy, by unit; empty when nobody said, and for what is at home.
+    amounts: Mapped[dict[str, float]] = mapped_column(JSONB)
     # Empty when there is none.
     note: Mapped[str] = mapped_column(Text)
+    # One of `sections.Section`; empty when nobody moved it.
+    section: Mapped[str | None] = mapped_column(String(30))
+    # One more whenever more is needed: a tick from before doesn't count then.
+    version: Mapped[int] = mapped_column(Integer)
     # When someone last changed or confirmed it.
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Only for what is at home because it was bought: `amounts` as they were, to undo that.
+    bought: Mapped[dict[str, float] | None] = mapped_column(JSONB(none_as_null=True))
+    bought_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # A removed item is nowhere any more; it is kept for a while to undo that.
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class PlannedMeal(Base):
@@ -138,109 +162,12 @@ class PlannedMeal(Base):
     # How many are cooked; only for a recipe that isn't leftovers.
     servings: Mapped[int | None] = mapped_column(Integer)
     leftovers: Mapped[bool] = mapped_column(Boolean)
+    # What this recipe needs was added to the groceries (`grocery_needs`).
+    in_groceries: Mapped[bool] = mapped_column(Boolean)
     # Orders the meals with the same label.
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     # A removed meal is in no plan any more; it is kept for a while to undo that.
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-
-
-# --- the shopping list (`shopping_items`, `shopping`) ---------------------------------------------
-
-
-class ShoppingItem(Base):
-    """Something on the household's list. How much of it is `own` and what the meals still need
-    (`ShoppingMealNeed`) together."""
-
-    __tablename__ = "shopping_items"
-    __table_args__ = (UniqueConstraint("household_id", "name"),)
-
-    # A tick names it, so that one sent late finds nothing when the item went and came back.
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    household_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("households.id", ondelete="CASCADE"))
-    # Written like `PantryItem.name`.
-    name: Mapped[str] = mapped_column(Text)
-    # Why it is there, besides the meals: someone added it, or the pantry has it as low or out.
-    by_hand: Mapped[bool] = mapped_column(Boolean)
-    restock: Mapped[bool] = mapped_column(Boolean)
-    # What was added by hand or from a recipe, by unit; empty when nobody said how much.
-    own: Mapped[dict[str, float]] = mapped_column(JSONB)
-    # Empty when there is none.
-    note: Mapped[str] = mapped_column(Text)
-    ticked: Mapped[bool] = mapped_column(Boolean)
-    # One more whenever more is needed: a tick from before doesn't count then.
-    version: Mapped[int] = mapped_column(Integer)
-
-
-class RemovedShoppingItem(Base):
-    """An item that was taken off the list, kept for a while to undo that."""
-
-    __tablename__ = "removed_shopping_items"
-
-    # The item's own.
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
-    household_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("households.id", ondelete="CASCADE"), index=True
-    )
-    # The item's columns.
-    item: Mapped[dict] = mapped_column(JSONB)
-    # What it had from each meal.
-    from_meals: Mapped[list[dict]] = mapped_column(JSONB)
-    removed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-
-
-class ShoppingMeal(Base):
-    """A planned meal that the list covers, as it was when the list last followed it. It stays after
-    its ingredients were bought, and until the list follows that the meal went."""
-
-    __tablename__ = "shopping_meals"
-    __table_args__ = (Index("ix_shopping_meals_household_id_day", "household_id", "day"),)
-
-    # Not a foreign key: the list still has to say that a meal is gone.
-    meal_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
-    household_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("households.id", ondelete="CASCADE"))
-    day: Mapped[date] = mapped_column(Date)
-    title: Mapped[str] = mapped_column(Text)
-
-    needs: Mapped[list["ShoppingMealNeed"]] = relationship(
-        back_populates="meal", cascade="all, delete-orphan", passive_deletes=True
-    )
-
-
-class ShoppingMealNeed(Base):
-    """What a covered meal needs of one item in one unit. `shopping_items.still_needed` says how
-    much of it is on the list."""
-
-    __tablename__ = "shopping_meal_needs"
-
-    meal_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("shopping_meals.meal_id", ondelete="CASCADE"), primary_key=True
-    )
-    name: Mapped[str] = mapped_column(Text, primary_key=True)
-    # Empty for an ingredient without an amount; `needed` is 1 then.
-    unit: Mapped[str] = mapped_column(String(20), primary_key=True)
-    optional: Mapped[bool] = mapped_column(Boolean, primary_key=True)
-    needed: Mapped[float] = mapped_column(Double)
-    # How much of it was bought or taken off the list.
-    got: Mapped[float] = mapped_column(Double)
-    # Not put on the list: it was at home, or optional.
-    left_out: Mapped[bool] = mapped_column(Boolean)
-
-    meal: Mapped[ShoppingMeal] = relationship(back_populates="needs")
-
-
-class ShoppingChoice(Base):
-    """What a household decided about an item, for every next time."""
-
-    __tablename__ = "shopping_choices"
-
-    household_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("households.id", ondelete="CASCADE"), primary_key=True
-    )
-    name: Mapped[str] = mapped_column(Text, primary_key=True)
-    # One of `sections.Section`; empty when nobody moved it.
-    section: Mapped[str | None] = mapped_column(String(30))
-    # Where it goes in the pantry once bought, or "none"; empty when nobody was asked.
-    place: Mapped[str | None] = mapped_column(String(10))
 
 
 class UserSession(Base):
@@ -369,19 +296,6 @@ class RecipeImage(Base):
     )
 
     recipe: Mapped[Recipe] = relationship(back_populates="image")
-
-
-class RecipeShare(Base):
-    """A person who may read the recipe: whoever signs in with this address, now or later."""
-
-    __tablename__ = "recipe_shares"
-    __table_args__ = (UniqueConstraint("recipe_id", "email"),)
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    recipe_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("recipes.id", ondelete="CASCADE"))
-    # In lower case.
-    email: Mapped[str] = mapped_column(String(320), index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class RecipeLink(Base):
@@ -537,6 +451,7 @@ class OAuthToken(Base):
 __all__ = [
     "AppConnection",
     "Base",
+    "Grocery",
     "Household",
     "HouseholdInvitation",
     "LogEntry",
@@ -544,19 +459,12 @@ __all__ = [
     "OAuthClient",
     "OAuthCode",
     "OAuthToken",
-    "PantryItem",
     "PhotoGeneration",
     "PlannedMeal",
     "Recipe",
     "RecipeImage",
     "RecipeIngredient",
     "RecipeLink",
-    "RecipeShare",
-    "RemovedShoppingItem",
-    "ShoppingChoice",
-    "ShoppingItem",
-    "ShoppingMeal",
-    "ShoppingMealNeed",
     "User",
     "UserSession",
 ]

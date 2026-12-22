@@ -4,6 +4,7 @@ import json
 import re
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, date, datetime
 
 import pytest
 from alembic import command
@@ -13,6 +14,7 @@ from sqlalchemy.exc import DBAPIError
 
 from cepi_api import db
 from cepi_api.addresses import CODE_CHARACTERS, CODE_LENGTH
+from cepi_api.groceries import read_groceries
 
 OWNER = uuid.uuid4()
 MIXED = [
@@ -396,3 +398,126 @@ def test_0014_puts_what_is_low_or_out_on_each_households_list(
 
     assert query("SELECT to_regclass('shopping_items')::text") == [(None,)]
     assert [query(table) for table in tables] == before
+
+
+def test_0015_moves_the_pantry_and_the_list_into_the_groceries(
+    old_database: None, alembic_cfg: Config
+) -> None:
+    insert_old_recipe("toast", "2", [])
+    command.upgrade(alembic_cfg, "0014")
+    with db.get_engine().begin() as c:
+        home, other = uuid.uuid4(), uuid.uuid4()
+        user, recipe = c.execute(text("SELECT owner_id, id FROM recipes")).one()
+
+        def add(table: str, *rows: dict) -> None:
+            for row in rows:
+                names = ", ".join(row)
+                values = ", ".join(f":{name}" for name in row)
+                c.execute(text(f"INSERT INTO {table} ({names}) VALUES ({values})"), row)
+
+        def pantry(name: str, state: str, note: str = "", household=home) -> dict:
+            days_ago = datetime(2026, 12, 1, tzinfo=UTC)
+            return {
+                "household_id": household,
+                "name": name,
+                "state": state,
+                "place": "fridge",
+                "note": note,
+                "changed_at": days_ago,
+            }
+
+        def listed(name: str, own: str = "{}", note: str = "", **more) -> dict:
+            row = {"id": uuid.uuid4(), "household_id": home, "name": name, "by_hand": True}
+            return row | {"restock": False, "own": own, "note": note, "ticked": False} | more
+
+        add("households", {"id": home}, {"id": other})
+        c.execute(text("UPDATE users SET household_id = :id"), {"id": home})
+        add(
+            "pantry_items",
+            pantry("rice", "in stock", "brown"),
+            pantry("egg", "in stock", "use soon"),
+            pantry("milk", "low", "oat"),
+            pantry("salt", "out"),
+            pantry("rice", "out", household=other),
+        )
+        add(
+            "shopping_items",
+            listed("egg", '{"piece": 6}', "free range", version=4),
+            listed("leek", '{"piece": 1, "g": 50.5}', version=2, ticked=True),
+            listed("milk", by_hand=False, restock=True, version=1),
+            listed("dish soap", version=1),
+        )
+        meals = [uuid.uuid4() for _ in range(2)]
+        for id in meals:
+            c.execute(
+                text(
+                    "INSERT INTO planned_meals (id, household_id, day, title, from_recipe,"
+                    " recipe_id, servings, leftovers, created_at) VALUES"
+                    " (:id, :home, '2026-12-22', 'Toast', true, :recipe, 2, false, now())"
+                ),
+                {"id": id, "home": home, "recipe": recipe},
+            )
+        meal = meals[0]
+        add(
+            "shopping_meals",
+            {"meal_id": meal, "household_id": home, "day": date(2026, 12, 22), "title": "Toast"},
+        )
+
+        def needed(name: str, unit: str, needed: float, got: float, left_out: bool) -> dict:
+            row = {"meal_id": meal, "name": name, "unit": unit, "optional": False}
+            return row | {"needed": needed, "got": got, "left_out": left_out}
+
+        add(
+            "shopping_meal_needs",
+            needed("leek", "piece", 3, 1, False),
+            needed("egg", "piece", 2, 2, False),
+            needed("milk", "ml", 200, 0, True),
+            needed("dish soap", "", 1, 0, False),
+        )
+        add(
+            "shopping_choices",
+            {"household_id": home, "name": "leek", "section": "other", "place": None},
+            {"household_id": home, "name": "rice", "section": "bakery", "place": None},
+            {"household_id": home, "name": "gone", "section": "other", "place": "fridge"},
+        )
+        add(
+            "recipe_shares",
+            {"id": uuid.uuid4(), "recipe_id": recipe, "email": "ben@example.com"},
+        )
+    kept = ("users", "households", "recipes", "recipe_ingredients")
+    tables = [f"SELECT * FROM {name} ORDER BY 1, 2" for name in kept]
+    before = [query(table) for table in tables]
+    ids = query("SELECT name, id, version FROM shopping_items ORDER BY name")
+
+    command.upgrade(alembic_cfg, "0015")
+
+    assert [query(table) for table in tables] == before
+    items = "SELECT name, to_buy, amounts, note, section FROM groceries WHERE household_id = "
+    assert query(f"{items} '{home}' ORDER BY name") == [
+        ("dish soap", True, {}, "", None),
+        ("egg", True, {"piece": 6}, "free range; use soon", None),
+        ("leek", True, {"piece": 3, "g": 50.5}, "", "other"),
+        ("milk", True, {}, "oat", None),
+        ("rice", False, {}, "brown", "bakery"),
+        ("salt", True, {}, "", None),
+    ]
+    assert query(f"{items} '{other}'") == [("rice", True, {}, "", None)]
+    # A tick that is still on its way finds its item.
+    listed_before = "SELECT name, id, version FROM groceries WHERE name IN "
+    names = "('dish soap', 'egg', 'leek', 'milk') ORDER BY name"
+    assert query(listed_before + names) == ids
+    assert query("SELECT id FROM planned_meals WHERE in_groceries") == [(meal,)]
+    assert query("SELECT to_regclass('recipe_shares')::text") == [(None,)]
+    # The app can work with them.
+    with db.new_session() as s:
+        assert len(read_groceries(s, user)) == 6
+
+    command.downgrade(alembic_cfg, "0014")
+
+    assert [query(table) for table in tables] == before
+    assert query("SELECT name, own FROM shopping_items WHERE name = 'leek'") == [
+        ("leek", {"piece": 3, "g": 50.5})
+    ]
+    assert query("SELECT name, state FROM pantry_items") == [("rice", "in stock")]
+    assert query("SELECT meal_id FROM shopping_meals") == [(meal,)]
+    assert query("SELECT * FROM recipe_shares") == []

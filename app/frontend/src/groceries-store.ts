@@ -1,43 +1,45 @@
-// The shopping list as this browser has it, and the ticks CEPI hasn't confirmed yet. Ticks are kept
+// The groceries as this browser has them, and the ticks CEPI hasn't confirmed yet. Ticks are kept
 // in the browser's storage, so they survive a bad connection and closing the page, and are sent when
-// CEPI can be reached again. See docs/plans/shopping-list.md, Solution → In the store.
+// CEPI can be reached again. See docs/plans/simplify.md.
 
 import { createContext, useContext, useSyncExternalStore } from 'react'
-import { fetchShoppingList, sendTicks, SignedOutError, UnreachableError, type ShoppingItem } from './api'
+import { fetchGroceries, sendTicks, SignedOutError, UnreachableError, type Grocery } from './api'
 
 /** The last tick of each item, by its id. */
 type Waiting = Record<string, { version: number; ticked: boolean }>
 
 type State = {
-  /** Null until the list was loaded. Ticks that wait to be sent show already. */
-  items: ShoppingItem[] | null
+  /** Null until they were loaded. Ticks that wait to be sent show already. */
+  items: Grocery[] | null
   /** How many ticks wait to be sent. */
   waiting: number
   /** CEPI couldn't be reached the last time. */
   offline: boolean
-  /** Why the list couldn't be loaded, or a tick not saved. */
+  /** Why they couldn't be loaded, or a tick not saved. */
   problem: string | null
 }
 
 const RETRY_MS = 10_000
 
-function withTicks(items: ShoppingItem[], waiting: Waiting): ShoppingItem[] {
+/** The same as the backend does with a tick: one from before more was needed doesn't count. */
+function withTicks(items: Grocery[], waiting: Waiting): Grocery[] {
   return items.map((item) => {
     const tick = waiting[item.id]
-    // The same rule as the backend's: a tick from before more was needed doesn't count.
-    const counts = tick && (tick.version === item.version || !tick.ticked)
-    return counts ? { ...item, ticked: tick.ticked } : item
+    if (tick?.version !== item.version) return item
+    if (tick.ticked && item.to_buy) return { ...item, to_buy: false, amounts: [], bought: item.amounts }
+    if (!tick.ticked && item.bought) return { ...item, to_buy: true, amounts: item.bought, bought: null }
+    return item
   })
 }
 
-export class ShoppingStore {
+export class GroceriesStore {
   private key: string
-  private items: ShoppingItem[] | null = null
+  private items: Grocery[] | null = null
   private state: State = { items: null, waiting: 0, offline: false, problem: null }
   /** In place of the browser's storage, when it can't be used. */
   private memory: Waiting = {}
   private listeners = new Set<() => void>()
-  /** Requests go one after the other, so that the last answer is the newest list. */
+  /** Requests go one after the other, so that the last answer has the newest groceries. */
   private queue: Promise<unknown> = Promise.resolve()
   private syncing: Promise<void> | null = null
   private retry: ReturnType<typeof setTimeout> | undefined
@@ -72,13 +74,13 @@ export class ShoppingStore {
   get = () => this.state
 
   /** Shows the tick at once, and sends it. */
-  tick(item: ShoppingItem, ticked: boolean) {
+  tick(item: Grocery, ticked: boolean) {
     this.setWaiting({ ...this.waiting(), [item.id]: { version: item.version, ticked } })
     this.set({ problem: null })
     void this.sync()
   }
 
-  /** Sends the ticks that wait and gets the newest list. */
+  /** Sends the ticks that wait and gets the newest groceries. */
   sync(): Promise<void> {
     // One that hasn't begun yet does for everyone who asks.
     this.syncing ??= this.inTurn(async () => {
@@ -87,7 +89,7 @@ export class ShoppingStore {
       const waiting = this.waiting()
       const ticks = Object.entries(waiting).map(([id, tick]) => ({ id, ...tick }))
       try {
-        this.show(ticks.length > 0 ? await sendTicks(ticks) : await fetchShoppingList(), waiting)
+        this.show(ticks.length > 0 ? await sendTicks(ticks) : await fetchGroceries(), waiting)
       } catch (error) {
         if (error instanceof SignedOutError) return this.onSignedOut()
         if (error instanceof UnreachableError) {
@@ -103,8 +105,8 @@ export class ShoppingStore {
     return this.syncing
   }
 
-  /** Makes a change that needs a connection, and shows the list that it answers with. */
-  async change<T extends { items: ShoppingItem[] }>(request: () => Promise<T>): Promise<T> {
+  /** Makes a change that needs a connection, and shows the groceries that it answers with. */
+  async change<T extends { items: Grocery[] }>(request: () => Promise<T>): Promise<T> {
     return this.inTurn(async () => {
       const answer = await request()
       this.show(answer.items)
@@ -118,7 +120,7 @@ export class ShoppingStore {
     return run
   }
 
-  private show(items: ShoppingItem[], sent: Waiting = {}) {
+  private show(items: Grocery[], sent: Waiting = {}) {
     this.items = items
     this.forget(sent)
     this.set({ offline: false, problem: null })
@@ -163,11 +165,11 @@ export class ShoppingStore {
   }
 }
 
-export const ShoppingContext = createContext<ShoppingStore | null>(null)
+export const GroceriesContext = createContext<GroceriesStore | null>(null)
 
-/** The signed-in user's list, and what it says now. */
-export function useShopping(): [ShoppingStore, State] {
-  const store = useContext(ShoppingContext)
-  if (!store) throw new Error('No shopping list here')
+/** The groceries of the signed-in user's household, and how they are now. */
+export function useGroceries(): [GroceriesStore, State] {
+  const store = useContext(GroceriesContext)
+  if (!store) throw new Error('No groceries here')
   return [store, useSyncExternalStore(store.subscribe, store.get)]
 }

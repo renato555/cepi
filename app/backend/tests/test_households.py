@@ -6,7 +6,6 @@ from collections.abc import Callable
 import pytest
 from fastapi.testclient import TestClient
 from helpers import (
-    TODAY,
     FakeImageModel,
     at_once,
     image_file,
@@ -21,7 +20,7 @@ from sqlalchemy import func, select, update
 from cepi_api import auth, db
 from cepi_api.google import GoogleIdentity
 from cepi_api.main import app
-from cepi_api.models import Household, HouseholdInvitation, Recipe, RecipeShare, User
+from cepi_api.models import Household, HouseholdInvitation, Recipe, RecipeLink, User
 
 PHOTO = ("image/jpeg", b"a photo")
 TOAST = {
@@ -117,15 +116,11 @@ def test_an_invitation_gives_nothing_until_it_is_accepted(
     # It is only for Ben.
     for other in (ana, cleo):
         url = f"/api/invitations/{invitation['id']}"
-        assert (
-            signed_in_client(other).post(f"{url}/accept", json={"today": TODAY}).status_code == 404
-        )
+        assert signed_in_client(other).post(f"{url}/accept").status_code == 404
         assert signed_in_client(other).delete(url).status_code == 204
     assert received(ben) == [invitation]
 
-    accepted = signed_in_client(ben).post(
-        f"/api/invitations/{invitation['id']}/accept", json={"today": TODAY}
-    )
+    accepted = signed_in_client(ben).post(f"/api/invitations/{invitation['id']}/accept")
 
     assert [member["name"] for member in accepted.json()["members"]] == ["ben", "ana"]
     assert accepted.json()["invitations"] == []
@@ -133,9 +128,7 @@ def test_an_invitation_gives_nothing_until_it_is_accepted(
     assert can_load(ben, stew) and can_load(ana, soup)
     assert not can_load(cleo, stew)
     assert received(ben) == []
-    again = signed_in_client(ben).post(
-        f"/api/invitations/{invitation['id']}/accept", json={"today": TODAY}
-    )
+    again = signed_in_client(ben).post(f"/api/invitations/{invitation['id']}/accept")
     assert again.status_code == 404
     check_homes()
 
@@ -154,9 +147,7 @@ def test_an_invitation_waits_for_someone_who_signs_in_later(ana: User, stew: Rec
 
     [invitation] = received(dora)
     assert not can_load(dora, stew)
-    signed_in_client(dora).post(
-        f"/api/invitations/{invitation['id']}/accept", json={"today": TODAY}
-    )
+    signed_in_client(dora).post(f"/api/invitations/{invitation['id']}/accept")
     assert can_load(dora, stew)
 
 
@@ -177,9 +168,7 @@ def test_declining_and_withdrawing(ana: User, ben: User, cleo: User, stew: Recip
     assert len(received(cleo)) == 1
     assert signed_in_client(ben).delete(url).json()["invitations"] == []
     assert received(cleo) == []
-    late = signed_in_client(cleo).post(
-        f"/api/invitations/{sent['id']}/accept", json={"today": TODAY}
-    )
+    late = signed_in_client(cleo).post(f"/api/invitations/{sent['id']}/accept")
     assert late.status_code == 404
     assert not can_load(cleo, stew)
 
@@ -216,7 +205,7 @@ def test_someone_who_lives_with_others_has_to_leave_first(
     [invitation] = received(ben)
     url = f"/api/invitations/{invitation['id']}/accept"
 
-    refused = signed_in_client(ben).post(url, json={"today": TODAY})
+    refused = signed_in_client(ben).post(url)
 
     assert refused.status_code == 422
     assert "Leave it first" in refused.json()["detail"]
@@ -224,7 +213,7 @@ def test_someone_who_lives_with_others_has_to_leave_first(
     assert not can_load(ben, stew)
 
     move_out(ben)
-    assert signed_in_client(ben).post(url, json={"today": TODAY}).status_code == 200
+    assert signed_in_client(ben).post(url).status_code == 200
     assert names(ana) == ["ana", "ben"]
     assert names(cleo) == ["cleo"]
     check_homes()
@@ -253,7 +242,7 @@ def test_household_routes_need_a_session(ana: User) -> None:
         nobody.delete(f"/api/household/invitations/{some_id}"),
         nobody.delete(f"/api/household/members/{ana.id}"),
         nobody.get("/api/invitations"),
-        nobody.post(f"/api/invitations/{some_id}/accept", json={"today": TODAY}),
+        nobody.post(f"/api/invitations/{some_id}/accept"),
         nobody.delete(f"/api/invitations/{some_id}"),
     ):
         assert response.status_code == 401
@@ -276,7 +265,7 @@ def test_members_read_everything_of_each_other_and_nobody_else_does(
     assert signed_in_client(ben).get(cards[1]["image_url"]).content == PHOTO[1]
     assert listed(ana) == ["Apple Pie", "Stew"]
     shown = signed_in_client(ben).get(f"/api/recipes/{stew.address}").json()
-    assert (shown["mine"], shown["in_household"], shown["owner_name"]) == (False, True, "ana")
+    assert (shown["mine"], shown["owner_name"]) == (False, "ana")
 
     for recipe in (stew, late):
         assert can_load(ana, recipe) and can_load(ben, recipe)
@@ -312,14 +301,13 @@ def test_a_member_cannot_change_share_or_generate(
         member.delete(f"{url}/image"),
         member.post(f"{url}/image/generate", json={"wish": ""}),
         member.get(f"{url}/sharing"),
-        member.post(f"{url}/sharing/people", json={"email": "cleo@example.com"}),
         member.post(f"{url}/sharing/link"),
         member.delete(f"{url}/sharing/link"),
     ):
         assert response.status_code == 404, response.request.url
 
     assert owner.get(f"/api/recipes/{plain.address}").json() == before
-    assert (image_model.jobs, count(RecipeShare)) == ([], 0)
+    assert (image_model.jobs, count(RecipeLink)) == ([], 0)
 
 
 def test_a_copy_is_the_members_own_and_stays_after_leaving(
@@ -395,45 +383,42 @@ def test_a_person_can_come_back(ana: User, ben: User, stew: Recipe) -> None:
 # --- next to sharing ------------------------------------------------------------------------------
 
 
-def test_sharing_stays_as_it_is_whoever_joins_or_leaves(
+def test_the_public_link_stays_as_it_is_whoever_joins_or_leaves(
     ana: User, ben: User, cleo: User, stew: Recipe
 ) -> None:
     owner = signed_in_client(ana)
-    for person in (ben, cleo):
-        owner.post(f"/api/recipes/{stew.id}/sharing/people", json={"email": person.email})
     link = owner.post(f"/api/recipes/{stew.id}/sharing/link").json()["link"]
-    sharing = owner.get(f"/api/recipes/{stew.id}/sharing").json()
-
-    def shared_with(user: User) -> list[str]:
-        cards = signed_in_client(user).get("/api/shared-with-me").json()
-        return [card["title"] for card in cards]
 
     def check() -> None:
-        assert can_load(ben, stew) and can_load(cleo, stew)
-        assert shared_with(cleo) == ["Stew"]
-        assert owner.get(f"/api/recipes/{stew.id}/sharing").json() == sharing
+        assert owner.get(f"/api/recipes/{stew.id}/sharing").json() == {"link": link}
         public = TestClient(app).get(link.replace("http://localhost/", "/api/"))
         assert public.status_code == 200
+        # Without the link it is only for the household.
+        assert not can_load(cleo, stew)
 
     check()
-    assert shared_with(ben) == ["Stew"]
-
     live_together(ana, ben)
     check()
-    # Now it is in the household's list, once.
-    assert (shared_with(ben), listed(ben)) == ([], ["Stew"])
-    # What someone outside shares is only for the person it is shared with.
-    tart = make_recipe(cleo, "tart", photo=PHOTO)
-    url = f"/api/recipes/{tart.id}/sharing/people"
-    signed_in_client(cleo).post(url, json={"email": "ben@example.com"})
-    assert (shared_with(ben), listed(ben)) == (["Tart"], ["Stew"])
-    assert can_load(ben, tart) and not can_load(ana, tart)
-
+    assert can_load(ben, stew)
     move_out(ben)
     check()
-    assert shared_with(ben) == ["Stew", "Tart"]
-    shown = signed_in_client(ben).get(f"/api/recipes/{stew.address}").json()
-    assert (shown["in_household"], shown["owner_name"]) == (False, "ana")
+    assert not can_load(ben, stew)
+
+
+def test_what_is_a_persons_own_stays_when_they_join_and_leave(ana: User, ben: User) -> None:
+    bens = signed_in_client(ben)
+    make_recipe(ben, "soup")
+    bens.put("/api/preferences", json={"text": "- No meat"})
+    bens.put("/api/targets", json={"protein": 120})
+    entry = {"day": "2026-12-22", "name": "Burek", "nutrition": {"calories": 600}}
+    assert bens.post("/api/log", json=entry).status_code == 201
+    paths = ("preferences", "targets", "log?day=2026-12-22", "recipes")
+    before = [bens.get(f"/api/{path}").json() for path in paths]
+
+    live_together(ana, ben)
+    assert [bens.get(f"/api/{path}").json() for path in paths] == before
+    move_out(ben)
+    assert [bens.get(f"/api/{path}").json() for path in paths] == before
 
 
 # --- two requests at once -------------------------------------------------------------------------
@@ -441,9 +426,7 @@ def test_sharing_stays_as_it_is_whoever_joins_or_leaves(
 
 def accepting(user: User, invitation_id: str) -> Callable[[], int]:
     client = signed_in_client(user)
-    return lambda: (
-        client.post(f"/api/invitations/{invitation_id}/accept", json={"today": TODAY}).status_code
-    )
+    return lambda: client.post(f"/api/invitations/{invitation_id}/accept").status_code
 
 
 def leaving(user: User, person: User | None = None) -> Callable[[], int]:

@@ -18,22 +18,27 @@ them. Brainstormed 2026-12-19.
 | 10 | meal-plan | One running calendar per household: meals on days, each a recipe with servings to cook, leftovers of one, or free text; a page by week; logging a planned meal; Claude reads and changes it (done) | 2, 8 |
 | 11 | shopping-list | From the meal plan and what is low or out in the pantry, minus what is at home, from a recipe or by hand; ticked off in the store, also without a connection; what was bought goes in the pantry; Claude reads and changes it and hands it to a store MCP (done) | 9, 10 |
 | 12 | nutrition | Calories, protein, carbs, fat per serving, estimated by Claude; a daily log per person; daily targets (done) | 2, 4 |
+| 13 | simplify | Pantry and shopping list become one, Groceries; joining a household brings only recipes along; no sharing by email address; fewer MCP tools and no meal skills; Claude works out targets with the person (done) | 5, 8–12 |
 
 Photos (7) can go anywhere after 3. Households (8) came right before pantry and meal plans, so those
-are household-owned from the start.
+are household-owned from the start. Simplify (13) replaces parts of 5, 8, 9, 10 and 11: their plans say what was
+built then, the decisions below what holds now.
 
 ## Decisions
 
 - **The recipe form comes before the MCP** (confirmed 2026-12-21), but only edits and deletes: typing
   a recipe in is too much work, so adding recipes returns with the MCP (epic 4).
-- **A recipe belongs to one person, always** (2026-12-22). Others read it when its owner shares it, and
-  keep a copy of their own to change. A household doesn't take recipes over.
-- **Households own the planning.** Pantry, meal plans and the shopping list belong to a household and
+- **A recipe belongs to one person, always** (2026-12-22). Its owner's household reads it, and anyone
+  with its public link; they keep a copy of their own to change. A household doesn't take recipes over. There is
+  no sharing by email address (simplify).
+- **Households own the planning.** The meal plan and the groceries belong to a household and
   everyone in it edits them; its members read each other's recipes and save copies. A person's
   preferences text and nutrition log stay personal: only they change them, and the household's Claudes
   read the preferences. Every user is in exactly one household, even alone. Whoever joins
-  brings their pantry, their shopping list and the meals they planned from that day on along, and whoever
-  leaves starts with empty ones (2026-12-22).
+  uses the household's plan and groceries, and their own are deleted; whoever leaves starts with empty ones
+  (2026-12-22, simplify).
+- **Groceries are one list of items, to buy or at home** (2026-12-22, simplify): no amounts at home, no "low"
+  or "out", no places. A tick in the shop means bought. They don't follow later changes of the plan.
 - **The MCP is the AI.** CEPI calls no language model: Claude in the user's own chat writes recipes,
   reads food photos and estimates nutrition, then stores the result through MCP tools. Generated
   recipe photos (Gemini) are the one paid AI feature.
@@ -47,7 +52,10 @@ are household-owned from the start.
 - **Meal-plan days hold free-form meals**: any number of meals per day, no fixed slots, each with an
   optional label (breakfast, lunch, dinner or snack). The plan is one running calendar, shown by week
   (2026-12-22).
-- **The shopping list knows no products, prices or stores** (2026-12-22): Claude finds those through the
+- **Groceries know no products, prices or stores** (2026-12-22): Claude finds those through the
   person's own store MCP, in the conversation.
-- **Preferences** are one markdown text per person, edited in the app or by Claude when asked; the MCP
+- **Targets are worked out with Claude** (2026-12-22, simplify), by asking; CEPI keeps only the four values, never
+  what the person told about their body.
+- **Preferences** are what Claude remembers about a person, planning habits included (2026-12-22, simplify): one
+  markdown text per person, edited in the app or by Claude when asked or after a yes to its offer; the MCP
   tells Claude to read it (and the household members' texts) before suggesting meals.

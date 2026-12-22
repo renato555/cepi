@@ -6,14 +6,13 @@ import {
   fetchRecipe,
   NotFoundError,
   recipePage,
-  removeFromMyList,
   SignedOutError,
   type IngredientGroup,
   type IngredientLine,
   type RecipeDetail as Recipe,
   type RecipeInFull,
 } from './api'
-import AddToList from './AddToList'
+import AddToGroceries from './AddToGroceries'
 import AddToPlan from './AddToPlan'
 import AteThis from './AteThis'
 import BackLink from './BackLink'
@@ -41,14 +40,13 @@ type Props = {
   onSignedOut: () => void
 }
 
-/** `/recipes/:address`: one recipe. Its owner can change, share and delete it; others can save a copy. */
+/** `/recipes/:address`: one recipe. Its owner can change, share and delete it; the household can save a copy. */
 export default function RecipeDetail({ onSignedOut }: Props) {
   const { address = '' } = useParams()
   // Keyed by address, so another recipe's page never shows the previous one while it loads.
   const [load, setLoad] = useState<{ address: string; load: Load } | null>(null)
   const current: Load = load?.address === address ? load.load : { kind: 'loading' }
   const cameFrom = useCameFrom()
-  const inShared = current.kind === 'loaded' ? !current.recipe.in_household : cameFrom === 'shared'
 
   useEffect(() => {
     let active = true
@@ -114,7 +112,7 @@ export default function RecipeDetail({ onSignedOut }: Props) {
           Back
         </BackLink>
       ) : (
-        <BackLink to={inShared ? '/shared-with-you' : '/'} from={inShared ? 'shared' : 'gallery'}>
+        <BackLink to="/" from="gallery">
           Back
         </BackLink>
       )}
@@ -123,13 +121,13 @@ export default function RecipeDetail({ onSignedOut }: Props) {
       {current.kind === 'not-found' && (
         <section className="empty">
           <h2>Recipe not found</h2>
-          <p>There is no recipe at this address, or it isn't shared with you.</p>
+          <p>There is no recipe at this address, or you can't read it.</p>
         </section>
       )}
       {current.kind === 'loaded' && (
         <RecipeView
           recipe={current.recipe}
-          ownerLine={ownerLine(current.recipe)}
+          ownerLine={current.recipe.mine ? null : `From ${current.recipe.owner_name}`}
           mine={current.recipe.mine}
           making={making}
           underPhoto={
@@ -139,24 +137,17 @@ export default function RecipeDetail({ onSignedOut }: Props) {
           }
         >
           <AteThis key={current.recipe.id} recipe={current.recipe} onSignedOut={onSignedOut} />
-          {/* Others have to save a copy first, so that everyone in the household can open it. */}
-          {current.recipe.in_household && <AddToPlan recipe={current.recipe} onSignedOut={onSignedOut} />}
-          <AddToList recipe={current.recipe} onSignedOut={onSignedOut} />
+          <AddToPlan recipe={current.recipe} onSignedOut={onSignedOut} />
+          <AddToGroceries recipe={current.recipe} onSignedOut={onSignedOut} />
           {current.recipe.mine ? (
             <OwnerActions recipe={current.recipe} onSignedOut={onSignedOut} />
           ) : (
-            <ReaderActions recipe={current.recipe} onSignedOut={onSignedOut} />
+            <SaveCopy save={() => copyRecipe(current.recipe.id)} onSignedOut={onSignedOut} />
           )}
         </RecipeView>
       )}
     </main>
   )
-}
-
-/** Says whose recipe it is when it isn't the user's own. */
-function ownerLine(recipe: Recipe): string | null {
-  if (recipe.mine || !recipe.owner_name) return null
-  return `${recipe.in_household ? 'From' : 'Shared by'} ${recipe.owner_name}`
 }
 
 function OwnerActions({ recipe, onSignedOut }: { recipe: Recipe } & Props) {
@@ -173,36 +164,8 @@ function OwnerActions({ recipe, onSignedOut }: { recipe: Recipe } & Props) {
       <button type="button" onClick={() => setSharing(true)}>
         Share
       </button>
-      <RemoveRecipe
-        label="Delete"
-        question={`Delete “${recipe.title}”?`}
-        remove={() => deleteRecipe(recipe.id)}
-        list="gallery"
-        onSignedOut={onSignedOut}
-      >
-        <p>The recipe and its photo will be gone for good, also for everyone else who can read it.</p>
-      </RemoveRecipe>
+      <DeleteRecipe recipe={recipe} onSignedOut={onSignedOut} />
       {sharing && <ShareDialog recipe={recipe} onClose={() => setSharing(false)} onSignedOut={onSignedOut} />}
-    </>
-  )
-}
-
-function ReaderActions({ recipe, onSignedOut }: { recipe: Recipe } & Props) {
-  return (
-    <>
-      <SaveCopy save={() => copyRecipe(recipe.id)} onSignedOut={onSignedOut} />
-      {/* What the household has stays in its list. */}
-      {!recipe.in_household && (
-        <RemoveRecipe
-          label="Remove"
-          question={`Remove “${recipe.title}” from your list?`}
-          remove={() => removeFromMyList(recipe.id)}
-          list="shared"
-          onSignedOut={onSignedOut}
-        >
-          <p>You can't open it any more, unless it is shared with you again. A copy you saved stays.</p>
-        </RemoveRecipe>
-      )}
     </>
   )
 }
@@ -286,28 +249,19 @@ export function RecipeView({ recipe, ownerLine, mine = false, making, underPhoto
   )
 }
 
-type RemoveRecipeProps = Props & {
-  label: string
-  question: string
-  remove: () => Promise<void>
-  /** The list the recipe is in, which is where to go afterwards. */
-  list: 'gallery' | 'shared'
-  children: ReactNode
-}
-
-/** A button that takes the recipe away from the user. There is no undo, so it always asks. */
-function RemoveRecipe({ label, question, remove, list, onSignedOut, children }: RemoveRecipeProps) {
+/** There is no undo, so it always asks. */
+function DeleteRecipe({ recipe, onSignedOut }: { recipe: Recipe } & Props) {
   const navigate = useNavigate()
   const cameFrom = useCameFrom()
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  async function handleRemove() {
+  async function handleDelete() {
     setBusy(true)
     setError(null)
     try {
-      await remove()
+      await deleteRecipe(recipe.id)
     } catch (failure) {
       if (failure instanceof SignedOutError) return onSignedOut()
       // Not found: it is gone already, e.g. deleted in another tab.
@@ -318,28 +272,28 @@ function RemoveRecipe({ label, question, remove, list, onSignedOut, children }: 
       }
     }
     // Don't leave the page of a recipe that is gone behind in the history.
-    if (cameFrom === list) navigate(-1)
-    else navigate(list === 'shared' ? '/shared-with-you' : '/', { replace: true })
+    if (cameFrom === 'gallery') navigate(-1)
+    else navigate('/', { replace: true })
   }
 
   return (
     <>
       <button type="button" onClick={() => setAsking(true)}>
-        {label}
+        Delete
       </button>
       {asking && (
         <ConfirmDialog
-          title={question}
-          confirm={label}
+          title={`Delete “${recipe.title}”?`}
+          confirm="Delete"
           cancel="Cancel"
           busy={busy}
-          onConfirm={handleRemove}
+          onConfirm={handleDelete}
           onCancel={() => {
             setAsking(false)
             setError(null)
           }}
         >
-          {children}
+          <p>The recipe and its photo will be gone for good, also for everyone else who can read it.</p>
           {error && <p role="alert">That didn't work: {error}</p>}
         </ConfirmDialog>
       )}

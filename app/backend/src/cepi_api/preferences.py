@@ -1,4 +1,5 @@
-"""A person's food preferences: one markdown text, edited in the app or by Claude."""
+"""A person's preferences, which are what Claude remembers about them: what they like and can't eat,
+and how they plan and cook. One markdown text, edited in the app or by Claude."""
 
 import uuid
 from typing import Annotated, NamedTuple

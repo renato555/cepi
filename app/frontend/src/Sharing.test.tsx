@@ -1,11 +1,11 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
 import type { RecipeCard, RecipeDetail, RecipeInFull, Sharing, User } from './api'
 
 const ben: User = { id: 'ben', email: 'ben@example.com', name: 'Ben', picture_url: null }
 
-const STEW: RecipeInFull = {
+const STEW = {
   title: 'Stew',
   description: 'Thick and smoky.',
   servings: 2,
@@ -18,13 +18,12 @@ const STEW: RecipeInFull = {
   image_url: null,
   nutrition: null,
   owner_name: 'Ana',
-}
+} satisfies RecipeInFull
 const ANAS: RecipeDetail = {
   ...STEW,
   id: 'anas-id',
   address: 'stew-k3v9x2',
   mine: false,
-  in_household: false,
   photo_generation: null,
 }
 const OWN: RecipeDetail = {
@@ -32,14 +31,13 @@ const OWN: RecipeDetail = {
   id: 'own-id',
   address: 'stew-w7tq4m',
   mine: true,
-  in_household: true,
   owner_name: 'Ben',
   photo_generation: null,
 }
 const CARD: RecipeCard = { ...ANAS, total_time: '30 min' }
 
 const LINK = 'http://localhost:3000/shared/the-token'
-const NO_SHARING: Sharing = { people: [], link: null }
+const NO_SHARING: Sharing = { link: null }
 
 type Answer = object | number | ((init?: RequestInit) => object | number)
 
@@ -63,36 +61,22 @@ const open = (path: string) => {
 beforeEach(() => sessionStorage.clear())
 afterEach(() => vi.unstubAllGlobals())
 
-// --- Shared with you ------------------------------------------------------------------------------
+// --- another member's recipe ----------------------------------------------------------------------
 
-test('a shared recipe is found next to the gallery, says whose it is, and Back returns there', async () => {
-  fakeApi({
-    'GET /api/me': ben,
-    'GET /api/recipes': [],
-    'GET /api/shared-with-me': [CARD],
-    'GET /api/recipes/stew-k3v9x2': ANAS,
-  })
+test("a member's recipe says whose it is, can be planned, and can't be changed", async () => {
+  fakeApi({ 'GET /api/me': ben, 'GET /api/recipes': [CARD], 'GET /api/recipes/stew-k3v9x2': ANAS })
   open('/')
-  fireEvent.click(await screen.findByRole('link', { name: 'Shared with you' }))
   expect(await screen.findByText('From Ana')).toBeInTheDocument()
+  expect(screen.queryByText(/Shared with you/)).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('link', { name: 'Stew' }))
 
-  expect(await screen.findByText('Shared by Ana')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Save a copy' })).toBeInTheDocument()
-  for (const name of ['Edit', 'Share', 'Delete']) {
+  expect(await screen.findByRole('button', { name: 'Save a copy' })).toBeInTheDocument()
+  expect(screen.getByText('From Ana')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Add to groceries' })).toBeInTheDocument()
+  for (const name of ['Edit', 'Share', 'Delete', 'Remove']) {
     expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name })).not.toBeInTheDocument()
   }
-
-  fireEvent.click(screen.getByRole('link', { name: 'Back' }))
-  expect(await screen.findByText('From Ana')).toBeInTheDocument()
-  expect(window.location.pathname).toBe('/shared-with-you')
-})
-
-test('nothing shared yet says how it gets there', async () => {
-  fakeApi({ 'GET /api/me': ben, 'GET /api/shared-with-me': [] })
-  open('/shared-with-you')
-  expect(await screen.findByRole('heading', { name: 'Nothing shared with you' })).toBeInTheDocument()
 })
 
 test('Save a copy opens the copy, which is the reader’s own', async () => {
@@ -105,29 +89,14 @@ test('Save a copy opens the copy, which is the reader’s own', async () => {
   open('/recipes/stew-k3v9x2')
   fireEvent.click(await screen.findByRole('button', { name: 'Save a copy' }))
   expect(await screen.findByRole('link', { name: 'Edit' })).toHaveAttribute('href', '/recipes/stew-w7tq4m/edit')
-  expect(screen.queryByText(/Shared by/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/From Ana/)).not.toBeInTheDocument()
 })
 
-test('a copy of a recipe that is no longer shared says so', async () => {
+test('a copy of a recipe that is gone says so', async () => {
   fakeApi({ 'GET /api/me': ben, 'GET /api/recipes/stew-k3v9x2': ANAS })
   open('/recipes/stew-k3v9x2')
   fireEvent.click(await screen.findByRole('button', { name: 'Save a copy' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent("Not saved: This recipe isn't shared any more.")
-})
-
-test('Remove takes the recipe off the list after a question', async () => {
-  const fetchMock = fakeApi({
-    'GET /api/me': ben,
-    'GET /api/shared-with-me': [],
-    'GET /api/recipes/stew-k3v9x2': ANAS,
-    'DELETE /api/shared-with-me/anas-id': 200,
-  })
-  open('/recipes/stew-k3v9x2')
-  fireEvent.click(await screen.findByRole('button', { name: 'Remove' }))
-  expect(fetchMock).not.toHaveBeenCalledWith('/api/shared-with-me/anas-id', { method: 'DELETE' })
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
-  expect(await screen.findByRole('heading', { name: 'Nothing shared with you' })).toBeInTheDocument()
-  expect(fetchMock).toHaveBeenCalledWith('/api/shared-with-me/anas-id', { method: 'DELETE' })
+  expect(await screen.findByRole('alert')).toHaveTextContent("Not saved: This recipe is gone, or you can't read it any more.")
 })
 
 test("someone else's recipe has no form", async () => {
@@ -145,43 +114,14 @@ async function openDialog(answers: Record<string, Answer>) {
   return { fetchMock, dialog: within(await screen.findByRole('dialog', { name: 'Share “Stew”' })) }
 }
 
-test('Share adds a person and removes them', async () => {
-  const cleo = { people: [{ id: 's1', email: 'cleo@example.com' }], link: null }
-  const { fetchMock, dialog } = await openDialog({
-    'GET /api/recipes/own-id/sharing': NO_SHARING,
-    'POST /api/recipes/own-id/sharing/people': cleo,
-    'DELETE /api/recipes/own-id/sharing/people/s1': NO_SHARING,
-  })
-  const email = await dialog.findByLabelText('Email address')
-  expect(dialog.getByRole('button', { name: 'Share' })).toBeDisabled()
-  fireEvent.change(email, { target: { value: 'cleo@example.com' } })
-  fireEvent.click(dialog.getByRole('button', { name: 'Share' }))
-
-  expect(await dialog.findByText('cleo@example.com')).toBeInTheDocument()
-  expect(email).toHaveValue('')
-  const [, init] = fetchMock.mock.calls.find(([, i]) => i?.method === 'POST')!
-  expect(init?.body).toBe('{"email":"cleo@example.com"}')
-
-  fireEvent.click(dialog.getByRole('button', { name: 'Stop sharing with cleo@example.com' }))
-  await waitFor(() => expect(dialog.queryByText('cleo@example.com')).not.toBeInTheDocument())
-})
-
-test('a refused address shows why and stays in the field', async () => {
-  const { dialog } = await openDialog({ 'GET /api/recipes/own-id/sharing': NO_SHARING })
-  const email = await dialog.findByLabelText('Email address')
-  vi.stubGlobal('fetch', async () => Response.json({ detail: "This isn't an email address." }, { status: 422 }))
-  fireEvent.change(email, { target: { value: 'cleo' } })
-  fireEvent.click(dialog.getByRole('button', { name: 'Share' }))
-  expect(await dialog.findByRole('alert')).toHaveTextContent("This isn't an email address.")
-  expect(email).toHaveValue('cleo')
-})
-
 test('a link is created and turned off', async () => {
   const { dialog } = await openDialog({
     'GET /api/recipes/own-id/sharing': NO_SHARING,
-    'POST /api/recipes/own-id/sharing/link': { people: [], link: LINK },
+    'POST /api/recipes/own-id/sharing/link': { link: LINK },
     'DELETE /api/recipes/own-id/sharing/link': NO_SHARING,
   })
+  // Only by link.
+  expect(dialog.queryByLabelText('Email address')).not.toBeInTheDocument()
   fireEvent.click(await dialog.findByRole('button', { name: 'Create a link' }))
   expect(await dialog.findByText(LINK)).toBeInTheDocument()
   expect(dialog.getByRole('button', { name: 'Copy the link' })).toBeInTheDocument()

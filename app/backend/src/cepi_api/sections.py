@@ -1,6 +1,7 @@
 """Which shop section an item is found in: a small table of common items; the rest is "other".
 
-A household's own choices come before it (`shopping_items`). See docs/plans/shopping-list.md.
+A section that someone chose for an item comes before it (`groceries`). See
+docs/plans/shopping-list.md.
 """
 
 from typing import Literal, get_args

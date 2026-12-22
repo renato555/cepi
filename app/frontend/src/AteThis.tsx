@@ -81,7 +81,7 @@ export function AteDialog({ recipe, day: initialDay, onClose, onLogged, onSigned
     } catch (failure) {
       if (failure instanceof SignedOutError) return onSignedOut()
       setBusy(false)
-      if (failure instanceof NotFoundError) setError("This recipe is gone, or it isn't shared with you any more.")
+      if (failure instanceof NotFoundError) setError("This recipe is gone, or you can't read it any more.")
       else setError(failure instanceof Error ? failure.message : String(failure))
     }
   }

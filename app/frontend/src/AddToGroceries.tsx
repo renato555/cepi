@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import {
-  addRecipeToList,
+  addRecipeToGroceries,
   fetchRecipeNeeds,
   MAX_SERVINGS_TO_COOK,
   NotFoundError,
@@ -16,8 +16,8 @@ import NeedsPicker from './NeedsPicker'
 
 type Props = { recipe: RecipeDetail; onSignedOut: () => void }
 
-/** On a recipe's page: puts its ingredients on the household's shopping list, planned or not. */
-export default function AddToList({ recipe, onSignedOut }: Props) {
+/** On a recipe's page: adds its ingredients to what the household has to buy, planned or not. */
+export default function AddToGroceries({ recipe, onSignedOut }: Props) {
   const [open, setOpen] = useState(false)
   const [added, setAdded] = useState(false)
   return (
@@ -29,7 +29,7 @@ export default function AddToList({ recipe, onSignedOut }: Props) {
           setOpen(true)
         }}
       >
-        Add to shopping list
+        Add to groceries
       </button>
       {open && (
         <AddRecipeDialog
@@ -45,7 +45,7 @@ export default function AddToList({ recipe, onSignedOut }: Props) {
       <p className="logged" role="status">
         {added && (
           <>
-            On the shopping list. <Link to="/shopping">See the list</Link>
+            Added. <Link to="/groceries">See the groceries</Link>
           </>
         )}
       </p>
@@ -56,7 +56,7 @@ export default function AddToList({ recipe, onSignedOut }: Props) {
 type DialogProps = Props & { onClose: () => void; onAdded: () => void }
 
 const messageOf = (failure: unknown) => {
-  if (failure instanceof NotFoundError) return "This recipe is gone, or it isn't shared with you any more."
+  if (failure instanceof NotFoundError) return "This recipe is gone, or you can't read it any more."
   return failure instanceof Error ? failure.message : String(failure)
 }
 
@@ -97,7 +97,7 @@ function AddRecipeDialog({ recipe, onClose, onAdded, onSignedOut }: DialogProps)
     setBusy(true)
     setError(null)
     try {
-      await addRecipeToList(recipe.id, loaded.servings, toPicks(loaded.needs, picked))
+      await addRecipeToGroceries(recipe.id, loaded.servings, toPicks(loaded.needs, picked))
       onAdded()
     } catch (failure) {
       if (failure instanceof SignedOutError) return onSignedOut()
@@ -148,7 +148,8 @@ function AddRecipeDialog({ recipe, onClose, onAdded, onSignedOut }: DialogProps)
           </div>
         )}
         <p className="hint">
-          If you planned this meal, add it from the shopping list instead: then the list follows the plan.
+          If you planned this meal, add it on the Groceries page instead, with “Add planned meals”: then it isn't added
+          twice.
         </p>
         {error && <p role="alert">{error}</p>}
         <div className="dialog-actions">
@@ -156,7 +157,7 @@ function AddRecipeDialog({ recipe, onClose, onAdded, onSignedOut }: DialogProps)
             Cancel
           </button>
           <button type="submit" className="primary" disabled={busy || !some}>
-            Add to the list
+            Add to groceries
           </button>
         </div>
       </form>

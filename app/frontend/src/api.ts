@@ -55,8 +55,8 @@ export type RecipeCard = {
   /** Null when the recipe has none. */
   nutrition: RecipeNutrition | null
   mine: boolean
-  /** Whose recipe it is; null when CEPI has no name for them. */
-  owner_name: string | null
+  /** Whose recipe it is; their email address when CEPI has no name. */
+  owner_name: string
 }
 
 export const recipePage = (address: string) => `/recipes/${encodeURIComponent(address)}`
@@ -78,9 +78,6 @@ async function load<T>(url: string): Promise<T> {
 
 /** The recipes of everyone in the user's household, sorted by title. */
 export const fetchRecipes = () => load<RecipeCard[]>('/api/recipes')
-
-/** The recipes that people outside the household share with the user, sorted by title. */
-export const fetchSharedWithMe = () => load<RecipeCard[]>('/api/shared-with-me')
 
 /** One ingredient line; `writeLine` makes it text. Fields the line doesn't have are left out. */
 export type IngredientLine = {
@@ -133,15 +130,15 @@ export type RecipeInFull = {
   owner_name: string | null
 }
 
-/** A recipe the user can open: their own, their household's, or one that is shared with them. */
+/** A recipe the user can open: their own, or another member's of their household. */
 export type RecipeDetail = RecipeInFull & {
   id: string
   /** The last part of its page's address (`recipePage`). */
   address: string
   /** Only then can they change, delete and share it. */
   mine: boolean
-  /** Whether it is in the household's list: their own, or another member's. */
-  in_household: boolean
+  /** Whose recipe it is; their email address when CEPI has no name. */
+  owner_name: string
   /** Null when it isn't theirs, when it has a photo, or when this CEPI can't generate any. */
   photo_generation: PhotoGeneration | null
 }
@@ -195,8 +192,8 @@ export class InvalidFormError extends Error {
 }
 
 /**
- * Thrown when the API refuses a photo, an email address, a change to the pantry, the meal plan or the shopping list, or a
- * log entry; the message is for the user.
+ * Thrown when the API refuses a photo, an email address, a change to the meal plan or the groceries, or a log entry;
+ * the message is for the user.
  */
 export class RefusedError extends Error {}
 
@@ -278,26 +275,18 @@ export async function fetchIngredientItems(): Promise<string[]> {
 
 // --- sharing --------------------------------------------------------------------------------------
 
-/** Who can read a recipe besides its owner. */
+/** Whether people outside the household can read a recipe. */
 export type Sharing = {
-  people: { id: string; email: string }[]
   /** The public link; null while it is off. */
   link: string | null
 }
 
-const sharing = async (method: string, id: string, path = '', body?: { json: unknown }): Promise<Sharing> =>
-  (await send(method, `/api/recipes/${id}/sharing${path}`, body)).json()
+const sharing = async (method: string, id: string, path = ''): Promise<Sharing> =>
+  (await send(method, `/api/recipes/${id}/sharing${path}`)).json()
 
 export const fetchSharing = (id: string) => sharing('GET', id)
-export const shareWithPerson = (id: string, email: string) => sharing('POST', id, '/people', { json: { email } })
-export const stopSharingWithPerson = (id: string, shareId: string) => sharing('DELETE', id, `/people/${shareId}`)
 export const turnLinkOn = (id: string) => sharing('POST', id, '/link')
 export const turnLinkOff = (id: string) => sharing('DELETE', id, '/link')
-
-/** Takes someone else's recipe off the user's list. */
-export async function removeFromMyList(id: string): Promise<void> {
-  await send('DELETE', `/api/shared-with-me/${id}`)
-}
 
 /** Saves a recipe of someone else that the user can read as their own; returns the copy. */
 export async function copyRecipe(id: string): Promise<RecipeDetail> {
@@ -344,9 +333,9 @@ export type Invitation = {
 
 export const fetchInvitations = () => load<Invitation[]>('/api/invitations')
 
-/** Returns the household the user is in from now on. What they planned from `today` on comes along. */
-export async function acceptInvitation(id: string, today: string): Promise<Household> {
-  return (await send('POST', `/api/invitations/${id}/accept`, { json: { today } })).json()
+/** Returns the household the user is in from now on. Their own meal plan and groceries are gone then. */
+export async function acceptInvitation(id: string): Promise<Household> {
+  return (await send('POST', `/api/invitations/${id}/accept`)).json()
 }
 
 export async function declineInvitation(id: string): Promise<void> {
@@ -425,55 +414,6 @@ export async function saveTargets(targets: TypedNutritionValues): Promise<SomeNu
   return (await send('PUT', '/api/targets', { json: targets })).json()
 }
 
-// --- the pantry -----------------------------------------------------------------------------------
-
-export const PANTRY_STATES = ['in stock', 'low', 'out'] as const
-export const PANTRY_PLACES = ['fridge', 'freezer', 'cupboard'] as const
-
-/** Something the household has at home, or had. Its name is in the pantry once. */
-export type PantryItem = {
-  name: string
-  state: (typeof PANTRY_STATES)[number]
-  place: (typeof PANTRY_PLACES)[number]
-  /** Empty when there is none. */
-  note: string
-  /** When someone last changed or confirmed it. */
-  changed_at: string
-}
-
-/** What an item may have at most (the backend's `ItemChange`). */
-export const MAX_ITEM_NAME = 100
-export const MAX_ITEM_NOTE = 100
-
-/** What is left out stays as it is. An item that isn't there is added when it has a place. */
-export type PantryChange = Pick<PantryItem, 'name'> & Partial<Pick<PantryItem, 'state' | 'place' | 'note'>>
-
-export type PantryChanges = { set?: PantryChange[]; remove?: string[] }
-
-/** The pantry after a change. */
-export type ChangedPantry = {
-  items: PantryItem[]
-  /** As they were, for `restorePantryItem`. */
-  removed: PantryItem[]
-  /** Items to change or remove that aren't there. */
-  not_found: string[]
-}
-
-/** What the user's household has, sorted by name. */
-export const fetchPantry = async () => (await load<{ items: PantryItem[] }>('/api/pantry')).items
-
-export async function changePantry(changes: PantryChanges): Promise<ChangedPantry> {
-  return (await send('PATCH', '/api/pantry', { json: changes })).json()
-}
-
-/** Brings a removed item back; returns the pantry after it. */
-export async function restorePantryItem(item: PantryItem): Promise<PantryItem[]> {
-  return ((await (await send('POST', '/api/pantry/restore', { json: item })).json()) as { items: PantryItem[] }).items
-}
-
-/** Names to suggest for an item: those in the household's recipes and in its pantry. */
-export const fetchPantrySuggestions = () => load<string[]>('/api/pantry/suggestions')
-
 // --- the meal plan --------------------------------------------------------------------------------
 
 /** In the order of a day. */
@@ -533,7 +473,7 @@ export async function restoreMeal(id: string): Promise<void> {
   await send('POST', `/api/plan/${id}/restore`)
 }
 
-// --- the shopping list ----------------------------------------------------------------------------
+// --- the groceries --------------------------------------------------------------------------------
 
 /** In the order of a walk through the shop. */
 export const SECTIONS = [
@@ -554,29 +494,33 @@ export type Section = (typeof SECTIONS)[number]
 
 export type Amount = { amount: number; unit: string }
 
-/** Where something goes once it is bought; "none" keeps it out of the pantry. */
-export type BoughtPlace = PantryItem['place'] | 'none'
-
-/** Something on the household's list. Its name is there once. */
-export type ShoppingItem = {
+/** Something the household has to buy or has at home. Its name is there once. */
+export type Grocery = {
   id: string
   name: string
-  /** One per unit; empty when nobody said how much. */
+  /** Otherwise it is at home. */
+  to_buy: boolean
+  /** How much to buy, one per unit; empty when nobody said, and for what is at home. */
   amounts: Amount[]
+  /** For what was bought a short while ago, `amounts` as they were; null for everything else. */
+  bought: Amount[] | null
   /** Empty when there is none. */
   note: string
   section: Section
-  ticked: boolean
   /** Goes up when more is needed: a tick from before doesn't count then. */
   version: number
-  in_pantry: boolean
-  /** Where it went the last time that it was new to the pantry; null when nobody was asked. */
-  place: BoughtPlace | null
+  /** When someone last changed or confirmed it. */
+  changed_at: string
 }
 
-export type NewShoppingItem = { name: string; amount?: number; unit?: string }
+/** What an item may have at most (the backend's `AtHome`). */
+export const MAX_ITEM_NAME = 100
+export const MAX_ITEM_NOTE = 100
+
+/** An amount is added to what is to buy already. */
+export type NewToBuy = { name: string; amount?: number; unit?: string }
 /** What is left out stays. `seen` has the amounts the form started with, so that what others added since stays too. */
-export type ShoppingItemChange = {
+export type GroceryChange = {
   name: string
   amounts?: Amount[]
   seen?: Amount[]
@@ -584,13 +528,18 @@ export type ShoppingItemChange = {
   section?: Section
 }
 
-export type ShoppingChanges = { add?: NewShoppingItem[]; change?: ShoppingItemChange[]; remove?: string[] }
+export type GroceryChanges = {
+  to_buy?: NewToBuy[]
+  at_home?: { name: string }[]
+  change?: GroceryChange[]
+  remove?: string[]
+}
 
-type ShoppingList = { items: ShoppingItem[] }
+type AllGroceries = { items: Grocery[] }
 
-/** The list after a change. */
-export type ChangedShoppingList = ShoppingList & {
-  /** For `restoreShoppingItem`, for a while. */
+/** The groceries after a change. */
+export type ChangedGroceries = AllGroceries & {
+  /** For `restoreGrocery`, for a while. */
   removed: { id: string; name: string }[]
   /** Items to change or remove that aren't there. */
   not_found: string[]
@@ -599,88 +548,69 @@ export type ChangedShoppingList = ShoppingList & {
 /** How long to wait for an answer in a shop with a bad connection. */
 const SHOP_TIMEOUT = 15_000
 
-const shopping = async (method: string, path = '', json?: unknown, timeout?: number): Promise<ShoppingItem[]> => {
-  const response = await send(method, `/api/shopping${path}`, json === undefined ? undefined : { json }, timeout)
-  return ((await response.json()) as ShoppingList).items
+const groceries = async (method: string, path = '', json?: unknown, timeout?: number): Promise<Grocery[]> => {
+  const response = await send(method, `/api/groceries${path}`, json === undefined ? undefined : { json }, timeout)
+  return ((await response.json()) as AllGroceries).items
 }
 
-/** The household's list, by section and name. */
-export const fetchShoppingList = () => shopping('GET', '', undefined, SHOP_TIMEOUT)
+/** What the household has to buy and has at home, by section and name. */
+export const fetchGroceries = () => groceries('GET', '', undefined, SHOP_TIMEOUT)
 
-export async function changeShoppingList(changes: ShoppingChanges): Promise<ChangedShoppingList> {
-  return (await send('PATCH', '/api/shopping', { json: changes })).json()
+export async function changeGroceries(changes: GroceryChanges): Promise<ChangedGroceries> {
+  return (await send('PATCH', '/api/groceries', { json: changes })).json()
 }
 
 /** Brings back an item that was just removed. */
-export const restoreShoppingItem = (id: string) => shopping('POST', `/removed/${id}/restore`)
+export const restoreGrocery = (id: string) => groceries('POST', `/removed/${id}/restore`)
 
 export type Tick = { id: string; version: number; ticked: boolean }
 
 /** Ticks may be sent late, and twice. */
-export const sendTicks = (ticks: Tick[]) => shopping('POST', '/ticks', { ticks }, SHOP_TIMEOUT)
-
-/** Takes what is ticked off the list and puts it in the pantry. What is new to the pantry needs a place. */
-export const finishShopping = (items: { id: string; place?: BoughtPlace }[]) => shopping('POST', '/finish', { items })
+export const sendTicks = (ticks: Tick[]) => groceries('POST', '/ticks', { ticks }, SHOP_TIMEOUT)
 
 /** An item that meals or a recipe need. */
 export type Need = {
   name: string
   amounts: Amount[]
   optional: boolean
-  /** The pantry has it, but doesn't know how much. */
-  in_stock: boolean
+  /** The household has it, but CEPI doesn't know how much. */
+  at_home: boolean
   /** The titles of what needs it. */
   meals: string[]
 }
 
-/** What a member chose; anything else is added unless it is in stock or optional. */
+/** What a member chose; anything else is added unless it is at home or optional. */
 export type Picks = Record<'take' | 'leave', { name: string; optional: boolean }[]>
 
 export type MealName = { day: string; title: string }
 
-/** What the meals of some days need that the list doesn't cover yet. */
+/** What the meals of some days need that wasn't added yet. */
 export type PlanNeeds = {
   meals: MealName[]
   needs: Need[]
-  /** On the list already. */
-  covered: MealName[]
+  already_added: MealName[]
   /** Their ingredients aren't known: only a text, or the recipe can't be read. */
   unknown: (MealName & { recipe_unavailable: boolean })[]
 }
 
 export const fetchPlanNeeds = (days: string[]) =>
-  load<PlanNeeds>(`/api/shopping/planned?${new URLSearchParams(days.map((day) => ['day', day]))}`)
-export const addPlannedDays = (days: string[], picks: Picks) => shopping('POST', '/planned', { days, ...picks })
+  load<PlanNeeds>(`/api/groceries/planned?${new URLSearchParams(days.map((day) => ['day', day]))}`)
+export const addPlannedDays = (days: string[], picks: Picks) => groceries('POST', '/planned', { days, ...picks })
 
 export const fetchRecipeNeeds = (id: string, servings: number) =>
-  load<Need[]>(`/api/shopping/recipes/${id}?servings=${servings}`)
-export const addRecipeToList = (id: string, servings: number, picks: Picks) =>
-  shopping('POST', `/recipes/${id}`, { servings, ...picks })
+  load<Need[]>(`/api/groceries/recipes/${id}?servings=${servings}`)
+export const addRecipeToGroceries = (id: string, servings: number, picks: Picks) =>
+  groceries('POST', `/recipes/${id}`, { servings, ...picks })
 
-type ItemAmounts = { name: string; amounts: Amount[] }
-
-/** A meal on the list that isn't in the plan any more as the list knows it, and what following it would do. */
-export type PlanChange = MealName & {
-  meal_id: string
-  change: 'changed' | 'moved' | 'removed'
-  more: ItemAmounts[]
-  less: ItemAmounts[]
-  /** It needs more of these, but they are at home or optional. */
-  left_out: ItemAmounts[]
-}
-
-export const fetchPlanChanges = (today: string) => load<PlanChange[]>(`/api/shopping/plan-changes?today=${today}`)
-export const followPlan = (today: string) => shopping('POST', '/plan-changes', { today })
-
-/** Names to suggest: those in the household's recipes and pantry, and of items it had on the list. */
-export const fetchShoppingSuggestions = () => load<string[]>('/api/shopping/suggestions')
+/** Names to suggest: those in the household's recipes and groceries. */
+export const fetchGrocerySuggestions = () => load<string[]>('/api/groceries/suggestions')
 
 // --- settings -------------------------------------------------------------------------------------
 
 /** What `text` in the preferences may have at most (the backend's `PreferencesText`). */
 export const MAX_PREFERENCES = 20_000
 
-/** The user's food preferences, as markdown; empty at first. */
+/** The user's preferences, as markdown; empty at first. */
 export async function fetchPreferences(): Promise<string> {
   return ((await (await send('GET', '/api/preferences')).json()) as { text: string }).text
 }
@@ -689,7 +619,7 @@ export async function savePreferences(text: string): Promise<void> {
   await send('PUT', '/api/preferences', { json: { text } })
 }
 
-/** An app, such as Claude, that can use the user's recipes, preferences, pantry, meal plan, shopping list and food log. */
+/** An app, such as Claude, that can use the user's recipes, preferences, meal plan, groceries and food log. */
 export type ConnectedApp = { id: string; name: string; connected_at: string; last_used_at: string }
 
 /** `mcp_url` is the address to give to Claude. */

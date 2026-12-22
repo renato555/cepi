@@ -10,16 +10,16 @@ type Props = {
   showMeals?: boolean
 }
 
-/** What meals or a recipe need, to select what goes on the list. What is at home or optional isn't at first. */
+/** What meals or a recipe need, to select what is to buy. What is at home or optional isn't at first. */
 export default function NeedsPicker({ needs, picked, onChange, showMeals }: Props) {
   const groups = [
-    { title: 'To buy', hint: null, needs: needs.filter((need) => !need.in_stock && !need.optional) },
+    { title: 'To buy', hint: null, needs: needs.filter((need) => !need.at_home && !need.optional) },
     {
       title: 'At home',
-      hint: 'In stock in the pantry, which doesn’t know how much. Select what isn’t enough.',
-      needs: needs.filter((need) => need.in_stock),
+      hint: 'CEPI doesn’t know how much there is. Select what isn’t enough.',
+      needs: needs.filter((need) => need.at_home),
     },
-    { title: 'Optional', hint: null, needs: needs.filter((need) => need.optional && !need.in_stock) },
+    { title: 'Optional', hint: null, needs: needs.filter((need) => need.optional && !need.at_home) },
   ]
   return groups.map(
     (group) =>
@@ -37,7 +37,7 @@ export default function NeedsPicker({ needs, picked, onChange, showMeals }: Prop
               <span>
                 <strong>{need.name}</strong>
                 {need.amounts.length > 0 && ` · ${writeAmounts(need.amounts)}`}
-                {need.in_stock && need.optional && ' (optional)'}
+                {need.at_home && need.optional && ' (optional)'}
                 {showMeals && <span className="hint"> for {need.meals.join(', ')}</span>}
               </span>
             </label>

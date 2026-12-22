@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from helpers import FakeImageModel, image_file, make_recipe, signed_in_client
+from helpers import FakeImageModel, image_file, live_together, make_recipe, signed_in_client
 from sqlalchemy import func, select, update
 
 from cepi_api import config, db, generation, saving
@@ -153,13 +153,13 @@ def test_only_the_owner_can_generate(ana: User, ben: User, image_model) -> None:
     assert count_tries() == 0
 
 
-def test_someone_it_is_shared_with_sees_and_starts_nothing(
+def test_whoever_else_reads_it_sees_and_starts_nothing(
     ana: User, ben: User, web, image_model
 ) -> None:
     """The state and the quota are the owner's own business, also while a photo is being made."""
     owner, reader, recipe = signed_in_client(ana), signed_in_client(ben), soup(ana)
     sharing = f"/api/recipes/{recipe.id}/sharing"
-    assert owner.post(f"{sharing}/people", json={"email": ben.email}).status_code == 200
+    live_together(ana, ben)
     link = owner.post(f"{sharing}/link").json()["link"].replace("http://localhost", "/api")
 
     def check() -> None:
@@ -184,7 +184,7 @@ def test_someone_it_is_shared_with_sees_and_starts_nothing(
 
 def test_a_copy_takes_the_photo_but_nobodys_quota(ana: User, ben: User, image_model) -> None:
     owner, reader, recipe = signed_in_client(ana), signed_in_client(ben), soup(ana)
-    owner.post(f"/api/recipes/{recipe.id}/sharing/people", json={"email": ben.email})
+    live_together(ana, ben)
     before = reader.post(f"/api/recipes/{recipe.id}/copy").json()
     generate(owner, recipe)
     image_model.work()

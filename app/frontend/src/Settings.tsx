@@ -134,9 +134,9 @@ function Preferences({ initial, othersRead, onDirty }: PreferencesProps) {
     <section aria-labelledby="preferences-heading">
       <h2 id="preferences-heading">Preferences</h2>
       <p className="hint" id="preferences-hint">
-        What you like, what you don't eat, what your meals need. Claude reads this before it suggests anything, and adds
-        to it when you ask it to remember something.
-        {othersRead && ' The Claude of everyone in your household reads it too.'}
+        What Claude remembers about you: what you like and don't eat, who you cook for, how you plan your week. It reads
+        this before it suggests anything, and adds to it when you ask or say yes.
+        {othersRead && ' The Claude of everyone in your household reads it too, so keep private things out.'}
       </p>
       <form
         onSubmit={(event) => {
@@ -150,7 +150,7 @@ function Preferences({ initial, othersRead, onDirty }: PreferencesProps) {
             aria-describedby="preferences-hint"
             rows={8}
             maxLength={MAX_PREFERENCES}
-            placeholder={'- No coriander\n- Dinner on weekdays in under 30 minutes'}
+            placeholder={'- No coriander\n- Dinner on weekdays in under 30 minutes\n- We cook double on Sundays and eat leftovers on Mondays'}
             readOnly={state.kind === 'saving'}
             value={text}
             onChange={(event) => {
@@ -191,7 +191,7 @@ function ConnectClaude({ url }: { url: string }) {
       <h2 id="connect-heading">Connect Claude</h2>
       <p>
         With CEPI connected, Claude can save the recipes you agree on, find and change them, use your preferences, read
-        and update your household's pantry, meal plan and shopping list, and keep your food log.
+        and update your household's meal plan and groceries, keep your food log, and work out daily targets with you.
       </p>
       <p>This is CEPI's address for Claude:</p>
       <Copyable text={url} what="address" />
@@ -268,8 +268,8 @@ function Apps({ initial }: { initial: ConnectedApp[] }) {
           onCancel={() => setAsking(null)}
         >
           <p>
-            It can't use your recipes, preferences, pantry, meal plan, shopping list and food log any more, until you
-            connect it again.
+            It can't use your recipes, preferences, meal plan, groceries and food log any more, until you connect it
+            again.
           </p>
         </ConfirmDialog>
       )}

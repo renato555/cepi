@@ -10,7 +10,6 @@ const LINGUINE: Recipe = {
   id: '00000000-0000-4000-8000-000000000001',
   address: 'creamy-garlic-prawn-linguine-k3v9x2',
   mine: true,
-  in_household: true,
   owner_name: 'Ana Kovač',
   title: 'Creamy Garlic Prawn Linguine',
   description: 'Quick pasta with prawns in a garlic cream sauce.',
@@ -35,7 +34,6 @@ const POKE: Recipe = {
   id: '00000000-0000-4000-8000-000000000002',
   address: 'salmon-poke-bowl-w7tq4m',
   mine: true,
-  in_household: true,
   owner_name: 'Ana Kovač',
   title: 'Salmon Poke Bowl',
   description: 'Sweet and sour salmon over rice.',
@@ -421,13 +419,6 @@ test('Add to plan puts the recipe on a day, with the servings to cook or as left
   } finally {
     vi.useRealTimers()
   }
-})
-
-test('a recipe from outside the household has to be saved as a copy before it can be planned', async () => {
-  serve({ ...LINGUINE, mine: false, in_household: false })
-  renderDetail()
-  expect(await screen.findByRole('button', { name: 'Save a copy' })).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Add to plan' })).toBeNull()
 })
 
 test('opened from the plan, Back goes there', async () => {

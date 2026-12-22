@@ -3,20 +3,19 @@ import { createBrowserRouter, Link, Outlet } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { authErrorMessage, fetchMe, signInUrl, signOut, type User } from './api'
 import ConnectApp from './ConnectApp'
-import Gallery, { SharedWithYou } from './Gallery'
+import Gallery from './Gallery'
+import Groceries from './Groceries'
+import { GroceriesContext, GroceriesStore } from './groceries-store'
 import Header from './Header'
 import Landing from './Landing'
 import { UnsavedChanges } from './leave-warning'
 import LeaveQuestion from './LeaveQuestion'
 import Log from './Log'
-import Pantry from './Pantry'
 import Plan from './Plan'
 import PublicRecipe, { PublicRecipePage } from './PublicRecipe'
 import RecipeDetail from './RecipeDetail'
 import { EditRecipe } from './RecipeForm'
 import Settings from './Settings'
-import Shopping from './Shopping'
-import { ShoppingContext, ShoppingStore } from './shopping-store'
 
 type State =
   | { kind: 'loading' }
@@ -121,12 +120,10 @@ function SignedIn({ user, onSignOut, onSignedOut }: SignedInProps) {
           { path: '/', element: <Gallery onSignedOut={onSignedOut} /> },
           { path: '/recipes/:address', element: <RecipeDetail onSignedOut={onSignedOut} /> },
           { path: '/recipes/:address/edit', element: <EditRecipe onSignedOut={onSignedOut} /> },
-          { path: '/shared-with-you', element: <SharedWithYou onSignedOut={onSignedOut} /> },
           { path: '/shared/:token', element: <PublicRecipePage onSignedOut={onSignedOut} /> },
           { path: '/log/:day?', element: <Log onSignedOut={onSignedOut} notFound={<PageNotFound />} /> },
           { path: '/plan/:day?', element: <Plan onSignedOut={onSignedOut} notFound={<PageNotFound />} /> },
-          { path: '/shopping', element: <Shopping onSignedOut={onSignedOut} /> },
-          { path: '/pantry', element: <Pantry onSignedOut={onSignedOut} /> },
+          { path: '/groceries', element: <Groceries onSignedOut={onSignedOut} /> },
           { path: '/settings', element: <Settings onSignedOut={onSignedOut} /> },
           { path: '/connect', element: <ConnectApp user={user} onSignedOut={onSignedOut} /> },
           { path: '*', element: <PageNotFound /> },
@@ -134,13 +131,13 @@ function SignedIn({ user, onSignOut, onSignedOut }: SignedInProps) {
       },
     ]),
   )
-  // Here, so that ticks that couldn't be sent from the list are sent from any page.
-  const [shopping] = useState(() => new ShoppingStore(user.id))
-  useEffect(() => shopping.start(onSignedOut), [shopping, onSignedOut])
+  // Here, so that ticks that couldn't be sent from their page are sent from any page.
+  const [groceries] = useState(() => new GroceriesStore(user.id))
+  useEffect(() => groceries.start(onSignedOut), [groceries, onSignedOut])
   return (
-    <ShoppingContext value={shopping}>
+    <GroceriesContext value={groceries}>
       <RouterProvider router={router} />
-    </ShoppingContext>
+    </GroceriesContext>
   )
 }
 

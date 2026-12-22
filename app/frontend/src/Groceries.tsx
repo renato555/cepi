@@ -1,28 +1,23 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import {
-  changeShoppingList,
-  fetchPlanChanges,
-  fetchShoppingSuggestions,
-  followPlan,
+  changeGroceries,
+  fetchGrocerySuggestions,
   InvalidFormError,
   MAX_ITEM_NAME,
   MAX_ITEM_NOTE,
-  restoreShoppingItem,
+  restoreGrocery,
   SECTIONS,
   SignedOutError,
-  type Amount,
-  type NewShoppingItem,
-  type PlanChange,
+  type Grocery,
+  type GroceryChange,
+  type NewToBuy,
   type Section,
-  type ShoppingItem,
-  type ShoppingItemChange,
 } from './api'
 import AddPlannedDays from './AddPlannedDays'
-import { nearName, today, writeDay } from './days'
-import DoneShopping from './DoneShopping'
+import { useGroceries } from './groceries-store'
 import { formatAmount, parseAmount, UNITS, writeAmounts } from './line'
 import { asName } from './names'
-import { useShopping } from './shopping-store'
 
 const SECTION_NAMES: Record<Section, string> = {
   produce: 'Fruit and vegetables',
@@ -42,72 +37,82 @@ const SECTION_NAMES: Record<Section, string> = {
 /** How often the page looks for what the others changed. */
 const REFRESH_MS = 10_000
 
+const RELATIVE = new Intl.RelativeTimeFormat('en-GB', { numeric: 'auto' })
+
+/** "today", "5 days ago", "3 weeks ago" */
+function howLongAgo(time: string): string {
+  const midnight = (date: Date) => new Date(date).setHours(0, 0, 0, 0)
+  const days = Math.min(0, Math.round((midnight(new Date(time)) - midnight(new Date())) / 86_400_000))
+  if (days > -14) return RELATIVE.format(days, 'day')
+  if (days > -60) return RELATIVE.format(Math.ceil(days / 7), 'week')
+  return RELATIVE.format(Math.ceil(days / 30), 'month')
+}
+
+/** In the address while the page shows what is at home, so that Back and a reload find it again. */
+const AT_HOME = 'home'
+
+/** What the user just did that a tap takes back. */
+type Undo = { text: string; undo: () => Promise<{ items: Grocery[] }> }
+
 type Props = {
   /** Called when the API says the session has ended. */
   onSignedOut: () => void
 }
 
-/** `/shopping`: what the household has to buy, made for a phone in the shop. Ticking works without a connection. */
-export default function Shopping({ onSignedOut }: Props) {
-  const [store, { items, offline, problem: syncProblem }] = useShopping()
-  const [planChanges, setPlanChanges] = useState<PlanChange[]>([])
+/**
+ * `/groceries`: what the household has to buy, made for a phone in the shop, and what it has at home. Ticking works
+ * without a connection.
+ */
+export default function Groceries({ onSignedOut }: Props) {
+  const [store, { items, offline, problem: syncProblem }] = useGroceries()
+  const [params, setParams] = useSearchParams()
+  const atHome = params.has(AT_HOME)
   const [suggestions, setSuggestions] = useState<string[]>([])
   const [problem, setProblem] = useState<string | null>(null)
-  const [removed, setRemoved] = useState<{ id: string; name: string } | null>(null)
+  const [done, setDone] = useState<Undo | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
-  const [open, setOpen] = useState<'planned' | 'done' | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [search, setSearch] = useState('')
+  const [planning, setPlanning] = useState(false)
+  const searchId = useId()
 
   useEffect(() => {
-    document.title = 'Shopping list · CEPI'
+    document.title = 'Groceries · CEPI'
     return () => {
       document.title = 'CEPI'
     }
   }, [])
 
-  const loadPlanChanges = useCallback(() => {
-    // Only a notice: without a connection the last one stays.
-    fetchPlanChanges(today())
-      .then(setPlanChanges)
-      .catch(() => {})
-  }, [])
-
-  // Again and again while the page is open: the others change the list too.
+  // Again and again while the page is open: the others change them too.
   useEffect(() => {
     const refresh = () => {
       if (document.visibilityState === 'visible') void store.sync()
     }
-    const comeBack = () => {
-      if (document.visibilityState !== 'visible') return
-      refresh()
-      loadPlanChanges()
-    }
-    comeBack()
+    refresh()
     const timer = setInterval(refresh, REFRESH_MS)
-    document.addEventListener('visibilitychange', comeBack)
-    window.addEventListener('online', comeBack)
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('online', refresh)
     return () => {
       clearInterval(timer)
-      document.removeEventListener('visibilitychange', comeBack)
-      window.removeEventListener('online', comeBack)
+      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('online', refresh)
     }
-  }, [store, loadPlanChanges])
+  }, [store])
 
   useEffect(() => {
     // Without them, the field just suggests nothing.
-    fetchShoppingSuggestions()
+    fetchGrocerySuggestions()
       .then(setSuggestions)
       .catch(() => {})
   }, [])
 
   /** Makes a change that needs a connection; returns whether it worked. */
-  async function run(request: () => Promise<{ items: ShoppingItem[]; not_found?: string[] }>): Promise<boolean> {
+  async function run(request: () => Promise<{ items: Grocery[]; not_found?: string[] }>): Promise<boolean> {
     setProblem(null)
-    setRemoved(null)
+    setDone(null)
     try {
       const { not_found = [] } = await store.change(request)
       if (not_found.length === 0) return true
-      setProblem(`“${not_found[0]}” is no longer on the list.`)
+      setProblem(`“${not_found[0]}” isn't there any more.`)
     } catch (error) {
       if (error instanceof SignedOutError) onSignedOut()
       else if (error instanceof InvalidFormError) setProblem("CEPI can't save this. Check what you typed.")
@@ -116,64 +121,63 @@ export default function Shopping({ onSignedOut }: Props) {
     return false
   }
 
-  async function remove(item: ShoppingItem) {
-    let gone: typeof removed = null
+  async function remove({ name }: Grocery) {
+    setEditing(null)
+    let id: string | undefined
     await run(async () => {
-      const answer = await changeShoppingList({ remove: [item.name] })
-      gone = answer.removed[0] ?? null
+      const answer = await changeGroceries({ remove: [name] })
+      id = answer.removed[0]?.id
       return answer
     })
-    setRemoved(gone)
+    if (id === undefined) return
+    const removed = id
+    setDone({ text: `Removed “${name}”.`, undo: async () => ({ items: await restoreGrocery(removed) }) })
   }
 
-  async function undo(item: { id: string }) {
-    await run(async () => ({ items: await restoreShoppingItem(item.id) }))
+  async function markUsedUp({ name }: Grocery) {
+    setEditing(null)
+    if (await run(() => changeGroceries({ to_buy: [{ name }] })))
+      setDone({ text: `“${name}” is to buy now.`, undo: () => changeGroceries({ at_home: [{ name }] }) })
   }
 
-  async function update() {
-    setBusy(true)
-    await run(async () => ({ items: await followPlan(today()) }))
-    setBusy(false)
-    loadPlanChanges()
-  }
-
-  async function askDone() {
+  function show(home: boolean) {
+    setEditing(null)
     setProblem(null)
-    setBusy(true)
-    // What is bought is what everyone's list says is ticked, with this phone's last ticks.
-    await store.sync()
-    setBusy(false)
-    const now = store.get()
-    if (now.offline || now.waiting > 0) setProblem('This needs a connection. Your ticks are kept until then.')
-    else if (now.items?.some((item) => item.ticked)) setOpen('done')
+    setParams(home ? { [AT_HOME]: '' } : {}, { replace: true })
   }
 
-  const toBuy = items?.filter((item) => !item.ticked) ?? []
-  const basket = items?.filter((item) => item.ticked) ?? []
+  const all = items ?? []
+  const toBuy = all.filter((item) => item.to_buy)
+  const have = all.filter((item) => !item.to_buy)
+  const justBought = have.filter((item) => item.bought !== null)
+  const wanted = asName(search)
+  const shown = atHome ? have.filter((item) => item.name.includes(wanted)) : toBuy
   const shownProblem = problem ?? syncProblem
 
-  const row = (item: ShoppingItem) => (
+  const row = (item: Grocery) => (
     <Row
       key={item.id}
       item={item}
       editing={editing === item.id}
-      onTick={(ticked) => {
-        setRemoved(null)
-        store.tick(item, ticked)
-      }}
+      onTick={
+        atHome
+          ? undefined
+          : (ticked) => {
+              setDone(null)
+              store.tick(item, ticked)
+            }
+      }
+      onUsedUp={() => void markUsedUp(item)}
       onEdit={(open) => setEditing(open ? item.id : null)}
-      onChange={(change) => run(() => changeShoppingList({ change: [{ name: item.name, ...change }] }))}
-      onRemove={() => {
-        setEditing(null)
-        void remove(item)
-      }}
+      onChange={(change) => run(() => changeGroceries({ change: [{ name: item.name, ...change }] }))}
+      onRemove={() => void remove(item)}
     />
   )
 
   return (
-    <main className="page pantry shopping">
-      <h1>Shopping list</h1>
-      {items === null && !shownProblem && !offline && <p className="status">Loading the list…</p>}
+    <main className="page groceries">
+      <h1>Groceries</h1>
+      {items === null && !shownProblem && !offline && <p className="status">Loading the groceries…</p>}
       <div role="status">
         {offline && (
           <p className="offline">
@@ -190,117 +194,90 @@ export default function Shopping({ onSignedOut }: Props) {
       )}
       {items !== null && (
         <>
-          {planChanges.length > 0 && <PlanNotice changes={planChanges} busy={busy} onUpdate={() => void update()} />}
+          <div className="filter" role="group" aria-label="Which groceries">
+            <button type="button" aria-pressed={!atHome} onClick={() => show(false)}>
+              To buy ({toBuy.length})
+            </button>
+            <button type="button" aria-pressed={atHome} onClick={() => show(true)}>
+              At home ({have.length})
+            </button>
+          </div>
           <AddItem
+            // What was typed for one part isn't meant for the other.
+            key={String(atHome)}
+            atHome={atHome}
             items={items}
             suggestions={suggestions}
-            onAdd={(item) => run(() => changeShoppingList({ add: [item] }))}
+            onAdd={(item) => run(() => changeGroceries(atHome ? { at_home: [{ name: item.name }] } : { to_buy: [item] }))}
           />
-          <p className="shopping-actions">
-            <button
-              type="button"
-              onClick={() => {
-                setRemoved(null)
-                setOpen('planned')
-              }}
-            >
-              Add planned meals
-            </button>
-          </p>
-          {items.length === 0 && (
+          {!atHome && (
+            <p className="grocery-actions">
+              <button
+                type="button"
+                onClick={() => {
+                  setDone(null)
+                  setPlanning(true)
+                }}
+              >
+                Add planned meals
+              </button>
+            </p>
+          )}
+          {!atHome && toBuy.length === 0 && (
             <section className="empty">
               <h2>Nothing to buy</h2>
-              <p>Add what your planned meals need, or type an item. What is low or out in the pantry comes by itself.</p>
+              <p>Add what your planned meals need, or type an item. What you use up at home comes here too.</p>
             </section>
           )}
+          {atHome && have.length === 0 && (
+            <section className="empty">
+              <h2>Nothing here yet</h2>
+              <p>
+                What you buy comes here by itself. Add what you have already, or tell Claude or show it a photo: it can
+                fill this in one go.
+              </p>
+            </section>
+          )}
+          {atHome && have.length > 0 && (
+            <div className="field grocery-search">
+              <label htmlFor={searchId}>Find an item</label>
+              <input id={searchId} type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
+            </div>
+          )}
+          {atHome && have.length > 0 && shown.length === 0 && <p className="empty">No item with this name.</p>}
           {SECTIONS.map((section) => {
-            const here = toBuy.filter((item) => item.section === section)
+            const here = shown.filter((item) => item.section === section)
             if (here.length === 0) return null
             return (
-              <section key={section} className="pantry-place" aria-label={SECTION_NAMES[section]}>
+              <section key={section} className="grocery-section" aria-label={SECTION_NAMES[section]}>
                 <h2>{SECTION_NAMES[section]}</h2>
-                <ul className="pantry-items">{here.map(row)}</ul>
+                <ul className="grocery-list">{here.map(row)}</ul>
               </section>
             )
           })}
-          {basket.length > 0 && (
-            <section className="pantry-place basket" aria-label="In the basket">
-              <div className="basket-head">
-                <h2>In the basket ({basket.length})</h2>
-                <button type="button" className="button" disabled={busy} onClick={() => void askDone()}>
-                  Done shopping
-                </button>
-              </div>
-              <ul className="pantry-items">{basket.map(row)}</ul>
+          {!atHome && justBought.length > 0 && (
+            <section className="grocery-section just-bought" aria-label="Just bought">
+              <h2>Just bought ({justBought.length})</h2>
+              <p className="hint">At home now. Untick what you didn't take after all.</p>
+              <ul className="grocery-list">{justBought.map(row)}</ul>
             </section>
           )}
         </>
       )}
-      {open === 'planned' && (
-        <AddPlannedDays
-          onClose={() => setOpen(null)}
-          onAdded={() => {
-            setOpen(null)
-            loadPlanChanges()
-          }}
-          onSignedOut={onSignedOut}
-        />
-      )}
-      {open === 'done' && (
-        <DoneShopping
-          items={basket}
-          onClose={() => setOpen(null)}
-          onDone={() => setOpen(null)}
-          onSignedOut={onSignedOut}
-        />
+      {planning && (
+        <AddPlannedDays onClose={() => setPlanning(false)} onAdded={() => setPlanning(false)} onSignedOut={onSignedOut} />
       )}
       <div role="status">
-        {removed && (
+        {done && (
           <div className="undo">
-            <span>Removed “{removed.name}”.</span>
-            <button type="button" onClick={() => void undo(removed)}>
+            <span>{done.text}</span>
+            <button type="button" onClick={() => void run(done.undo)}>
               Undo
             </button>
           </div>
         )}
       </div>
     </main>
-  )
-}
-
-const WHAT_HAPPENED: Record<PlanChange['change'], string> = {
-  changed: 'was changed',
-  moved: 'was moved here',
-  removed: 'was taken out of the plan',
-}
-
-/** Says which meals on the list aren't in the plan any more as they were; the list follows with one tap. */
-function PlanNotice({ changes, busy, onUpdate }: { changes: PlanChange[]; busy: boolean; onUpdate: () => void }) {
-  const write = (items: { name: string; amounts: Amount[] }[]) =>
-    items.map(({ name, amounts }) => [writeAmounts(amounts), name].filter(Boolean).join(' ')).join(', ')
-  return (
-    <section className="plan-notice" aria-label="Changes in the meal plan">
-      <h2>The meal plan changed</h2>
-      <ul>
-        {changes.map((change) => (
-          <li key={change.meal_id}>
-            <strong>{change.title}</strong> ({nearName(change.day) ?? writeDay(change.day)}){' '}
-            {WHAT_HAPPENED[change.change]}.
-            {change.more.length > 0 && <> More to buy: {write(change.more)}.</>}
-            {change.less.length > 0 && <> Not needed any more: {write(change.less)}.</>}
-            {change.left_out.length > 0 && (
-              <> It needs more of these too, but they are at home or optional: {write(change.left_out)}.</>
-            )}
-            {change.more.length + change.less.length + change.left_out.length === 0 && (
-              <> What there is to buy stays the same.</>
-            )}
-          </li>
-        ))}
-      </ul>
-      <button type="button" className="button" disabled={busy} onClick={onUpdate}>
-        Update the list
-      </button>
-    </section>
   )
 }
 
@@ -315,13 +292,15 @@ function readAmount(typed: string): number | null {
 const AMOUNT_PROBLEM = 'Write a number, like 2, 1.5 or ½.'
 
 type AddProps = {
-  items: ShoppingItem[]
+  /** Which part it goes to. */
+  atHome: boolean
+  items: Grocery[]
   suggestions: string[]
   /** Returns whether it worked. */
-  onAdd: (item: NewShoppingItem) => Promise<boolean>
+  onAdd: (item: NewToBuy) => Promise<boolean>
 }
 
-function AddItem({ items, suggestions, onAdd }: AddProps) {
+function AddItem({ atHome, items, suggestions, onAdd }: AddProps) {
   const id = useId()
   const nameField = useRef<HTMLInputElement>(null)
   const [name, setName] = useState('')
@@ -335,7 +314,7 @@ function AddItem({ items, suggestions, onAdd }: AddProps) {
   return (
     <>
       <form
-        className="pantry-add shopping-add"
+        className={atHome ? 'grocery-add at-home' : 'grocery-add'}
         onSubmit={async (event) => {
           event.preventDefault()
           if (busy || wrong || asName(name) === '') return
@@ -367,26 +346,24 @@ function AddItem({ items, suggestions, onAdd }: AddProps) {
             ))}
           </datalist>
         </div>
-        <AmountFields
-          id={id}
-          typed={typed}
-          unit={unit}
-          wrong={wrong}
-          onTyped={setTyped}
-          onUnit={setUnit}
-        />
+        {!atHome && (
+          <AmountFields id={id} typed={typed} unit={unit} wrong={wrong} onTyped={setTyped} onUnit={setUnit} />
+        )}
         <button type="submit" className="button" disabled={busy || wrong || asName(name) === ''}>
           Add
         </button>
       </form>
       {wrong && <p className="problem">{AMOUNT_PROBLEM}</p>}
-      {there && (
-        <p className="hint">
-          Already on the list{there.amounts.length > 0 && ` (${writeAmounts(there.amounts)})`}. An amount is added to it.
-        </p>
-      )}
+      {there && <p className="hint">{whereItIs(there, atHome)}</p>}
     </>
   )
+}
+
+/** What adding does to an item that is there. */
+function whereItIs({ to_buy, amounts }: Grocery, atHome: boolean): string {
+  const much = amounts.length > 0 ? ` (${writeAmounts(amounts)})` : ''
+  if (atHome) return to_buy ? `It is to buy${much}. Adding it here means that you have it.` : 'It is at home already.'
+  return to_buy ? `It is to buy already${much}. An amount is added to it.` : 'You have it at home. Adding it means that you need more.'
 }
 
 type AmountProps = {
@@ -425,27 +402,45 @@ function AmountFields({ id, typed, unit, wrong, onTyped, onUnit }: AmountProps) 
 }
 
 type RowProps = {
-  item: ShoppingItem
+  item: Grocery
   editing: boolean
-  onTick: (ticked: boolean) => void
+  /** Missing where nothing is ticked: in what is at home. */
+  onTick?: (ticked: boolean) => void
+  onUsedUp: () => void
   onEdit: (open: boolean) => void
   /** Returns whether it worked. */
-  onChange: (change: Omit<ShoppingItemChange, 'name'>) => Promise<boolean>
+  onChange: (change: Omit<GroceryChange, 'name'>) => Promise<boolean>
   onRemove: () => void
 }
 
-function Row({ item, editing, onTick, onEdit, onChange, onRemove }: RowProps) {
+function Row({ item, editing, onTick, onUsedUp, onEdit, onChange, onRemove }: RowProps) {
+  const amounts = item.bought ?? item.amounts
   return (
     <li>
-      <div className="pantry-item">
-        <label className="tick">
-          <input type="checkbox" checked={item.ticked} onChange={(event) => onTick(event.target.checked)} />
-          <span>
-            <strong>{item.name}</strong>
-            {item.amounts.length > 0 && ` · ${writeAmounts(item.amounts)}`}
-            {item.note && <span className="hint tick-note">{item.note}</span>}
-          </span>
-        </label>
+      <div className="grocery">
+        {onTick ? (
+          <label className="tick">
+            <input type="checkbox" checked={!item.to_buy} onChange={(event) => onTick(event.target.checked)} />
+            <span>
+              <strong>{item.name}</strong>
+              {amounts.length > 0 && ` · ${writeAmounts(amounts)}`}
+              {item.note && <span className="hint tick-note">{item.note}</span>}
+            </span>
+          </label>
+        ) : (
+          <>
+            <div className="grocery-text">
+              <p>
+                <strong>{item.name}</strong>
+                {item.note && ` · ${item.note}`}
+              </p>
+              <p className="hint">Updated {howLongAgo(item.changed_at)}</p>
+            </div>
+            <button type="button" aria-label={`Used up ${item.name}`} onClick={onUsedUp}>
+              Used up
+            </button>
+          </>
+        )}
         <button type="button" aria-label={`Edit ${item.name}`} aria-expanded={editing} onClick={() => onEdit(!editing)}>
           Edit
         </button>
@@ -472,7 +467,7 @@ function EditItem({ item, onClose, onChange, onRemove }: EditProps) {
   const isWrong = (typed: string) => typed.trim() !== '' && readAmount(typed) === null
   const wrong = rows.some(({ typed }) => isWrong(typed))
 
-  function changes(): Omit<ShoppingItemChange, 'name'> {
+  function changes(): Omit<GroceryChange, 'name'> {
     const amounts = new Map<string, number>()
     for (const [index, { typed, unit }] of rows.entries()) {
       // What wasn't touched is what it was, not what its text says.
@@ -490,7 +485,7 @@ function EditItem({ item, onClose, onChange, onRemove }: EditProps) {
 
   return (
     <form
-      className="shopping-edit"
+      className="grocery-edit"
       aria-label={`Edit ${item.name}`}
       onSubmit={async (event) => {
         event.preventDefault()
@@ -502,25 +497,27 @@ function EditItem({ item, onClose, onChange, onRemove }: EditProps) {
         else setBusy(false)
       }}
     >
-      {rows.map((row, index) => (
-        <div key={index} className="amount-row">
-          <AmountFields
-            id={`${id}-${index}`}
-            typed={row.typed}
-            unit={row.unit}
-            wrong={isWrong(row.typed)}
-            onTyped={(typed) => setRows(rows.map((each, n) => (n === index ? { ...each, typed } : each)))}
-            onUnit={(unit) => setRows(rows.map((each, n) => (n === index ? { ...each, unit } : each)))}
-          />
-        </div>
-      ))}
+      {/* What is at home has no amounts. */}
+      {before.to_buy &&
+        rows.map((row, index) => (
+          <div key={index} className="amount-row">
+            <AmountFields
+              id={`${id}-${index}`}
+              typed={row.typed}
+              unit={row.unit}
+              wrong={isWrong(row.typed)}
+              onTyped={(typed) => setRows(rows.map((each, n) => (n === index ? { ...each, typed } : each)))}
+              onUnit={(unit) => setRows(rows.map((each, n) => (n === index ? { ...each, unit } : each)))}
+            />
+          </div>
+        ))}
       {wrong && <p className="problem">{AMOUNT_PROBLEM}</p>}
       <div className="field">
         <label htmlFor={`${id}-note`}>Note</label>
         <input
           id={`${id}-note`}
           autoComplete="off"
-          placeholder="the big pack"
+          placeholder={before.to_buy ? 'the big pack' : 'open, use soon'}
           maxLength={MAX_ITEM_NOTE}
           value={note}
           onChange={(event) => setNote(event.target.value)}
