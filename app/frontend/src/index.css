@@ -189,6 +189,73 @@ button,
   border-bottom-color: var(--accent);
 }
 
+.list-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.list-bar .status {
+  margin: 0;
+}
+
+.filter {
+  display: flex;
+}
+
+.filter button {
+  min-height: 2.5rem;
+}
+
+.filter button:first-child {
+  border-radius: 0.5rem 0 0 0.5rem;
+}
+
+.filter button:last-child {
+  border-left: none;
+  border-radius: 0 0.5rem 0.5rem 0;
+}
+
+.filter button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  font-weight: 600;
+}
+
+/* Someone invites the user to their household */
+
+.invitation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 1rem;
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  padding: 0.75rem 1rem;
+  margin: 0 0 1.25rem;
+}
+
+.invitation span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.invitation a {
+  color: var(--accent);
+}
+
+.what-members-see {
+  margin: 0.75rem 0;
+  padding-left: 1.2rem;
+}
+
+.what-members-see li + li {
+  margin-top: 0.3rem;
+}
+
 .recipe-owner {
   margin: 0;
   font-size: 0.875rem;
@@ -595,6 +662,18 @@ button,
   background: #c0392b;
   border-color: #c0392b;
   color: white;
+}
+
+.invitation-dialog {
+  max-width: min(30rem, calc(100vw - 4rem));
+}
+
+.invitation-dialog .dialog-actions {
+  flex-wrap: wrap;
+}
+
+.invitation-dialog button {
+  min-height: 2.75rem;
 }
 
 .share-dialog {

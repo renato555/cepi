@@ -62,7 +62,7 @@ export default function PublicRecipe({ token, notice, children }: Props) {
         </section>
       )}
       {load.kind === 'loaded' && (
-        <RecipeView recipe={load.recipe} shared>
+        <RecipeView recipe={load.recipe} ownerLine={load.recipe.owner_name && `Shared by ${load.recipe.owner_name}`}>
           {children}
         </RecipeView>
       )}

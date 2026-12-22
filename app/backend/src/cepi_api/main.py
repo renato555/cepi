@@ -8,10 +8,11 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from starlette.routing import Route
 
-from cepi_api import auth, connected_apps, mcp_server, preferences, recipes, sharing
+from cepi_api import auth, connected_apps, households, mcp_server, preferences, recipes, sharing
 from cepi_api.config import get_settings
 from cepi_api.db import get_session
 from cepi_api.generation import GenerationRefused, PhotoGenerationOff, PhotoQuotaUsedUp
+from cepi_api.households import HouseholdError
 from cepi_api.photos import PhotoError
 from cepi_api.saving import RecipeNotFound
 from cepi_api.sharing import ShareError
@@ -30,6 +31,7 @@ app = FastAPI(title="CEPI API", lifespan=lifespan)
 app.include_router(auth.router)
 app.include_router(recipes.router)
 app.include_router(sharing.router)
+app.include_router(households.router)
 app.include_router(preferences.router)
 app.include_router(connected_apps.router)
 for path in mcp_server.PATHS:
@@ -41,6 +43,7 @@ def recipe_not_found(_request: Request, _error: RecipeNotFound) -> JSONResponse:
     return JSONResponse({"detail": "Not found"}, status.HTTP_404_NOT_FOUND)
 
 
+@app.exception_handler(HouseholdError)
 @app.exception_handler(PhotoError)
 @app.exception_handler(ShareError)
 def refused(_request: Request, error: Exception) -> JSONResponse:

@@ -1,5 +1,5 @@
-"""Recipes for the signed-in user: the gallery list, one recipe in full, the photos, and the routes
-that write them (`saving` does the work).
+"""Recipes for the signed-in user: the household's list, one recipe in full, the photos, and the
+routes that write them (`saving` does the work).
 
 A recipe or photo the user may not read answers 404, the same as a missing one. `can_read` is the
 rule for reading; writing is for the owner alone. `sharing` has the rest about other people's
@@ -24,6 +24,7 @@ from cepi_api.db import get_session
 from cepi_api.generation import PhotoGenerationInfo, Wish
 from cepi_api.ingredients import IngredientGroup, IngredientLine
 from cepi_api.models import Recipe, RecipeImage, RecipeIngredient, RecipeShare, User
+from cepi_api.people import household_of, member_name, public_name
 from cepi_api.photos import MAX_UPLOAD_BYTES
 from cepi_api.saving import RecipeContent, RecipeNotFound
 
@@ -76,14 +77,19 @@ class RecipeCard(RecipeBasics):
     id: uuid.UUID
     address: str = Field(description="The last part of its page's address, `/recipes/<address>`.")
     total_time: str = Field(description="Prep and cook time together.")
+    mine: bool = Field(description="Whether it is the user's own.")
+    owner_name: str | None = Field(description="Whose recipe it is; null when CEPI has no name.")
 
 
 class RecipeDetail(RecipeInFull):
-    """One recipe in full, for its owner or someone it is shared with."""
+    """One recipe in full, for its owner, their household or someone it is shared with."""
 
     id: uuid.UUID
     address: str = Field(description="The last part of its page's address, `/recipes/<address>`.")
     mine: bool = Field(description="Whether it is the user's own; only then they can change it.")
+    in_household: bool = Field(
+        description="Whether it is in the household's list: the user's own, or another member's."
+    )
     owner_name: str | None = Field(description="Whose recipe it is; null when CEPI has no name.")
     photo_generation: PhotoGenerationInfo | None = Field(
         description="Null for anyone but the owner, or when this CEPI can't generate any. A recipe "
@@ -92,8 +98,14 @@ class RecipeDetail(RecipeInFull):
 
 
 def can_read(user: User) -> ColumnElement[bool]:
-    """The recipes this user may read: their own, and those shared with their email address."""
-    return or_(Recipe.owner_id == user.id, is_shared_with(user))
+    """The recipes this user may read: those of everyone in their household, their own included, and
+    those shared with their email address."""
+    return or_(is_in_household(user.id), is_shared_with(user))
+
+
+def is_in_household(user_id: uuid.UUID) -> ColumnElement[bool]:
+    """The recipes of everyone who is in this person's household now, their own included."""
+    return Recipe.owner_id.in_(household_of(user_id))
 
 
 def is_shared_with(user: User) -> ColumnElement[bool]:
@@ -102,9 +114,9 @@ def is_shared_with(user: User) -> ColumnElement[bool]:
     )
 
 
-def public_name(user: User) -> str | None:
-    """The user's name for others to see. Never their email address, also not as a name."""
-    return user.name if user.name and "@" not in user.name else None
+def _owner_name(owner: User, user: User) -> str | None:
+    """What this user gets to see of a recipe's owner."""
+    return member_name(owner) if owner.household_id == user.household_id else public_name(owner)
 
 
 def format_minutes(minutes: int) -> str:
@@ -149,8 +161,9 @@ def _etag_matches(if_none_match: str | None, etag: str) -> bool:
     return False
 
 
-def list_cards(db: Session, which: ColumnElement[bool]) -> list[tuple[RecipeCard, User]]:
-    """Recipes as cards with their owners, by title. Never loads photo bytes."""
+def list_cards(db: Session, which: ColumnElement[bool], user: User) -> list[RecipeCard]:
+    """Recipes as this user's cards, by title. Never loads photo bytes. The caller sees to it that
+    `which` has only recipes they may read."""
     rows = db.execute(
         select(Recipe, RecipeImage.updated_at, User)
         .join(User, User.id == Recipe.owner_id)
@@ -159,14 +172,13 @@ def list_cards(db: Session, which: ColumnElement[bool]) -> list[tuple[RecipeCard
         .order_by(func.lower(Recipe.title), Recipe.code)
     )
     return [
-        (
-            RecipeCard(
-                id=recipe.id,
-                address=recipe.address,
-                total_time=format_minutes(recipe.prep_minutes + recipe.cook_minutes),
-                **basics(recipe, image_url(recipe.id, updated_at) if updated_at else None),
-            ),
-            owner,
+        RecipeCard(
+            id=recipe.id,
+            address=recipe.address,
+            total_time=format_minutes(recipe.prep_minutes + recipe.cook_minutes),
+            mine=owner.id == user.id,
+            owner_name=_owner_name(owner, user),
+            **basics(recipe, image_url(recipe.id, updated_at) if updated_at else None),
         )
         for recipe, updated_at, owner in rows
     ]
@@ -203,14 +215,16 @@ def photo_updated_at(db: Session, recipe: Recipe) -> datetime | None:
 def detail(db: Session, recipe: Recipe, user: User) -> RecipeDetail:
     """The recipe as this user gets it. The caller checks that they may read it."""
     updated_at = photo_updated_at(db, recipe)
+    owner = db.get_one(User, recipe.owner_id)
     return RecipeDetail(
         id=recipe.id,
         address=recipe.address,
-        mine=recipe.owner_id == user.id,
-        owner_name=public_name(db.get_one(User, recipe.owner_id)),
+        mine=owner.id == user.id,
+        in_household=owner.household_id == user.household_id,
+        owner_name=_owner_name(owner, user),
         **in_full(recipe, image_url(recipe.id, updated_at) if updated_at else None),
         photo_generation=(
-            generation.describe(db, user.id, recipe.id) if recipe.owner_id == user.id else None
+            generation.describe(db, user.id, recipe.id) if owner.id == user.id else None
         ),
     )
 
@@ -238,8 +252,8 @@ def photo_response(db: Session, which: ColumnElement[bool], if_none_match: str |
 
 @router.get("/recipes")
 def list_recipes(user: CurrentUser, db: DbSession) -> list[RecipeCard]:
-    """The signed-in user's own recipes as gallery cards, by title."""
-    return [card for card, _ in list_cards(db, Recipe.owner_id == user.id)]
+    """The recipes of everyone in the signed-in user's household as gallery cards, by title."""
+    return list_cards(db, is_in_household(user.id), user)
 
 
 @router.get("/recipes/{address}")

@@ -1,0 +1,233 @@
+"""Households: who is in the user's, inviting someone by email address, and leaving.
+
+Members read each other's recipes (`recipes.can_read`) and, through the MCP, food preferences.
+Both follow from `users.household_id` alone, so access begins and ends with it. See
+docs/plans/households.md.
+"""
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session, joinedload
+
+from cepi_api.auth import CurrentUser
+from cepi_api.db import get_session
+from cepi_api.models import Household, HouseholdInvitation, User
+from cepi_api.people import email_address, member_name, public_name
+
+router = APIRouter(prefix="/api")
+
+DbSession = Annotated[Session, Depends(get_session)]
+
+# Any number, as long as nothing else locks it.
+_LOCK = 4_201_001
+
+
+class HouseholdError(ValueError):
+    """This change to the household isn't possible; the message says why, for the user."""
+
+
+def _lock(db: Session, user: User) -> None:
+    """Changes to households come one after the other, all of them: each concerns two households,
+    and they are rare. Afterwards `user.household_id` is what it is now."""
+    db.execute(select(func.pg_advisory_xact_lock(_LOCK)))
+    db.refresh(user, ["household_id"])
+
+
+def _members(db: Session, household_id: uuid.UUID) -> list[User]:
+    return list(
+        db.scalars(
+            select(User)
+            .where(User.household_id == household_id)
+            .order_by(func.lower(func.coalesce(User.name, User.email)), User.id)
+        )
+    )
+
+
+# --- the user's household -------------------------------------------------------------------------
+
+
+class Member(BaseModel):
+    id: uuid.UUID
+    name: str = Field(description="Their email address when CEPI has no name.")
+    me: bool
+
+
+class OpenInvitation(BaseModel):
+    id: uuid.UUID
+    email: str
+    invited_by: str
+
+
+class HouseholdInfo(BaseModel):
+    """The user's household. Someone alone is its only member."""
+
+    members: list[Member] = Field(description="The user comes first.")
+    invitations: list[OpenInvitation] = Field(description="Not answered yet.")
+
+
+class NewInvitation(BaseModel):
+    email: str
+
+
+def _household(db: Session, user: User) -> HouseholdInfo:
+    members = [
+        Member(id=member.id, name=member_name(member), me=member.id == user.id)
+        for member in _members(db, user.household_id)
+    ]
+    invitations = db.scalars(
+        select(HouseholdInvitation)
+        .where(HouseholdInvitation.household_id == user.household_id)
+        .options(joinedload(HouseholdInvitation.invited_by))
+        .order_by(HouseholdInvitation.email)
+    )
+    return HouseholdInfo(
+        members=sorted(members, key=lambda member: not member.me),
+        invitations=[
+            OpenInvitation(id=each.id, email=each.email, invited_by=member_name(each.invited_by))
+            for each in invitations
+        ],
+    )
+
+
+@router.get("/household")
+def get_household(user: CurrentUser, db: DbSession) -> HouseholdInfo:
+    return _household(db, user)
+
+
+@router.post("/household/invitations")
+def invite(invitation: NewInvitation, user: CurrentUser, db: DbSession) -> HouseholdInfo:
+    """Invites an email address; fine when it already is. The answer is the same whether or not the
+    address has an account."""
+    email = email_address(invitation.email)
+    if email is None:
+        raise HouseholdError("This isn't an email address.")
+    _lock(db, user)
+    for member in _members(db, user.household_id):
+        if member.email.lower() == email:
+            raise HouseholdError(
+                "This is your own address."
+                if member.id == user.id
+                else "This person is already in your household."
+            )
+    db.execute(
+        insert(HouseholdInvitation)
+        .values(id=uuid.uuid4(), household_id=user.household_id, email=email, invited_by_id=user.id)
+        .on_conflict_do_nothing()
+    )
+    db.commit()
+    return _household(db, user)
+
+
+@router.delete("/household/invitations/{invitation_id}")
+def withdraw(invitation_id: uuid.UUID, user: CurrentUser, db: DbSession) -> HouseholdInfo:
+    """Any member can. Fine when it is already gone, e.g. because it was answered."""
+    _lock(db, user)
+    db.execute(
+        delete(HouseholdInvitation).where(
+            HouseholdInvitation.id == invitation_id,
+            HouseholdInvitation.household_id == user.household_id,
+        )
+    )
+    db.commit()
+    return _household(db, user)
+
+
+@router.delete("/household/members/{member_id}")
+def remove_member(member_id: uuid.UUID, user: CurrentUser, db: DbSession) -> HouseholdInfo:
+    """Takes a member out of the user's household, or the user themself, who leaves that way. They
+    go on in a household of their own. Fine when they are already gone."""
+    _lock(db, user)
+    members = _members(db, user.household_id)
+    leaving = next((member for member in members if member.id == member_id), None)
+    if leaving is not None and len(members) > 1:
+        # Whoever is out can't bring others in any more.
+        db.execute(
+            delete(HouseholdInvitation).where(HouseholdInvitation.invited_by_id == leaving.id)
+        )
+        leaving.household = Household()
+    db.commit()
+    return _household(db, user)
+
+
+# --- invitations for the user ---------------------------------------------------------------------
+
+
+class ReceivedInvitation(BaseModel):
+    id: uuid.UUID
+    invited_by: str = Field(description="Their email address when CEPI has no name.")
+    others: list[str | None] = Field(
+        description="The names of the household's other members; null for one without a name."
+    )
+
+
+def _received(user: User):
+    return select(HouseholdInvitation).where(
+        HouseholdInvitation.email == user.email.lower(),
+        HouseholdInvitation.household_id != user.household_id,
+    )
+
+
+def _find_received(db: Session, user: User, invitation_id: uuid.UUID) -> HouseholdInvitation:
+    invitation = db.scalar(_received(user).where(HouseholdInvitation.id == invitation_id))
+    if invitation is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such invitation")
+    return invitation
+
+
+@router.get("/invitations")
+def list_received_invitations(user: CurrentUser, db: DbSession) -> list[ReceivedInvitation]:
+    """The invitations for the signed-in user's email address, the oldest first."""
+    invitations = db.scalars(
+        _received(user)
+        .options(joinedload(HouseholdInvitation.invited_by))
+        .order_by(HouseholdInvitation.created_at, HouseholdInvitation.id)
+    )
+    return [
+        ReceivedInvitation(
+            id=each.id,
+            invited_by=member_name(each.invited_by),
+            others=[
+                public_name(member)
+                for member in _members(db, each.household_id)
+                if member.id != each.invited_by_id
+            ],
+        )
+        for each in invitations
+    ]
+
+
+@router.post("/invitations/{invitation_id}/accept")
+def accept(invitation_id: uuid.UUID, user: CurrentUser, db: DbSession) -> HouseholdInfo:
+    """Moves the user into the household. Theirs, where they were alone, is gone then, with the
+    invitations they had sent."""
+    _lock(db, user)
+    invitation = _find_received(db, user, invitation_id)
+    left = user.household_id
+    if len(_members(db, left)) > 1:
+        raise HouseholdError(
+            "You are in a household with others. Leave it first, in Settings, to accept this."
+        )
+    user.household_id = invitation.household_id
+    db.delete(invitation)
+    db.flush()
+    db.execute(delete(Household).where(Household.id == left))
+    db.commit()
+    return _household(db, user)
+
+
+@router.delete("/invitations/{invitation_id}", status_code=status.HTTP_204_NO_CONTENT)
+def decline(invitation_id: uuid.UUID, user: CurrentUser, db: DbSession) -> None:
+    """Fine when it is already gone."""
+    _lock(db, user)
+    db.execute(
+        delete(HouseholdInvitation).where(
+            HouseholdInvitation.id == invitation_id,
+            HouseholdInvitation.email == user.email.lower(),
+        )
+    )
+    db.commit()

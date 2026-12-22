@@ -37,14 +37,14 @@ type Props = {
   onSignedOut: () => void
 }
 
-/** `/recipes/:address`: one recipe. Its owner can change, share and delete it; others keep a copy. */
+/** `/recipes/:address`: one recipe. Its owner can change, share and delete it; others can save a copy. */
 export default function RecipeDetail({ onSignedOut }: Props) {
   const { address = '' } = useParams()
   // Keyed by address, so another recipe's page never shows the previous one while it loads.
   const [load, setLoad] = useState<{ address: string; load: Load } | null>(null)
   const current: Load = load?.address === address ? load.load : { kind: 'loading' }
   const cameFrom = useCameFrom()
-  const inShared = current.kind === 'loaded' ? !current.recipe.mine : cameFrom === 'shared'
+  const inShared = current.kind === 'loaded' ? !current.recipe.in_household : cameFrom === 'shared'
 
   useEffect(() => {
     let active = true
@@ -119,7 +119,7 @@ export default function RecipeDetail({ onSignedOut }: Props) {
       {current.kind === 'loaded' && (
         <RecipeView
           recipe={current.recipe}
-          shared={!current.recipe.mine}
+          ownerLine={ownerLine(current.recipe)}
           making={making}
           underPhoto={
             current.recipe.mine && (
@@ -136,6 +136,12 @@ export default function RecipeDetail({ onSignedOut }: Props) {
       )}
     </main>
   )
+}
+
+/** Says whose recipe it is when it isn't the user's own. */
+function ownerLine(recipe: Recipe): string | null {
+  if (recipe.mine || !recipe.owner_name) return null
+  return `${recipe.in_household ? 'From' : 'Shared by'} ${recipe.owner_name}`
 }
 
 function OwnerActions({ recipe, onSignedOut }: { recipe: Recipe } & Props) {
@@ -159,7 +165,7 @@ function OwnerActions({ recipe, onSignedOut }: { recipe: Recipe } & Props) {
         list="gallery"
         onSignedOut={onSignedOut}
       >
-        <p>The recipe and its photo will be gone for good, also for the people you share it with.</p>
+        <p>The recipe and its photo will be gone for good, also for everyone else who can read it.</p>
       </RemoveRecipe>
       {sharing && <ShareDialog recipe={recipe} onClose={() => setSharing(false)} onSignedOut={onSignedOut} />}
     </>
@@ -170,23 +176,26 @@ function ReaderActions({ recipe, onSignedOut }: { recipe: Recipe } & Props) {
   return (
     <>
       <SaveCopy save={() => copyRecipe(recipe.id)} onSignedOut={onSignedOut} />
-      <RemoveRecipe
-        label="Remove"
-        question={`Remove “${recipe.title}” from your list?`}
-        remove={() => removeFromMyList(recipe.id)}
-        list="shared"
-        onSignedOut={onSignedOut}
-      >
-        <p>You can't open it any more, unless it is shared with you again. A copy you saved stays.</p>
-      </RemoveRecipe>
+      {/* What the household has stays in its list. */}
+      {!recipe.in_household && (
+        <RemoveRecipe
+          label="Remove"
+          question={`Remove “${recipe.title}” from your list?`}
+          remove={() => removeFromMyList(recipe.id)}
+          list="shared"
+          onSignedOut={onSignedOut}
+        >
+          <p>You can't open it any more, unless it is shared with you again. A copy you saved stays.</p>
+        </RemoveRecipe>
+      )}
     </>
   )
 }
 
 type RecipeViewProps = {
   recipe: RecipeInFull
-  /** Whether it is someone else's; then it says whose. */
-  shared: boolean
+  /** Whose it is, when it is someone else's and CEPI has their name. */
+  ownerLine: string | null
   /** Whether its photo is being made; only its owner gets to know. */
   making?: boolean
   /** Only for its owner. */
@@ -196,7 +205,7 @@ type RecipeViewProps = {
 }
 
 /** The recipe as the cook reads it. */
-export function RecipeView({ recipe, shared, making, underPhoto, children }: RecipeViewProps) {
+export function RecipeView({ recipe, ownerLine, making, underPhoto, children }: RecipeViewProps) {
   const notes = recipe.notes ?? []
   // How many the user cooks for; starts at the recipe's own number and isn't saved.
   const [servings, setServings] = useState(recipe.servings)
@@ -209,7 +218,7 @@ export function RecipeView({ recipe, shared, making, underPhoto, children }: Rec
         </div>
         <div className="detail-intro">
           <h1>{recipe.title}</h1>
-          {shared && recipe.owner_name && <p className="detail-owner">Shared by {recipe.owner_name}</p>}
+          {ownerLine && <p className="detail-owner">{ownerLine}</p>}
           {recipe.description && <p className="detail-description">{recipe.description}</p>}
           <dl className="detail-facts">
             <div>

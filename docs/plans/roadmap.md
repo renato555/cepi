@@ -13,13 +13,13 @@ them. Brainstormed 2026-12-19.
 | 5 | recipe-sharing | Share a recipe with a person or by a public link, read-only; save a copy; a unique ID in every recipe's address (done) | 4 |
 | 6 | hosting | Next. CEPI on a public HTTPS address, and with it the MCP in the claude.ai and phone apps, and share links that open anywhere | 4 |
 | 7 | recipe-photos | "Generate photo" for recipes without one, in the app and as an MCP tool (Gemini, 30 a month per person; done) | 3 |
-| 8 | households | Comes with meal planning, which it is for. Invite by email; members can use each other's recipes; pantry, plans and shopping list belong to the household | 1 |
+| 8 | households | Invite by email address; members read each other's recipes in one list, and their Claudes each other's preferences; pantry, plans and shopping list will belong to the household (done) | 5 |
 | 9 | pantry | Items the household keeps at home: in stock, low, out; "restock" adds to the shopping list | 8 |
 | 10 | meal-plan | Meals per day over a period: a recipe with servings, or free text ("leftovers") | 2, 8 |
 | 11 | shopping-list | From the meal plan and pantry restock, minus what is at home; ticked off in the store; Claude hands it to a store MCP | 9, 10 |
 | 12 | nutrition | Calories, protein, carbs, fat per serving; a daily log per person; targets | 2, 10 |
 
-Photos (7) can go anywhere after 3. Households (8) come right before pantry and meal plans, so those
+Photos (7) can go anywhere after 3. Households (8) came right before pantry and meal plans, so those
 are household-owned from the start.
 
 ## Decisions
@@ -29,9 +29,10 @@ are household-owned from the start.
 - **A recipe belongs to one person, always** (2026-12-22). Others read it when its owner shares it, and
   keep a copy of their own to change. A household doesn't take recipes over.
 - **Households own the planning.** Pantry, meal plans and the shopping list belong to a household and
-  everyone in it edits them; its members can use each other's recipes. A person's preferences text and
-  nutrition log stay personal. Every user has a household, even alone. What is still open is in
-  `recipe-sharing.md`, Deferred.
+  everyone in it edits them; its members read each other's recipes and save copies. A person's
+  preferences text and nutrition log stay personal: only they change them, and the household's Claudes
+  read the preferences. Every user is in exactly one household, even alone. What happens to the pantry,
+  plans and shopping list when someone joins or leaves is for the epics that add them.
 - **The MCP is the AI.** CEPI calls no language model: Claude in the user's own chat writes recipes,
   reads food photos and estimates nutrition, then stores the result through MCP tools. Generated
   recipe photos (Gemini) are the one paid AI feature.

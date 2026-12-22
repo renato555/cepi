@@ -12,12 +12,17 @@ from PIL import Image
 from cepi_api import auth, db
 from cepi_api.addresses import new_code
 from cepi_api.main import app
-from cepi_api.models import Recipe, RecipeImage, RecipeIngredient, User
+from cepi_api.models import Household, Recipe, RecipeImage, RecipeIngredient, User
 
 
 def make_user(email: str) -> User:
     with db._session_factory()() as s:
-        user = User(google_sub=f"sub-{email}", email=email, name=email.split("@")[0])
+        user = User(
+            google_sub=f"sub-{email}",
+            email=email,
+            name=email.split("@")[0],
+            household=Household(),
+        )
         s.add(user)
         s.commit()
         return user
@@ -71,6 +76,23 @@ def signed_in_client(user: User) -> TestClient:
     client = TestClient(app)
     client.cookies.set(auth.SESSION_COOKIE, token)
     return client
+
+
+def live_together(*people: User) -> None:
+    """The first one invites the others, and they accept."""
+    host = signed_in_client(people[0])
+    for person in people[1:]:
+        invited = host.post("/api/household/invitations", json={"email": person.email})
+        assert invited.status_code == 200, invited.text
+        guest = signed_in_client(person)
+        [invitation] = guest.get("/api/invitations").json()
+        accepted = guest.post(f"/api/invitations/{invitation['id']}/accept")
+        assert accepted.status_code == 200, accepted.text
+
+
+def move_out(person: User, *, removed_by: User | None = None) -> None:
+    client = signed_in_client(removed_by or person)
+    assert client.delete(f"/api/household/members/{person.id}").status_code == 200
 
 
 # --- generated photos -----------------------------------------------------------------------------

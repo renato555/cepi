@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import {
   disconnectApp,
   fetchConnectedApps,
+  fetchHousehold,
+  fetchInvitations,
   fetchPreferences,
   MAX_PREFERENCES,
   savePreferences,
@@ -9,22 +11,26 @@ import {
   SignedOutError,
   type ConnectedApp,
   type ConnectedApps,
+  type Household as HouseholdData,
+  type Invitation,
 } from './api'
 import ConfirmDialog from './ConfirmDialog'
 import Copyable from './Copyable'
+import Household from './Household'
 import { useLeaveWarning } from './leave-warning'
 import LeaveQuestion from './LeaveQuestion'
 
 type Load =
   | { kind: 'loading' }
   | { kind: 'error'; message: string }
-  | { kind: 'loaded'; preferences: string; connected: ConnectedApps }
+  | { kind: 'loaded'; preferences: string; connected: ConnectedApps; invitations: Invitation[] }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 /** `/settings` */
 export default function Settings({ onSignedOut }: { onSignedOut: () => void }) {
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
+  const [household, setHousehold] = useState<HouseholdData | null>(null)
 
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -36,8 +42,12 @@ export default function Settings({ onSignedOut }: { onSignedOut: () => void }) {
 
   useEffect(() => {
     let active = true
-    Promise.all([fetchPreferences(), fetchConnectedApps()])
-      .then(([preferences, connected]) => active && setLoad({ kind: 'loaded', preferences, connected }))
+    Promise.all([fetchPreferences(), fetchConnectedApps(), fetchHousehold(), fetchInvitations()])
+      .then(([preferences, connected, loaded, invitations]) => {
+        if (!active) return
+        setHousehold(loaded)
+        setLoad({ kind: 'loaded', preferences, connected, invitations })
+      })
       .catch((error: unknown) => {
         if (!active) return
         if (error instanceof SignedOutError) onSignedOut()
@@ -53,9 +63,10 @@ export default function Settings({ onSignedOut }: { onSignedOut: () => void }) {
       <h1>Settings</h1>
       {load.kind === 'loading' && <p className="status">Loading your settings…</p>}
       {load.kind === 'error' && <p role="alert">Couldn't load your settings: {load.message}</p>}
-      {load.kind === 'loaded' && (
+      {load.kind === 'loaded' && household && (
         <>
-          <Preferences initial={load.preferences} />
+          <Preferences initial={load.preferences} othersRead={household.members.length > 1} />
+          <Household household={household} onChange={setHousehold} invitations={load.invitations} />
           <ConnectClaude url={load.connected.mcp_url} />
           <Apps initial={load.connected.apps} />
         </>
@@ -66,7 +77,13 @@ export default function Settings({ onSignedOut }: { onSignedOut: () => void }) {
 
 type SaveState = { kind: 'idle' | 'saving' | 'saved' } | { kind: 'failed'; message: string; signedOut: boolean }
 
-function Preferences({ initial }: { initial: string }) {
+type PreferencesProps = {
+  initial: string
+  /** Whether there is anyone else in the household. */
+  othersRead: boolean
+}
+
+function Preferences({ initial, othersRead }: PreferencesProps) {
   const [text, setText] = useState(initial)
   const [savedText, setSavedText] = useState(initial)
   const [state, setState] = useState<SaveState>({ kind: 'idle' })
@@ -89,6 +106,7 @@ function Preferences({ initial }: { initial: string }) {
       <p className="hint" id="preferences-hint">
         What you like, what you don't eat, what your meals need. Claude reads this before it suggests anything, and adds
         to it when you ask it to remember something.
+        {othersRead && ' The Claude of everyone in your household reads it too.'}
       </p>
       <form
         onSubmit={(event) => {

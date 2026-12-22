@@ -7,7 +7,15 @@ from urllib.parse import urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
-from helpers import FakeImageModel, call_mcp, connect, make_recipe, signed_in_client
+from helpers import (
+    FakeImageModel,
+    call_mcp,
+    connect,
+    live_together,
+    make_recipe,
+    move_out,
+    signed_in_client,
+)
 from sqlalchemy import func, select
 
 from cepi_api import db, mcp_server
@@ -370,3 +378,84 @@ def test_preferences_are_private_and_limited(web, ana, ben, claude: Claude, capl
         assert "text" in claude.fails("update_preferences", version=1, text=wrong)
     assert claude("get_preferences")["text"] == "Only for Ana"
     assert "Only for Ana" not in caplog.text
+
+
+# --- the household --------------------------------------------------------------------------------
+
+
+def test_claude_finds_and_reads_the_members_recipes(web, ana, ben, claude: Claude) -> None:
+    pie = make_recipe(ana, "bean-pie")
+    stew = make_recipe(ben, "bean-stew", photo=("image/jpeg", b"photo"))
+    live_together(ana, ben)
+
+    found = claude("search_recipes", query="bean")["recipes"]
+    assert [(entry["title"], entry.get("owner")) for entry in found] == [
+        ("Bean Pie", None),
+        ("Bean Stew", "ben"),
+    ]
+    read = claude("get_recipe", id=str(stew.id))
+    assert (read["owner"], read["photo"]) == ("ben", "yes")
+    assert read["recipe"]["title"] == "Bean Stew"
+    assert read["url"] == f"http://localhost/recipes/{stew.address}"
+    assert "version" not in read
+    assert "owner" not in claude("get_recipe", id=str(pie.id))
+
+    move_out(ben)
+    assert titles(claude("search_recipes")) == ["Bean Pie"]
+    assert "no recipe with this id" in claude.fails("get_recipe", id=str(stew.id))
+    assert titles(Claude(web, ben)("search_recipes")) == ["Bean Stew"]
+
+
+def test_recipes_shared_from_outside_the_household_stay_out(ana, ben, claude: Claude) -> None:
+    tart = make_recipe(ben, "tart")
+    url = f"/api/recipes/{tart.id}/sharing/people"
+    signed_in_client(ben).post(url, json={"email": ana.email})
+    assert signed_in_client(ana).get(f"/api/recipes/{tart.address}").status_code == 200
+
+    assert claude("search_recipes")["total"] == 0
+    assert "no recipe with this id" in claude.fails("get_recipe", id=str(tart.id))
+    message = claude.fails("update_recipe", id=str(tart.id), version=1, recipe=STEW)
+    assert "no recipe with this id" in message
+
+
+def test_claude_cant_change_a_members_recipe_and_hears_why(
+    ana, ben, image_model, photo_claude: Claude
+) -> None:
+    stew = make_recipe(ben, "bean-stew")
+    live_together(ana, ben)
+    before = signed_in_client(ben).get(f"/api/recipes/{stew.address}").json()
+
+    for message in (
+        photo_claude.fails("update_recipe", id=str(stew.id), version=1, recipe=STEW),
+        photo_claude.fails("generate_photo", id=str(stew.id)),
+    ):
+        assert "Nothing was changed: this recipe belongs to ben" in message
+        assert f"http://localhost/recipes/{stew.address}" in message
+    assert signed_in_client(ben).get(f"/api/recipes/{stew.address}").json() == before
+    assert image_model.jobs == []
+
+    # How a try of the owner's stands is only for the owner.
+    signed_in_client(ben).post(f"/api/recipes/{stew.id}/image/generate", json={"wish": ""})
+    assert photo_claude("get_recipe", id=str(stew.id))["photo"] == "none"
+
+
+def test_claude_reads_the_members_preferences_and_changes_only_the_persons_own(
+    web, ana, ben, claude: Claude
+) -> None:
+    signed_in_client(ben).put("/api/preferences", json={"text": "- No meat"})
+    assert claude("get_preferences") == {"version": 0, "text": ""}
+    live_together(ana, ben)
+
+    read = claude("get_preferences")
+    assert read == {"version": 0, "text": "", "others": [{"name": "ben", "text": "- No meat"}]}
+    claude("update_preferences", version=0, text="- More fish")
+
+    bens = Claude(web, ben)("get_preferences")
+    assert (bens["text"], bens["version"]) == ("- No meat", 1)
+    assert bens["others"] == [{"name": "ana", "text": "- More fish"}]
+    # The app shows each person only their own.
+    assert signed_in_client(ana).get("/api/preferences").json() == {"text": "- More fish"}
+
+    move_out(ben, removed_by=ana)
+    assert claude("get_preferences") == {"version": 1, "text": "- More fish"}
+    assert Claude(web, ben)("get_preferences") == {"version": 1, "text": "- No meat"}

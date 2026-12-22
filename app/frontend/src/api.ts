@@ -40,10 +40,7 @@ export type RecipeCard = {
   total_time: string
   /** Same-origin URL of the photo, or null when the recipe has none. */
   image_url: string | null
-}
-
-/** Someone else's recipe, shared with the user. */
-export type SharedCard = RecipeCard & {
+  mine: boolean
   /** Whose recipe it is; null when CEPI has no name for them. */
   owner_name: string | null
 }
@@ -65,11 +62,11 @@ async function load<T>(url: string): Promise<T> {
   return (await response.json()) as T
 }
 
-/** The signed-in user's recipes, sorted by title. */
+/** The recipes of everyone in the user's household, sorted by title. */
 export const fetchRecipes = () => load<RecipeCard[]>('/api/recipes')
 
-/** Other people's recipes that are shared with the user, sorted by title. */
-export const fetchSharedWithMe = () => load<SharedCard[]>('/api/shared-with-me')
+/** The recipes that people outside the household share with the user, sorted by title. */
+export const fetchSharedWithMe = () => load<RecipeCard[]>('/api/shared-with-me')
 
 /** One ingredient line; `writeLine` makes it text. Fields the line doesn't have are left out. */
 export type IngredientLine = {
@@ -120,13 +117,15 @@ export type RecipeInFull = {
   owner_name: string | null
 }
 
-/** A recipe the user can open: their own, or one that is shared with them. */
+/** A recipe the user can open: their own, their household's, or one that is shared with them. */
 export type RecipeDetail = RecipeInFull & {
   id: string
   /** The last part of its page's address (`recipePage`). */
   address: string
   /** Only then can they change, delete and share it. */
   mine: boolean
+  /** Whether it is in the household's list: their own, or another member's. */
+  in_household: boolean
   /** Null when it isn't theirs, when it has a photo, or when this CEPI can't generate any. */
   photo_generation: PhotoGeneration | null
 }
@@ -261,7 +260,7 @@ export async function removeFromMyList(id: string): Promise<void> {
   await send('DELETE', `/api/shared-with-me/${id}`)
 }
 
-/** Saves a recipe that is shared with the user as their own; returns the copy. */
+/** Saves a recipe of someone else that the user can read as their own; returns the copy. */
 export async function copyRecipe(id: string): Promise<RecipeDetail> {
   return (await send('POST', `/api/recipes/${id}/copy`)).json()
 }
@@ -274,6 +273,45 @@ export const fetchPublicRecipe = (token: string) => load<RecipeInFull>(publicUrl
 /** Saves the recipe behind a public link as the signed-in user's own; returns the copy. */
 export async function copyPublicRecipe(token: string): Promise<RecipeDetail> {
   return (await send('POST', `${publicUrl(token)}/copy`)).json()
+}
+
+// --- household ------------------------------------------------------------------------------------
+
+/** The user's household; someone alone is its only member. */
+export type Household = {
+  /** The user comes first. `name` is the email address when CEPI has no name. */
+  members: { id: string; name: string; me: boolean }[]
+  /** Not answered yet. */
+  invitations: { id: string; email: string; invited_by: string }[]
+}
+
+const household = async (method: string, path = '', body?: { json: unknown }): Promise<Household> =>
+  (await send(method, `/api/household${path}`, body)).json()
+
+export const fetchHousehold = () => household('GET')
+export const inviteToHousehold = (email: string) => household('POST', '/invitations', { json: { email } })
+export const withdrawInvitation = (id: string) => household('DELETE', `/invitations/${id}`)
+/** Takes a member out; with the user's own id, they leave. */
+export const removeMember = (id: string) => household('DELETE', `/members/${id}`)
+
+/** Someone invites the user to their household. */
+export type Invitation = {
+  id: string
+  /** Their name, or their email address when CEPI has none. */
+  invited_by: string
+  /** The household's other members; null for one without a name. */
+  others: (string | null)[]
+}
+
+export const fetchInvitations = () => load<Invitation[]>('/api/invitations')
+
+/** Returns the household the user is in from now on. */
+export async function acceptInvitation(id: string): Promise<Household> {
+  return (await send('POST', `/api/invitations/${id}/accept`)).json()
+}
+
+export async function declineInvitation(id: string): Promise<void> {
+  await send('DELETE', `/api/invitations/${id}`)
 }
 
 // --- settings -------------------------------------------------------------------------------------

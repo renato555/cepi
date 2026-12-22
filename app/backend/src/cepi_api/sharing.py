@@ -13,7 +13,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, delete, select
+from sqlalchemy import and_, delete, not_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -22,6 +22,7 @@ from cepi_api.auth import CurrentUser
 from cepi_api.config import Settings, get_settings
 from cepi_api.db import get_session
 from cepi_api.models import Recipe, RecipeLink, RecipeShare, User
+from cepi_api.people import email_address, public_name
 from cepi_api.recipes import (
     RecipeCard,
     RecipeDetail,
@@ -31,11 +32,11 @@ from cepi_api.recipes import (
     detail,
     image_version,
     in_full,
+    is_in_household,
     is_shared_with,
     list_cards,
     photo_response,
     photo_updated_at,
-    public_name,
 )
 from cepi_api.saving import RecipeNotFound
 
@@ -43,9 +44,6 @@ router = APIRouter(prefix="/api")
 
 DbSession = Annotated[Session, Depends(get_session)]
 AppSettings = Annotated[Settings, Depends(get_settings)]
-
-EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
-MAX_EMAIL = 320
 
 
 class ShareError(ValueError):
@@ -103,8 +101,8 @@ def share_with_person(
     """Shares the recipe with an email address; fine when it already is. The answer is the same
     whether or not the address has an account."""
     saving.lock_recipe(db, user.id, recipe_id)
-    email = person.email.strip().lower()
-    if len(email) > MAX_EMAIL or "\x00" in email or not EMAIL.fullmatch(email):
+    email = email_address(person.email)
+    if email is None:
         raise ShareError("This isn't an email address.")
     if email == user.email.lower():
         raise ShareError("This is your own address; the recipe is already yours.")
@@ -163,20 +161,11 @@ def turn_link_off(
 # --- a person it is shared with -------------------------------------------------------------------
 
 
-class SharedCard(RecipeCard):
-    """Someone else's recipe as "Shared with you" shows it."""
-
-    owner_name: str | None = Field(description="Whose recipe it is; null when CEPI has no name.")
-
-
 @router.get("/shared-with-me")
-def list_shared_with_me(user: CurrentUser, db: DbSession) -> list[SharedCard]:
-    """Other people's recipes that are shared with the signed-in user, by title."""
-    others = and_(is_shared_with(user), Recipe.owner_id != user.id)
-    return [
-        SharedCard(**card.model_dump(), owner_name=public_name(owner))
-        for card, owner in list_cards(db, others)
-    ]
+def list_shared_with_me(user: CurrentUser, db: DbSession) -> list[RecipeCard]:
+    """The recipes shared with the signed-in user by people outside their household, by title. Those
+    of the household are in its own list."""
+    return list_cards(db, and_(is_shared_with(user), not_(is_in_household(user.id))), user)
 
 
 @router.delete("/shared-with-me/{recipe_id}", status_code=status.HTTP_204_NO_CONTENT)

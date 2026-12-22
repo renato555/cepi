@@ -26,6 +26,16 @@ from cepi_api.addresses import address
 from cepi_api.db import Base
 
 
+class Household(Base):
+    """People who cook together (`households`). Everyone is in exactly one, alone at first; what a
+    household owns together later hangs on it. One that nobody is in any more is deleted."""
+
+    __tablename__ = "households"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class User(Base):
     """One row per person. Google is the only sign-in method, so its id lives here."""
 
@@ -42,14 +52,38 @@ class User(Base):
         DateTime(timezone=True), server_default=func.now()
     )
 
+    # Who lives together. Changes only in `households`, under its lock.
+    household_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("households.id"), index=True)
+
     # What the person likes and doesn't eat, as markdown (`preferences`). Read only when asked for.
     preferences: Mapped[str] = mapped_column(Text, server_default="", deferred=True)
     # One more with every save.
     preferences_version: Mapped[int] = mapped_column(Integer, server_default="0", deferred=True)
 
+    household: Mapped[Household] = relationship()
     sessions: Mapped[list["UserSession"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True
     )
+
+
+class HouseholdInvitation(Base):
+    """An invitation for whoever signs in with this address, now or later. It gives no access until
+    they accept it."""
+
+    __tablename__ = "household_invitations"
+    __table_args__ = (UniqueConstraint("household_id", "email"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    household_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("households.id", ondelete="CASCADE"))
+    # In lower case.
+    email: Mapped[str] = mapped_column(String(320), index=True)
+    # A member of the household: the invitation goes when they do.
+    invited_by_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    invited_by: Mapped[User] = relationship()
 
 
 class UserSession(Base):
@@ -290,6 +324,8 @@ class OAuthToken(Base):
 __all__ = [
     "AppConnection",
     "Base",
+    "Household",
+    "HouseholdInvitation",
     "OAuthClient",
     "OAuthCode",
     "OAuthToken",

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
-import type { RecipeDetail, RecipeInFull, SharedCard, Sharing, User } from './api'
+import type { RecipeCard, RecipeDetail, RecipeInFull, Sharing, User } from './api'
 
 const ben: User = { id: 'ben', email: 'ben@example.com', name: 'Ben', picture_url: null }
 
@@ -18,16 +18,24 @@ const STEW: RecipeInFull = {
   image_url: null,
   owner_name: 'Ana',
 }
-const ANAS: RecipeDetail = { ...STEW, id: 'anas-id', address: 'stew-k3v9x2', mine: false, photo_generation: null }
+const ANAS: RecipeDetail = {
+  ...STEW,
+  id: 'anas-id',
+  address: 'stew-k3v9x2',
+  mine: false,
+  in_household: false,
+  photo_generation: null,
+}
 const OWN: RecipeDetail = {
   ...STEW,
   id: 'own-id',
   address: 'stew-w7tq4m',
   mine: true,
+  in_household: true,
   owner_name: 'Ben',
   photo_generation: null,
 }
-const CARD: SharedCard = { ...ANAS, total_time: '30 min' }
+const CARD: RecipeCard = { ...ANAS, total_time: '30 min' }
 
 const LINK = 'http://localhost:3000/shared/the-token'
 const NO_SHARING: Sharing = { people: [], link: null }

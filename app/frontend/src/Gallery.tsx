@@ -1,14 +1,8 @@
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
-import { Link, NavLink, useNavigationType } from 'react-router'
-import {
-  fetchRecipes,
-  fetchSharedWithMe,
-  recipePage,
-  SignedOutError,
-  type RecipeCard,
-  type SharedCard,
-} from './api'
+import { Link, NavLink, useNavigationType, useSearchParams } from 'react-router'
+import { fetchRecipes, fetchSharedWithMe, recipePage, SignedOutError, type RecipeCard } from './api'
 import type { CameFrom } from './came-from'
+import { InvitationNotice } from './Invitations'
 import RecipePhoto from './RecipePhoto'
 
 /** Which list a page shows; also what its cards tell the recipe's page, so Back returns here. */
@@ -20,14 +14,14 @@ const scrollKey = (list: List) => `cepi.${list}-scroll`
 type Load =
   | { kind: 'loading' }
   | { kind: 'error'; message: string }
-  | { kind: 'loaded'; recipes: (RecipeCard | SharedCard)[] }
+  | { kind: 'loaded'; recipes: RecipeCard[] }
 
 type Props = {
   /** Called when the API says the session has ended. */
   onSignedOut: () => void
 }
 
-/** `/`: the signed-in user's recipes as a card grid. */
+/** `/`: the recipes of the user's household, their own included, as a card grid. */
 export default function Gallery({ onSignedOut }: Props) {
   return (
     <RecipeList list="gallery" fetchList={fetchRecipes} onSignedOut={onSignedOut}>
@@ -40,7 +34,7 @@ export default function Gallery({ onSignedOut }: Props) {
   )
 }
 
-/** `/shared-with-you`: other people's recipes that the user may read. */
+/** `/shared-with-you`: recipes that people outside the household share with the user. */
 export function SharedWithYou({ onSignedOut }: Props) {
   return (
     <RecipeList list="shared" fetchList={fetchSharedWithMe} onSignedOut={onSignedOut}>
@@ -52,13 +46,15 @@ export function SharedWithYou({ onSignedOut }: Props) {
 
 type RecipeListProps = Props & {
   list: List
-  fetchList: () => Promise<(RecipeCard | SharedCard)[]>
+  fetchList: () => Promise<RecipeCard[]>
   /** What to say when there is nothing. */
   children: ReactNode
 }
 
 function RecipeList({ list, fetchList, onSignedOut, children }: RecipeListProps) {
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
+  // One more to load the list again.
+  const [round, setRound] = useState(0)
 
   useEffect(() => {
     let current = true
@@ -72,10 +68,11 @@ function RecipeList({ list, fetchList, onSignedOut, children }: RecipeListProps)
     return () => {
       current = false
     }
-  }, [fetchList, onSignedOut])
+  }, [fetchList, onSignedOut, round])
 
   return (
     <main className="page">
+      <InvitationNotice onJoined={() => setRound((n) => n + 1)} onSignedOut={onSignedOut} />
       <nav className="tabs" aria-label="Recipes">
         <NavLink to="/" end>
           Your recipes
@@ -90,8 +87,16 @@ function RecipeList({ list, fetchList, onSignedOut, children }: RecipeListProps)
   )
 }
 
-function RecipeGrid({ list, recipes }: { list: List; recipes: (RecipeCard | SharedCard)[] }) {
+/** In the address while the household's list shows only the user's own, so Back finds it again. */
+const JUST_MINE = 'mine'
+
+function RecipeGrid({ list, recipes }: { list: List; recipes: RecipeCard[] }) {
   const navigationType = useNavigationType()
+  const [params, setParams] = useSearchParams()
+  // Someone whose list has only their own recipes has nothing to filter.
+  const canFilter = list === 'gallery' && recipes.some((recipe) => !recipe.mine)
+  const justMine = canFilter && params.has(JUST_MINE)
+  const shown = justMine ? recipes.filter((recipe) => recipe.mine) : recipes
 
   // Coming back (browser Back or the detail page's Back): return to where the user was. The value
   // is used once; opening the list any other way starts at the top.
@@ -103,9 +108,29 @@ function RecipeGrid({ list, recipes }: { list: List; recipes: (RecipeCard | Shar
 
   return (
     <>
-      <p className="status">{`${recipes.length} ${recipes.length === 1 ? 'recipe' : 'recipes'}`}</p>
+      <div className="list-bar">
+        <p className="status" role={canFilter ? 'status' : undefined}>
+          {`${shown.length} ${shown.length === 1 ? 'recipe' : 'recipes'}`}
+        </p>
+        {canFilter && (
+          <div className="filter" role="group" aria-label="Whose recipes">
+            <button type="button" aria-pressed={!justMine} onClick={() => setParams({}, { replace: true })}>
+              Everyone's
+            </button>
+            <button type="button" aria-pressed={justMine} onClick={() => setParams({ [JUST_MINE]: '' }, { replace: true })}>
+              Just mine
+            </button>
+          </div>
+        )}
+      </div>
+      {shown.length === 0 && (
+        <section className="empty">
+          <h2>No recipes of your own yet</h2>
+          <p>Recipes you save with Claude show up here, and so do your copies of the others' recipes.</p>
+        </section>
+      )}
       <ul className="recipe-grid">
-        {recipes.map((recipe) => (
+        {shown.map((recipe) => (
           <li key={recipe.id}>
             <Card list={list} recipe={recipe} />
           </li>
@@ -115,7 +140,7 @@ function RecipeGrid({ list, recipes }: { list: List; recipes: (RecipeCard | Shar
   )
 }
 
-function Card({ list, recipe }: { list: List; recipe: RecipeCard | SharedCard }) {
+function Card({ list, recipe }: { list: List; recipe: RecipeCard }) {
   return (
     <article className="recipe-card">
       <RecipePhoto url={recipe.image_url} />
@@ -131,7 +156,7 @@ function Card({ list, recipe }: { list: List; recipe: RecipeCard | SharedCard })
             {recipe.title}
           </Link>
         </h2>
-        {'owner_name' in recipe && recipe.owner_name && <p className="recipe-owner">From {recipe.owner_name}</p>}
+        {!recipe.mine && recipe.owner_name && <p className="recipe-owner">From {recipe.owner_name}</p>}
         {recipe.description && <p className="recipe-description">{recipe.description}</p>}
         <p className="recipe-time">
           <span className="visually-hidden">Total time: </span>

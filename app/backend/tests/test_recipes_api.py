@@ -70,7 +70,10 @@ def test_list_has_only_the_users_own_recipes_as_cards(ana: User, ben: User) -> N
         "cook_time",
         "total_time",
         "image_url",
+        "mine",
+        "owner_name",
     }
+    assert (card["mine"], card["owner_name"]) == (True, "ana")
 
 
 def test_list_sorts_titles_case_insensitively(ana: User) -> None:
@@ -224,6 +227,7 @@ def test_detail_in_full_with_groups_and_notes(ana: User) -> None:
         "id": str(recipe.id),
         "address": f"tuna-pasta-{recipe.code}",
         "mine": True,
+        "in_household": True,
         "owner_name": "ana",
         "title": "Tuna Pasta",
         "description": "About tuna-pasta.",

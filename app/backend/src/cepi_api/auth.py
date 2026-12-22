@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session
 from cepi_api.config import Settings, get_settings
 from cepi_api.db import get_session
 from cepi_api.google import GoogleClient, GoogleError, GoogleIdentity, get_google
-from cepi_api.models import User, UserSession
+from cepi_api.models import Household, User, UserSession
 
 log = logging.getLogger(__name__)
 
@@ -137,7 +137,7 @@ def _refuse(reason: str, settings: Settings, next_page: str = "/") -> RedirectRe
 def _upsert_user(db: Session, identity: GoogleIdentity) -> User:
     user = db.scalar(select(User).where(User.google_sub == identity.sub))
     if user is None:
-        user = User(google_sub=identity.sub, email=identity.email)
+        user = User(google_sub=identity.sub, email=identity.email, household=Household())
         db.add(user)
     user.email = identity.email
     user.name = identity.name

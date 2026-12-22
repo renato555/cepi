@@ -69,7 +69,7 @@ def clean_tables() -> Iterator[None]:
     """Each test starts from empty tables."""
     yield
     with db.get_engine().begin() as connection:
-        connection.execute(text("TRUNCATE users, recipes, oauth_clients CASCADE"))
+        connection.execute(text("TRUNCATE households, users, recipes, oauth_clients CASCADE"))
 
 
 @pytest.fixture

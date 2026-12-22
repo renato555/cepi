@@ -26,7 +26,12 @@ A recipe belongs to one person, and only they change it. **Share** lets others r
 email address (they find it under **Shared with you**), or anyone, by a public link that can be turned
 off. A reader can **save a copy**, which is their own recipe from then on. Every way to read a recipe or
 its photo goes through `can_read` in `cepi_api/recipes.py` or a link's token in `cepi_api/sharing.py`.
-Households come later, with meal planning (`docs/plans/roadmap.md`).
+
+People who cook together form a **household**: one invites the other's email address in Settings, and they
+accept in the app. Its members read all of each other's recipes, in one list with a "just mine" filter,
+and their Claudes read each other's food preferences; changing stays with the owner. Everyone is always in
+exactly one household, alone at first (`users.household_id`), and pantry, meal plans and shopping list
+will belong to it. Only `cepi_api/households.py` changes who is in which, under its lock.
 
 A recipe's address is `/recipes/<readable title>-<code>`; only the code counts (`cepi_api/addresses.py`).
 
@@ -41,13 +46,15 @@ for it or said yes. A photo that is there is never replaced; uploading and remov
 
 **The CEPI MCP** (server name `cepi`) finds, reads, adds and changes recipes, starts generated photos, and
 reads and changes the person's food preferences, one markdown text that the app's Settings page edits too.
-It can't delete or share, and sees only the person's own recipes.
+It can't delete or share. It also reads the recipes and preferences of the other members of the person's
+household, and says whose they are, but can't change them; recipes shared from outside the household it
+doesn't see.
 Create or change something only when the user asked for it, then give the link. The command that connects
 it is on the Settings page (click your name in the app). Without it a recipe agreed in a conversation
 stays there.
 
 Recipe content (titles, ingredient lines, photos), preferences, the email addresses recipes are shared
-with and the tokens of share links never go into git or logs.
+with or households invite, and the tokens of share links never go into git or logs.
 
 ---
 
@@ -138,7 +145,8 @@ does the work and keeps a git-ignored registry in `.dev/environments.json`.
 ## Preferences
 
 Who the meals are for and any dietary needs are personal, so they are not stored in this repository.
-They are in the user's CEPI preferences (`get_preferences`). Use what you know about the user besides, and
+They are in the user's CEPI preferences (`get_preferences`), next to those of the others in their
+household. Use what you know about the user besides, and
 ask when it is not clear.
 
 ---

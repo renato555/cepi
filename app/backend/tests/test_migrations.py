@@ -233,3 +233,36 @@ def test_from_0007_to_0009_recipes_stay_and_generations_outlive_them(
 
     assert query(ids) == before[1:]
     assert query("SELECT to_regclass('photo_generations')::text") == [(None,)]
+
+
+def test_0010_gives_everyone_a_household_of_their_own_and_leaves_recipes_alone(
+    old_database: None, alembic_cfg: Config
+) -> None:
+    insert_old_recipe("toast", "2", [])
+    command.upgrade(alembic_cfg, "0009")
+    with db.get_engine().begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO users (id, google_sub, email, preferences)"
+                " VALUES (gen_random_uuid(), 'sub-ben', 'ben@example.com', 'Fish')"
+            )
+        )
+    recipes = query("SELECT * FROM recipes")
+    people = "SELECT id, google_sub, email, preferences FROM users ORDER BY email"
+    before = query(people)
+
+    command.upgrade(alembic_cfg, "0010")
+
+    assert query("SELECT * FROM recipes") == recipes
+    assert query(people) == before
+    homes = [home for (home,) in query("SELECT household_id FROM users")]
+    assert len(set(homes)) == 2
+    assert {id for (id,) in query("SELECT id FROM households")} == set(homes)
+    with pytest.raises(DBAPIError, match="household_id"), db.get_engine().begin() as c:
+        c.execute(text("UPDATE users SET household_id = NULL"))
+
+    command.downgrade(alembic_cfg, "0009")
+
+    assert query("SELECT * FROM recipes") == recipes
+    assert query(people) == before
+    assert query("SELECT to_regclass('households')::text") == [(None,)]

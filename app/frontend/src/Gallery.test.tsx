@@ -20,6 +20,8 @@ function recipe(address: string, title: string, image = true): RecipeCard {
     cook_time: '1 hr 5 min',
     total_time: '1 hr 15 min',
     image_url: image ? `/api/recipes/${id}/image?v=1` : null,
+    mine: true,
+    owner_name: 'Ana',
   }
 }
 
@@ -30,10 +32,12 @@ const RECIPES = [
   recipe('hot-sauce-board', 'Volim Ljuto Hot Sauce Tasting Board', false),
 ]
 
+/** Answers with the recipes, or a failure; nobody invites the user. */
 function serve(recipes: RecipeCard[] | number) {
-  const fetchMock = vi.fn(async () =>
-    typeof recipes === 'number' ? new Response(null, { status: recipes }) : Response.json(recipes),
-  )
+  const fetchMock = vi.fn(async (url: string) => {
+    if (typeof recipes === 'number') return new Response(null, { status: recipes })
+    return Response.json(url === '/api/invitations' ? [] : recipes)
+  })
   vi.stubGlobal('fetch', fetchMock)
   return fetchMock
 }
@@ -76,6 +80,9 @@ test('shows a card per recipe with photo, title, description and total time', as
   expect(await screen.findAllByRole('article')).toHaveLength(4)
   expect(fetchMock).toHaveBeenCalledWith('/api/recipes')
   expect(screen.getByText('4 recipes')).toBeInTheDocument()
+  // Someone alone sees nothing of households.
+  expect(screen.queryByText(/^From/)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
 
   const card = screen.getByRole('heading', { name: 'Creamy Garlic Prawn Linguine' }).closest('article')!
   expect(card.querySelector('img')).toHaveAttribute('src', RECIPES[0].image_url)

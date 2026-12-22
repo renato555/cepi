@@ -14,6 +14,7 @@ const LINGUINE: RecipeDetail = {
   id: '00000000-0000-4000-8000-000000000001',
   address: 'creamy-garlic-prawn-linguine-k3v9x2',
   mine: true,
+  in_household: true,
   owner_name: 'Ana Kovač',
   title: 'Creamy Garlic Prawn Linguine',
   description: 'Quick pasta with prawns in a garlic cream sauce.',
@@ -44,6 +45,8 @@ const LINGUINE_CARD: RecipeCard = {
   cook_time: LINGUINE.cook_time,
   total_time: '30 min',
   image_url: null,
+  mine: true,
+  owner_name: LINGUINE.owner_name,
 }
 
 /**
