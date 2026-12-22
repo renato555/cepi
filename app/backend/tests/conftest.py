@@ -1,7 +1,8 @@
 """Point the app at the environment's test database and migrate it before any test runs.
 
 Tests also get fixed, fake Google settings (environment variables win over `.dev/env`), so they
-never depend on, or use, the real Google client secret.
+never depend on, or use, the real Google client secret. There is no Gemini key: tests of generated
+photos use the `image_model` fixture's fake.
 """
 
 import os
@@ -12,10 +13,10 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
-from helpers import make_user
+from helpers import FakeImageModel, make_user
 from sqlalchemy import text
 
-from cepi_api import config, db
+from cepi_api import config, db, gemini, generation
 from cepi_api.main import app
 from cepi_api.models import User
 
@@ -27,6 +28,8 @@ TEST_SETTINGS = {
     "GOOGLE_CLIENT_SECRET": "test-client-secret",
     "SESSION_SECRET": "test-session-secret",
     "ALLOWED_EMAILS": "Ana@Example.com, ben@example.com",
+    "GEMINI_API_KEY": "",
+    "PHOTOS_PER_MONTH": "30",
 }
 
 
@@ -77,6 +80,18 @@ def ana() -> User:
 @pytest.fixture
 def ben() -> User:
     return make_user("ben@example.com")
+
+
+@pytest.fixture
+def image_model(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeImageModel]:
+    """A CEPI that can generate photos, with a fake in place of Gemini. Ask for it before `web`."""
+    fake = FakeImageModel()
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    config.get_settings.cache_clear()
+    monkeypatch.setattr(gemini, "get_image_model", lambda: fake)
+    monkeypatch.setattr(generation, "_in_background", fake.jobs.append)
+    yield fake
+    config.get_settings.cache_clear()
 
 
 @pytest.fixture

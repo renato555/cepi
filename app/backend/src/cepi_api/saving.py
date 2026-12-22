@@ -246,6 +246,23 @@ def set_photo(db: Session, owner_id: uuid.UUID, recipe_id: uuid.UUID, upload: by
     db.commit()
 
 
+def add_photo(db: Session, owner_id: uuid.UUID, recipe_id: uuid.UUID, image: bytes) -> bool:
+    """Store the image as the recipe's photo unless it has one by now; says whether it did.
+
+    Raises `photos.PhotoError` when the image can't be used.
+    """
+    photo = prepare_photo(image)
+    lock_recipe(db, owner_id, recipe_id)
+    added = db.scalar(
+        insert(RecipeImage)
+        .values(recipe_id=recipe_id, content_type=STORED_TYPE, data=photo)
+        .on_conflict_do_nothing()
+        .returning(RecipeImage.recipe_id)
+    )
+    db.commit()
+    return added is not None
+
+
 def remove_photo(db: Session, owner_id: uuid.UUID, recipe_id: uuid.UUID) -> None:
     """Remove the recipe's photo; fine when it has none."""
     lock_recipe(db, owner_id, recipe_id)

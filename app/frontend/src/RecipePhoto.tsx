@@ -3,15 +3,24 @@ type Props = {
   url: string | null
   className?: string
   loading?: 'lazy' | 'eager'
+  /** A photo is being made: a turning circle in its place. */
+  making?: boolean
 }
 
 /**
  * A recipe's photo, or a neutral placeholder when it has none. The photo has an empty `alt`: the
  * recipe's title is always right next to it.
  */
-export default function RecipePhoto({ url, className = '', loading = 'lazy' }: Props) {
+export default function RecipePhoto({ url, className = '', loading = 'lazy', making = false }: Props) {
   const classes = `recipe-photo ${className}`.trim()
   if (url) return <img className={classes} src={url} alt="" loading={loading} />
+  if (making) {
+    return (
+      <div className={`${classes} photo-placeholder`} role="img" aria-label="Photo being made">
+        <div className="spinner" />
+      </div>
+    )
+  }
   return (
     <div className={`${classes} photo-placeholder`} role="img" aria-label="No photo">
       <svg viewBox="0 0 24 24" aria-hidden="true">

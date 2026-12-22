@@ -11,6 +11,7 @@ from starlette.routing import Route
 from cepi_api import auth, connected_apps, mcp_server, preferences, recipes, sharing
 from cepi_api.config import get_settings
 from cepi_api.db import get_session
+from cepi_api.generation import GenerationRefused, PhotoGenerationOff, PhotoQuotaUsedUp
 from cepi_api.photos import PhotoError
 from cepi_api.saving import RecipeNotFound
 from cepi_api.sharing import ShareError
@@ -44,6 +45,16 @@ def recipe_not_found(_request: Request, _error: RecipeNotFound) -> JSONResponse:
 @app.exception_handler(ShareError)
 def refused(_request: Request, error: Exception) -> JSONResponse:
     return JSONResponse({"detail": str(error)}, status.HTTP_422_UNPROCESSABLE_CONTENT)
+
+
+@app.exception_handler(GenerationRefused)
+def generation_refused(_request: Request, error: GenerationRefused) -> JSONResponse:
+    code = status.HTTP_409_CONFLICT
+    if isinstance(error, PhotoQuotaUsedUp):
+        code = status.HTTP_429_TOO_MANY_REQUESTS
+    elif isinstance(error, PhotoGenerationOff):
+        code = status.HTTP_503_SERVICE_UNAVAILABLE
+    return JSONResponse({"detail": str(error)}, code)
 
 
 @app.get("/api/health")

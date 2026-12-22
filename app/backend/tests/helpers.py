@@ -2,9 +2,12 @@
 
 import base64
 import hashlib
+import io
+from collections.abc import Callable
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from cepi_api import auth, db
 from cepi_api.addresses import new_code
@@ -68,6 +71,35 @@ def signed_in_client(user: User) -> TestClient:
     client = TestClient(app)
     client.cookies.set(auth.SESSION_COOKIE, token)
     return client
+
+
+# --- generated photos -----------------------------------------------------------------------------
+
+
+def image_file(format: str = "PNG", colour: str = "red") -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (40, 30), colour).save(out, format)
+    return out.getvalue()
+
+
+class FakeImageModel:
+    """Answers with `answer`, or raises it. Nothing is made before a test calls `work`."""
+
+    def __init__(self) -> None:
+        self.answer: bytes | Exception = image_file("JPEG", "green")
+        self.requests: list[str] = []
+        self.jobs: list[Callable[[], None]] = []
+
+    def make_image(self, prompt: str) -> bytes:
+        self.requests.append(prompt)
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+    def work(self) -> None:
+        """Do what the background would have done by now."""
+        while self.jobs:
+            self.jobs.pop(0)()
 
 
 # --- an app that connects, such as Claude Code ----------------------------------------------------

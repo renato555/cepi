@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import {
   copyRecipe,
@@ -17,11 +17,14 @@ import BackLink from './BackLink'
 import { useCameFrom, type CameFrom } from './came-from'
 import ConfirmDialog from './ConfirmDialog'
 import { writeLine } from './line'
+import GeneratePhoto from './GeneratePhoto'
 import RecipePhoto from './RecipePhoto'
 import SaveCopy from './SaveCopy'
 import ShareDialog from './ShareDialog'
 
 const MAX_SERVINGS = 100
+/** How often the page looks whether a photo that is being made is there. */
+const PHOTO_CHECK_MS = 2500
 
 type Load =
   | { kind: 'loading' }
@@ -59,6 +62,37 @@ export default function RecipeDetail({ onSignedOut }: Props) {
     }
   }, [address, onSignedOut])
 
+  const showRecipe = useCallback(
+    (recipe: Recipe) => setLoad({ address, load: { kind: 'loaded', recipe } }),
+    [address],
+  )
+
+  const making =
+    current.kind === 'loaded' &&
+    !current.recipe.image_url &&
+    current.recipe.photo_generation?.state === 'running'
+  useEffect(() => {
+    if (!making) return
+    let timer: ReturnType<typeof setTimeout>
+    let active = true
+    const check = async () => {
+      try {
+        const recipe = await fetchRecipe(address)
+        if (active) showRecipe(recipe)
+      } catch (error) {
+        if (active && error instanceof SignedOutError) return onSignedOut()
+        if (active && error instanceof NotFoundError) return setLoad({ address, load: { kind: 'not-found' } })
+        // Anything else may be over by the next time.
+      }
+      if (active) timer = setTimeout(check, PHOTO_CHECK_MS)
+    }
+    timer = setTimeout(check, PHOTO_CHECK_MS)
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [making, address, showRecipe, onSignedOut])
+
   const title = current.kind === 'loaded' ? current.recipe.title : null
   useEffect(() => {
     if (title === null) return
@@ -83,7 +117,16 @@ export default function RecipeDetail({ onSignedOut }: Props) {
         </section>
       )}
       {current.kind === 'loaded' && (
-        <RecipeView recipe={current.recipe} shared={!current.recipe.mine}>
+        <RecipeView
+          recipe={current.recipe}
+          shared={!current.recipe.mine}
+          making={making}
+          underPhoto={
+            current.recipe.mine && (
+              <GeneratePhoto recipe={current.recipe} onChange={showRecipe} onSignedOut={onSignedOut} />
+            )
+          }
+        >
           {current.recipe.mine ? (
             <OwnerActions recipe={current.recipe} onSignedOut={onSignedOut} />
           ) : (
@@ -144,19 +187,26 @@ type RecipeViewProps = {
   recipe: RecipeInFull
   /** Whether it is someone else's; then it says whose. */
   shared: boolean
+  /** Whether its photo is being made; only its owner gets to know. */
+  making?: boolean
+  /** Only for its owner. */
+  underPhoto?: ReactNode
   /** What the user can do with it. */
   children: ReactNode
 }
 
 /** The recipe as the cook reads it. */
-export function RecipeView({ recipe, shared, children }: RecipeViewProps) {
+export function RecipeView({ recipe, shared, making, underPhoto, children }: RecipeViewProps) {
   const notes = recipe.notes ?? []
   // How many the user cooks for; starts at the recipe's own number and isn't saved.
   const [servings, setServings] = useState(recipe.servings)
   return (
     <article className="recipe-detail">
       <header className="detail-header">
-        <RecipePhoto url={recipe.image_url} className="detail-photo" loading="eager" />
+        <div>
+          <RecipePhoto url={recipe.image_url} className="detail-photo" loading="eager" making={making} />
+          {underPhoto}
+        </div>
         <div className="detail-intro">
           <h1>{recipe.title}</h1>
           {shared && recipe.owner_name && <p className="detail-owner">Shared by {recipe.owner_name}</p>}

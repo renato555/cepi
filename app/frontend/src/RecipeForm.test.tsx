@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider, useLocation, type InitialEntry } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { RecipeDetail } from './api'
@@ -30,6 +30,7 @@ const STEW: RecipeDetail = {
   instructions: ['Fry the base.', 'Simmer.'],
   notes: ['Better the next day.'],
   image_url: '/api/recipes/00000000-0000-4000-8000-000000000001/image?v=1',
+  photo_generation: null,
 }
 
 /** STEW as the form sends it back when nothing changed. */
@@ -59,6 +60,7 @@ const TOAST: RecipeDetail = {
   instructions: ['Toast it.'],
   notes: undefined,
   image_url: null,
+  photo_generation: null,
 }
 
 type Sent = { method: string; url: string; body: unknown }
@@ -403,6 +405,62 @@ test('removing the photo removes it on save', async () => {
     `PUT /api/recipes/${STEW.id}`,
     `DELETE /api/recipes/${STEW.id}/image`,
   ])
+})
+
+const OFFER = { state: 'none', problem: null, left: 12, per_month: 30, new_on: '2027-01-01' } as const
+const offered = () => screen.queryByRole('button', { name: 'Save and generate photo' })
+
+test('after removing the photo, a new one can be generated from the form', async () => {
+  const sent = serve(ok(), done(), Response.json({ ...STEW, image_url: null }, { status: 202 }))
+  await renderEdit({ ...STEW, photo_generation: OFFER })
+  expect(offered()).toBeNull() // the photo is still there
+  click('Remove photo')
+  type(screen.getByRole('textbox', { name: /wish/ }), 'from above')
+  type(screen.getByRole('textbox', { name: 'Title' }), 'Bean Stew II')
+  click('Save and generate photo')
+  await screen.findByTestId('recipe')
+  expect(sent.map(({ method, url }) => `${method} ${url}`)).toEqual([
+    `PUT /api/recipes/${STEW.id}`,
+    `DELETE /api/recipes/${STEW.id}/image`,
+    `POST /api/recipes/${STEW.id}/image/generate`,
+  ])
+  expect(sent[0].body).toMatchObject({ title: 'Bean Stew II' })
+  expect(sent[2].body).toEqual({ wish: 'from above' })
+})
+
+test('when the photo cannot be started, the form says the recipe is saved, and it can be tried again', async () => {
+  const busy = Response.json({ detail: 'All used up.' }, { status: 429 })
+  const sent = serve(ok(), busy, ok(), Response.json(TOAST, { status: 202 }))
+  await renderEdit({ ...TOAST, photo_generation: OFFER })
+  click('Save and generate photo')
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    "The recipe is saved, but making a photo hasn't started. All used up.",
+  )
+  click('Save and generate photo')
+  await screen.findByTestId('recipe')
+  expect(sent).toHaveLength(4)
+})
+
+test('the form offers no photo with a chosen one, none left, one being made, or no image model', async () => {
+  serve()
+  await renderEdit({ ...TOAST, photo_generation: OFFER })
+  expect(offered()).toBeInTheDocument()
+  choosePhoto('Add photo', photoFile())
+  expect(offered()).toBeNull()
+  cleanup()
+
+  await renderEdit({ ...TOAST, photo_generation: { ...OFFER, left: 0 } })
+  expect(screen.getByText(/are used up.*from 1 January/)).toBeInTheDocument()
+  expect(offered()).toBeNull()
+  cleanup()
+
+  await renderEdit({ ...TOAST, photo_generation: { ...OFFER, state: 'running' } })
+  expect(screen.getByText(/A photo is being made/)).toBeInTheDocument()
+  expect(offered()).toBeNull()
+  cleanup()
+
+  await renderEdit(TOAST)
+  expect(offered()).toBeNull()
 })
 
 test('a photo over 20 MB is refused right away', async () => {

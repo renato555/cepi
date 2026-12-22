@@ -5,7 +5,7 @@ import uuid
 
 import pytest
 from fastapi.testclient import TestClient
-from helpers import make_recipe, signed_in_client
+from helpers import image_file, make_recipe, signed_in_client
 from PIL import Image
 from sqlalchemy import func, select
 
@@ -49,12 +49,6 @@ SMALLEST = {
     "ingredients": [{"item": "bread"}],
     "instructions": ["Toast it."],
 }
-
-
-def image_file(format: str = "PNG", colour: str = "red") -> bytes:
-    out = io.BytesIO()
-    Image.new("RGB", (40, 30), colour).save(out, format)
-    return out.getvalue()
 
 
 def count(model: type) -> int:

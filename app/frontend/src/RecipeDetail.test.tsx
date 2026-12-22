@@ -26,6 +26,7 @@ const LINGUINE: Recipe = {
   instructions: ['Boil the pasta.', 'Fry the prawns.', 'Make the sauce and toss.'],
   notes: ['Frozen prawns work too.', 'Pull the prawns out as soon as they turn pink.'],
   image_url: '/api/recipes/00000000-0000-4000-8000-000000000001/image?v=1',
+  photo_generation: null,
 }
 
 const POKE: Recipe = {
@@ -48,6 +49,7 @@ const POKE: Recipe = {
   ],
   instructions: ['Cook the rice.', 'Glaze the salmon.'],
   image_url: null,
+  photo_generation: null,
 }
 
 /** Answers GET /api/recipes/{address} with `answer` (a recipe or a status code). */

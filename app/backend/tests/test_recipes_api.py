@@ -236,6 +236,7 @@ def test_detail_in_full_with_groups_and_notes(ana: User) -> None:
         "instructions": ["Boil the pasta.", "Make the sauce.", "Toss together."],
         "notes": ["Use good tuna.", "Keeps for a day."],
         "image_url": body["image_url"],
+        "photo_generation": None,
     }
     # The same versioned URL as the gallery card, and it serves the photo.
     assert body["image_url"] == client.get("/api/recipes").json()[0]["image_url"]

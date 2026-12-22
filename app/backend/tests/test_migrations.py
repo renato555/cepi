@@ -202,3 +202,34 @@ def test_0008_gives_every_recipe_a_code_and_its_downgrade_a_slug(
     command.downgrade(alembic_cfg, "0007")
 
     assert {slug for (slug,) in query("SELECT slug FROM recipes")} == {f"t-{c}" for c in codes}
+
+
+def test_from_0007_to_0009_recipes_stay_and_generations_outlive_them(
+    old_database: None, alembic_cfg: Config
+) -> None:
+    for slug in ("toast", "stew"):
+        insert_old_recipe(slug, "2", [])
+    command.upgrade(alembic_cfg, "0007")
+    ids = "SELECT id FROM recipes ORDER BY id"
+    before = query(ids)
+
+    command.upgrade(alembic_cfg, "0009")
+
+    assert query(ids) == before
+    with db.get_engine().begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO photo_generations (id, user_id, recipe_id, status, started_at)"
+                " SELECT gen_random_uuid(), owner_id, id, 'done', now() FROM recipes"
+            )
+        )
+        c.execute(text("DELETE FROM recipes WHERE id = :id"), {"id": before[0][0]})
+    assert query("SELECT recipe_id FROM photo_generations ORDER BY recipe_id") == [
+        before[1],
+        (None,),
+    ]
+
+    command.downgrade(alembic_cfg, "0007")
+
+    assert query(ids) == before[1:]
+    assert query("SELECT to_regclass('photo_generations')::text") == [(None,)]

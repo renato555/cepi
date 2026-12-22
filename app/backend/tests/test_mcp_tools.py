@@ -2,15 +2,17 @@
 
 import json
 import logging
+from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
-from helpers import call_mcp, connect, make_recipe, signed_in_client
+from helpers import FakeImageModel, call_mcp, connect, make_recipe, signed_in_client
 from sqlalchemy import func, select
 
 from cepi_api import db, mcp_server
-from cepi_api.models import Recipe, User
+from cepi_api.gemini import ImageRefused
+from cepi_api.models import PhotoGeneration, Recipe, User
 
 STEW = {
     "title": "Bean Stew",
@@ -71,6 +73,26 @@ def claude(web: TestClient, ana: User) -> Claude:
     return Claude(web, ana)
 
 
+@pytest.fixture
+def photo_claude(image_model: FakeImageModel, web: TestClient, ana: User) -> Claude:
+    """Claude at a CEPI that can generate photos."""
+    return Claude(web, ana)
+
+
+def initialize(web: TestClient, claude: Claude) -> dict:
+    params = {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "test", "version": "1"},
+    }
+    return call_mcp(web, claude.token, "initialize", params).json()["result"]
+
+
+def tools_of(web: TestClient, claude: Claude) -> dict[str, dict]:
+    result = call_mcp(web, claude.token, "tools/list").json()["result"]
+    return {tool["name"]: tool for tool in result["tools"]}
+
+
 def titles(found: dict) -> list[str]:
     return [recipe["title"] for recipe in found["recipes"]]
 
@@ -79,21 +101,15 @@ def titles(found: dict) -> list[str]:
 
 
 def test_the_server_introduces_itself(web: TestClient, claude: Claude) -> None:
-    params = {
-        "protocolVersion": "2025-06-18",
-        "capabilities": {},
-        "clientInfo": {"name": "test", "version": "1"},
-    }
-    result = call_mcp(web, claude.token, "initialize", params).json()["result"]
+    result = initialize(web, claude)
     assert result["serverInfo"]["name"] == "cepi"
-    assert result["instructions"] == mcp_server.INSTRUCTIONS
-    assert len(mcp_server.INSTRUCTIONS) < 4096  # Claude Code cuts off the rest
+    assert result["instructions"] == mcp_server.instructions(photos=False)
+    assert "Photos can't be generated here" in result["instructions"]
+    assert len(mcp_server.instructions(photos=True)) < 4096  # Claude Code cuts off the rest
 
 
 def test_these_are_all_the_tools_and_none_deletes(web: TestClient, claude: Claude) -> None:
-    tools = {
-        t["name"]: t for t in call_mcp(web, claude.token, "tools/list").json()["result"]["tools"]
-    }
+    tools = tools_of(web, claude)
     assert set(tools) == {
         "search_recipes",
         "get_recipe",
@@ -130,6 +146,7 @@ def test_a_created_recipe_is_the_one_the_app_shows(ana: User, claude: Claude) ->
         "id": saved["id"],
         "version": 1,
         "url": saved["url"],
+        "photo": "none",
         "recipe": STEW,
     }
 
@@ -258,6 +275,62 @@ def test_someone_elses_recipe_looks_like_a_missing_one(web, ana, ben, claude: Cl
     }
     assert len(answers) == 1
     assert Claude(web, ben)("get_recipe", id=str(theirs.id))["recipe"]["title"] == "Secret Soup"
+
+
+# --- generated photos -----------------------------------------------------------------------------
+
+
+def test_photos_are_offered_only_with_a_key(photo_claude: Claude) -> None:
+    told = initialize(photo_claude.web, photo_claude)["instructions"]
+    assert told == mcp_server.instructions(photos=True)
+    assert "only when they asked for it or said yes" in told
+    tool = tools_of(photo_claude.web, photo_claude)["generate_photo"]
+    assert tool["annotations"]["readOnlyHint"] is False
+    assert set(tool["inputSchema"]["properties"]) == {"id", "wish"}
+    assert tool["inputSchema"]["required"] == ["id"]
+
+
+def test_claude_starts_a_photo_and_sees_it_later(ana, image_model, photo_claude: Claude) -> None:
+    saved = photo_claude("create_recipe", recipe=STEW)
+    started = photo_claude("generate_photo", id=saved["id"], wish="in a black pan")
+    assert started == {"photo": "being made", "url": saved["url"], "left_this_month": 29}
+    assert image_model.requests == []  # it answered without waiting for the picture
+    assert photo_claude("get_recipe", id=saved["id"])["photo"] == "being made"
+    assert "already being made" in photo_claude.fails("generate_photo", id=saved["id"])
+
+    image_model.work()
+    assert "in a black pan" in image_model.requests[0]
+    assert photo_claude("get_recipe", id=saved["id"])["photo"] == "yes"
+    assert signed_in_client(ana).get("/api" + urlsplit(saved["url"]).path).json()["image_url"]
+    assert "already has a photo" in photo_claude.fails("generate_photo", id=saved["id"])
+    assert len(image_model.requests) == 1
+
+
+def test_claude_sees_why_a_photo_failed(image_model, photo_claude: Claude) -> None:
+    saved = photo_claude("create_recipe", recipe=STEW)
+    image_model.answer = ImageRefused("refused: safety")
+    photo_claude("generate_photo", id=saved["id"])
+    image_model.work()
+    read = photo_claude("get_recipe", id=saved["id"])
+    assert read["photo"] == "failed"
+    assert "wouldn't make this photo" in read["photo_problem"]
+
+
+def test_claude_cant_go_over_the_quota_or_to_others(
+    ana, ben, image_model, photo_claude: Claude
+) -> None:
+    mine, theirs = make_recipe(ana, "mine"), make_recipe(ben, "theirs")
+    missing = "00000000-0000-4000-8000-000000000000"
+    answers = {
+        photo_claude.fails("generate_photo", id=id) for id in (str(theirs.id), missing, "nonsense")
+    }
+    assert len(answers) == 1
+    with db.new_session() as s:
+        for _ in range(30):
+            s.add(PhotoGeneration(user_id=ana.id, status="done", started_at=datetime.now(UTC)))
+        s.commit()
+    assert "are used up" in photo_claude.fails("generate_photo", id=str(mine.id))
+    assert image_model.jobs == []
 
 
 # --- preferences ----------------------------------------------------------------------------------

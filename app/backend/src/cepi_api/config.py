@@ -35,6 +35,13 @@ class Settings(BaseSettings):
     # Signs the short-lived OAuth `state` cookie.
     session_secret: str = ""
 
+    # The image model that generates recipe photos (`gemini`). Without a key there is none, and CEPI
+    # doesn't offer it. Google retires image models within months, so the name is a setting.
+    gemini_api_key: str = ""
+    gemini_image_model: str = "gemini-nano-banana-3"
+    # How many photos one person can generate in a calendar month; each costs about $0.034.
+    photos_per_month: int = 30
+
     @property
     def allowed_email_set(self) -> frozenset[str]:
         return frozenset(e.strip().lower() for e in self.allowed_emails.split(",") if e.strip())

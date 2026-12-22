@@ -1,48 +1,24 @@
-# Nano Banana Models Reference
+# Nano Banana models
 
-## Model Comparison
+Checked on Google's pages on 2026-12-22. Google retires image models within months, so check
+[models and shutdown dates](https://ai.google.dev/gemini-api/docs/deprecations) and
+[prices](https://ai.google.dev/gemini-api/docs/pricing) when something fails or much is to be made.
 
-| Model | API ID | Speed | Quality | Best For |
-|---|---|---|---|---|
-| **Nano Banana 2** | `gemini-3.1-flash-image-preview` | Fast | High | Default choice. General generation, photo editing, icons, product shots. |
-| **Nano Banana Pro** | `gemini-3-pro-image-preview` | Slow | Highest | Text in images, complex multi-step instructions, professional assets. |
-| **Nano Banana** | `gemini-2.5-flash-image` | Fast | Medium | Legacy/budget. Prefer Nano Banana 2 when possible. |
+| `--model` | Model id | Use it for | Price per image |
+|---|---|---|---|
+| `standard` | `gemini-nano-banana-3` | Everything by default; Google's choice for new projects | 1K $0.034, 2K $0.050, 4K $0.113 |
+| `pro` | `gemini-3-pro-image` | Readable text, layered instructions, professional assets | 1K and 2K $0.134, 4K $0.24 |
 
-## When to Use Pro vs Flash
+No image model has a free tier.
 
-Use **Nano Banana Pro** when:
-- The image must contain readable text (headlines, labels, UI mockups)
-- The prompt has many layered or conditional requirements
-- The user explicitly asks for "high quality" or "professional" output
-- Multiple revision rounds are expected and fidelity matters
+Shut down, don't use: `gemini-3.1-flash-image-preview` and `gemini-3-pro-image-preview` (2026-06-25).
+`gemini-2.5-flash-image` follows on 2027-03-15.
 
-Use **Nano Banana 2 (Flash)** for everything else — it's faster, has higher rate limits, and produces excellent results for most use cases.
+## What they do
 
-## Rate Limits (free tier, as of early 2026)
-
-| Model | RPM | RPD |
-|---|---|---|
-| Nano Banana 2 | 10 | 1,500 |
-| Nano Banana Pro | 2 | 50 |
-
-Paid tier limits are significantly higher. Check https://ai.google.dev/gemini-api/docs/rate-limits for current values.
-
-## Capabilities
-
-- **Input modalities**: Text, images (JPEG, PNG, WebP, HEIC, HEIF), up to 8 images per request
-- **Output**: PNG images, inline base64 encoded in the response
-- **Max output resolution**: 4K (Nano Banana 2), up to 8K (Nano Banana Pro)
-- **Watermarking**: All generated images include an invisible SynthID watermark
-- **Commercial use**: Permitted under Gemini API terms
-
-## Aspect Ratio Tips
-
-Nano Banana infers aspect ratio from the prompt — no explicit parameter needed. Be explicit in the prompt:
-- `"16:9 landscape"` → widescreen
-- `"9:16 portrait"` → phone wallpaper
-- `"square 1:1"` → social media post
-- `"2:3 portrait"` → book cover / magazine
-
-## Pricing
-
-Check current pricing at https://ai.google.dev/gemini-api/docs/pricing. As of early 2026, image generation is billed per image output, with Nano Banana Pro costing ~10x more than Nano Banana 2.
+- **Input:** text, and images to edit or combine.
+- **Output:** one PNG or JPEG as base64, 1K unless asked otherwise.
+- **Aspect ratios:** 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9, 1:4, 4:1, 1:8, 8:1.
+- **Watermark:** every image carries Google's invisible SynthID.
+- **Stored by Google:** requests are kept for 55 days on the paid tier unless sent with
+  `"store": false`, as the script does.

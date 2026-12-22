@@ -7,6 +7,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     LargeBinary,
     Numeric,
@@ -188,6 +189,26 @@ class RecipeLink(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class PhotoGeneration(Base):
+    """One try to generate a photo (`generation`): its state, and what counts for the quota."""
+
+    __tablename__ = "photo_generations"
+    __table_args__ = (Index("ix_photo_generations_user_id_started_at", "user_id", "started_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    # Who started it: it counts for their quota.
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    # Empty once the recipe is deleted; the row stays, because the picture still counts.
+    recipe_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("recipes.id", ondelete="SET NULL"), index=True
+    )
+    # "running", "done" (the picture was delivered) or "failed".
+    status: Mapped[str] = mapped_column(String(10))
+    # Why it failed: a key of `generation.PROBLEMS`.
+    problem: Mapped[str | None] = mapped_column(String(20))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 # --- apps connected to CEPI (`oauth`) -------------------------------------------------------------
 
 
@@ -272,6 +293,7 @@ __all__ = [
     "OAuthClient",
     "OAuthCode",
     "OAuthToken",
+    "PhotoGeneration",
     "Recipe",
     "RecipeImage",
     "RecipeIngredient",

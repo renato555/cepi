@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router'
 import {
   fetchIngredientItems,
   fetchRecipe,
+  generatePhoto,
   InvalidRecipeError,
   NotFoundError,
   recipePage,
@@ -40,6 +41,7 @@ import {
   type Section,
   type TextRow,
 } from './recipe-form'
+import PhotoOffer from './PhotoOffer'
 import RecipePhoto from './RecipePhoto'
 
 /** The backend's units (`ingredients.UNITS`). */
@@ -102,6 +104,7 @@ function RecipeForm({ recipe }: { recipe: RecipeDetail }) {
   const cameFrom = useCameFrom()
   const [form, setForm] = useState<Form>(() => toForm(recipe))
   const [photo, setPhotoState] = useState<Photo>({ kind: 'saved', url: recipe.image_url })
+  const [wish, setWish] = useState('')
   // What the form said when the recipe was last saved, to notice changes.
   const [savedContent, setSavedContent] = useState(() => JSON.stringify(toContent(form)))
 
@@ -165,7 +168,8 @@ function RecipeForm({ recipe }: { recipe: RecipeDetail }) {
   const changeSections = (update: (sections: Section[]) => Section[], id?: string) =>
     change((f) => ({ ...f, sections: update(f.sections) }), id)
 
-  async function save() {
+  /** Saves the form and leaves it; `generate` also starts a photo, which the recipe's page then shows. */
+  async function save({ generate = false } = {}) {
     if (saving) return
     setSaving(true)
     setProblems({})
@@ -204,6 +208,16 @@ function RecipeForm({ recipe }: { recipe: RecipeDetail }) {
       if (error instanceof SignedOutError) return fail({ message: `${message} You have been signed out.`, signedOut: true })
       if (error instanceof RefusedError) return fail({ message }, { photo: error.message })
       return fail({ message: `${message} ${messageOf(error)}` })
+    }
+
+    if (generate) {
+      try {
+        await generatePhoto(recipe.id, wish)
+      } catch (error) {
+        const message = "The recipe is saved, but making a photo hasn't started."
+        if (error instanceof SignedOutError) return fail({ message: `${message} You have been signed out.`, signedOut: true })
+        return fail({ message: `${message} ${messageOf(error)}` })
+      }
     }
 
     allowLeaving()
@@ -322,6 +336,19 @@ function RecipeForm({ recipe }: { recipe: RecipeDetail }) {
               )}
             </div>
             <ProblemText id="photo" problem={problems.photo} />
+            {!photo.url && recipe.photo_generation && (
+              <div className="form-generate">
+                {recipe.photo_generation.state === 'running' ? (
+                  <p className="hint">A photo is being made. It will be on the recipe's page.</p>
+                ) : (
+                  <PhotoOffer generation={recipe.photo_generation} wish={wish} onWish={setWish}>
+                    <button type="button" onClick={() => void save({ generate: true })}>
+                      Save and generate photo
+                    </button>
+                  </PhotoOffer>
+                )}
+              </div>
+            )}
           </section>
 
           <section aria-labelledby="ingredients-heading">

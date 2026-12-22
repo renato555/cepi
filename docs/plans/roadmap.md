@@ -12,7 +12,7 @@ them. Brainstormed 2026-12-19.
 | 4 | cepi-mcp | MCP behind Google sign-in: search, get, create (the only way to add one), update recipes; preferences text; a Settings page; used from Claude Code (done) | 3 |
 | 5 | recipe-sharing | Share a recipe with a person or by a public link, read-only; save a copy; a unique ID in every recipe's address (done) | 4 |
 | 6 | hosting | Next. CEPI on a public HTTPS address, and with it the MCP in the claude.ai and phone apps, and share links that open anywhere | 4 |
-| 7 | recipe-photos | "Generate photo" for recipes without one, in the app and as an MCP tool (Gemini, quota) | 3 |
+| 7 | recipe-photos | "Generate photo" for recipes without one, in the app and as an MCP tool (Gemini, 30 a month per person; done) | 3 |
 | 8 | households | Comes with meal planning, which it is for. Invite by email; members can use each other's recipes; pantry, plans and shopping list belong to the household | 1 |
 | 9 | pantry | Items the household keeps at home: in stock, low, out; "restock" adds to the shopping list | 8 |
 | 10 | meal-plan | Meals per day over a period: a recipe with servings, or free text ("leftovers") | 2, 8 |

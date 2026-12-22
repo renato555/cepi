@@ -86,6 +86,19 @@ export type IngredientLine = {
 /** A named group of ingredient lines, e.g. "For the sauce". */
 export type IngredientGroup = { group: string; items: IngredientLine[] }
 
+/** What a recipe without a photo can get generated. */
+export type PhotoGeneration = {
+  /** `failed`: the last try failed. */
+  state: 'none' | 'running' | 'failed'
+  /** Why the last try failed, for the user. */
+  problem: string | null
+  /** How many the user can still generate this month. */
+  left: number
+  per_month: number
+  /** The day from which there are new ones: "2027-01-01". */
+  new_on: string
+}
+
 /** What a recipe says, in full. */
 export type RecipeInFull = {
   title: string
@@ -114,6 +127,8 @@ export type RecipeDetail = RecipeInFull & {
   address: string
   /** Only then can they change, delete and share it. */
   mine: boolean
+  /** Null when it isn't theirs, when it has a photo, or when this CEPI can't generate any. */
+  photo_generation: PhotoGeneration | null
 }
 
 /** Thrown when the recipe doesn't exist or the user may not read it (the API doesn't say which). */
@@ -159,6 +174,9 @@ export class InvalidRecipeError extends Error {
 /** Thrown when the API refuses a photo or an email address; the message is for the user. */
 export class RefusedError extends Error {}
 
+/** Thrown when the API doesn't start a generation; the message is for the user. */
+export class GenerationRefusedError extends Error {}
+
 async function send(method: string, url: string, body?: { json: unknown } | { file: Blob }): Promise<Response> {
   const init: RequestInit = { method }
   if (body && 'json' in body) {
@@ -180,6 +198,10 @@ async function send(method: string, url: string, body?: { json: unknown } | { fi
     if (typeof detail === 'string') throw new RefusedError(detail)
     throw new InvalidRecipeError(detail.map((problem) => ({ ...problem, loc: problem.loc.slice(1) })))
   }
+  if (response.status === 409 || response.status === 429 || response.status === 503) {
+    const answer = (await response.json().catch(() => null)) as { detail?: unknown } | null
+    if (typeof answer?.detail === 'string') throw new GenerationRefusedError(answer.detail)
+  }
   if (!response.ok) throw new Error(`Something went wrong (the API answered ${response.status}). Try again.`)
   return response
 }
@@ -199,6 +221,14 @@ export async function setPhoto(id: string, file: Blob): Promise<void> {
 
 export async function removePhoto(id: string): Promise<void> {
   await send('DELETE', `/api/recipes/${id}/image`)
+}
+
+/** What a wish may have at most (the backend's `Wish`). */
+export const MAX_WISH = 300
+
+/** Starts making a photo for a recipe that has none; the recipe says when it is there. */
+export async function generatePhoto(id: string, wish: string): Promise<RecipeDetail> {
+  return (await send('POST', `/api/recipes/${id}/image/generate`, { json: { wish } })).json()
 }
 
 /** The item names in the user's recipes, to suggest while typing. */

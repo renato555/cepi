@@ -238,6 +238,33 @@ button,
   stroke-linejoin: round;
 }
 
+.spinner {
+  width: 3rem;
+  height: 3rem;
+  border: 0.25rem solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: pulse 2s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    50% {
+      opacity: 0.4;
+    }
+  }
+}
+
 .recipe-body {
   flex: 1;
   display: flex;
@@ -332,6 +359,44 @@ button,
 
 .detail-photo {
   border-radius: 0.75rem;
+}
+
+.generate-photo form {
+  margin-top: 1rem;
+}
+
+.generate-photo p {
+  margin: 0.75rem 0 0;
+}
+
+.generate-photo p:empty {
+  display: none;
+}
+
+.making-photo {
+  color: var(--muted);
+}
+
+.form-generate {
+  max-width: 28rem;
+  margin-top: 1rem;
+}
+
+.generate-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-top: 0.6rem;
+}
+
+.generate-row button {
+  min-height: 2.5rem;
+}
+
+.generate-row button:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .detail-intro h1 {

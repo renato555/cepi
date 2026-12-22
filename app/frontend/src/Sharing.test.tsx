@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
 import type { RecipeDetail, RecipeInFull, SharedCard, Sharing, User } from './api'
@@ -18,8 +18,15 @@ const STEW: RecipeInFull = {
   image_url: null,
   owner_name: 'Ana',
 }
-const ANAS: RecipeDetail = { ...STEW, id: 'anas-id', address: 'stew-k3v9x2', mine: false }
-const OWN: RecipeDetail = { ...STEW, id: 'own-id', address: 'stew-w7tq4m', mine: true, owner_name: 'Ben' }
+const ANAS: RecipeDetail = { ...STEW, id: 'anas-id', address: 'stew-k3v9x2', mine: false, photo_generation: null }
+const OWN: RecipeDetail = {
+  ...STEW,
+  id: 'own-id',
+  address: 'stew-w7tq4m',
+  mine: true,
+  owner_name: 'Ben',
+  photo_generation: null,
+}
 const CARD: SharedCard = { ...ANAS, total_time: '30 min' }
 
 const LINK = 'http://localhost:3000/shared/the-token'
@@ -220,4 +227,27 @@ test('signed in, a copy is saved straight from the link', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Save a copy' }))
   expect(await screen.findByRole('link', { name: 'Edit' })).toBeInTheDocument()
   expect(window.location.pathname).toBe('/recipes/stew-w7tq4m')
+})
+
+// --- generated photos -----------------------------------------------------------------------------
+
+test('only the owner is offered to generate a photo, not a reader and not on the public page', async () => {
+  const offer = { state: 'none', problem: null, left: 30, per_month: 30, new_on: '2027-01-01' } as const
+  fakeApi({
+    'GET /api/me': ben,
+    'GET /api/recipes/stew-w7tq4m': { ...OWN, photo_generation: offer },
+    // Even if the API sent it by mistake.
+    'GET /api/recipes/stew-k3v9x2': { ...ANAS, photo_generation: offer },
+    'GET /api/shared/the-token': { ...STEW, photo_generation: offer },
+  })
+  open('/recipes/stew-w7tq4m')
+  expect(await screen.findByRole('button', { name: 'Generate photo' })).toBeInTheDocument()
+  cleanup()
+
+  for (const path of ['/recipes/stew-k3v9x2', '/shared/the-token']) {
+    open(path)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Stew' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Generate photo' })).not.toBeInTheDocument()
+    cleanup()
+  }
 })

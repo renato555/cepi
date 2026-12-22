@@ -17,10 +17,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.orm import Session
 
-from cepi_api import saving
+from cepi_api import generation, saving
 from cepi_api.addresses import code_in
 from cepi_api.auth import CurrentUser
 from cepi_api.db import get_session
+from cepi_api.generation import PhotoGenerationInfo, Wish
 from cepi_api.ingredients import IngredientGroup, IngredientLine
 from cepi_api.models import Recipe, RecipeImage, RecipeIngredient, RecipeShare, User
 from cepi_api.photos import MAX_UPLOAD_BYTES
@@ -84,6 +85,10 @@ class RecipeDetail(RecipeInFull):
     address: str = Field(description="The last part of its page's address, `/recipes/<address>`.")
     mine: bool = Field(description="Whether it is the user's own; only then they can change it.")
     owner_name: str | None = Field(description="Whose recipe it is; null when CEPI has no name.")
+    photo_generation: PhotoGenerationInfo | None = Field(
+        description="Null for anyone but the owner, or when this CEPI can't generate any. A recipe "
+        "that has a photo can get one only after that is removed."
+    )
 
 
 def can_read(user: User) -> ColumnElement[bool]:
@@ -204,6 +209,9 @@ def detail(db: Session, recipe: Recipe, user: User) -> RecipeDetail:
         mine=recipe.owner_id == user.id,
         owner_name=public_name(db.get_one(User, recipe.owner_id)),
         **in_full(recipe, image_url(recipe.id, updated_at) if updated_at else None),
+        photo_generation=(
+            generation.describe(db, user.id, recipe.id) if recipe.owner_id == user.id else None
+        ),
     )
 
 
@@ -313,3 +321,15 @@ def set_recipe_image(
 @router.delete("/recipes/{recipe_id}/image", status_code=status.HTTP_204_NO_CONTENT)
 def remove_recipe_image(recipe_id: RecipeId, user: CurrentUser, db: DbSession) -> None:
     saving.remove_photo(db, user.id, recipe_id)
+
+
+class PhotoWish(BaseModel):
+    wish: Annotated[Wish, generation.WISH] = ""
+
+
+@router.post("/recipes/{recipe_id}/image/generate", status_code=status.HTTP_202_ACCEPTED)
+def generate_recipe_image(
+    recipe_id: RecipeId, body: PhotoWish, user: CurrentUser, db: DbSession
+) -> RecipeDetail:
+    """Starts making a photo and answers at once; the recipe says when it is there."""
+    return detail(db, generation.start(db, user.id, recipe_id, body.wish), user)

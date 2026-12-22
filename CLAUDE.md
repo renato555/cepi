@@ -34,9 +34,14 @@ A recipe's address is `/recipes/<readable title>-<code>`; only the code counts (
 the functions next to it do every write. An ingredient line is only fields (amount, unit, item, note,
 optional); the frontend writes the line the cook reads from them (`app/frontend/src/line.ts`).
 
-**The CEPI MCP** (server name `cepi`) finds, reads, adds and changes recipes, and reads and changes the
-person's food preferences, one markdown text that the app's Settings page edits too. It can't delete or
-share, and sees only the person's own recipes.
+A recipe without a photo can get one generated from its content, by its owner, on its page, under **Edit**
+or through the MCP (`generate_photo`), 30 a month per person. It costs money, so only when the user asked
+for it or said yes. A photo that is there is never replaced; uploading and removing one happens under
+**Edit**.
+
+**The CEPI MCP** (server name `cepi`) finds, reads, adds and changes recipes, starts generated photos, and
+reads and changes the person's food preferences, one markdown text that the app's Settings page edits too.
+It can't delete or share, and sees only the person's own recipes.
 Create or change something only when the user asked for it, then give the link. The command that connects
 it is on the Settings page (click your name in the app). Without it a recipe agreed in a conversation
 stays there.
@@ -104,6 +109,10 @@ cepi/
 - The MCP (`cepi_api/mcp_server.py`) and the OAuth sign-in for it (`cepi_api/oauth.py`) are part of the
   backend, at `/mcp` on the frontend's address. A new path of theirs goes into `PATHS` there and into the
   proxy in `vite.config.ts`. The tools call the same functions as the API's routes.
+- Generated photos: `cepi_api/generation.py` has the rules (quota, state, the image request) and makes them
+  in the background; `cepi_api/gemini.py` is the only code that talks to Google's image model. Without
+  `GEMINI_API_KEY` the app doesn't offer them. The model (`GEMINI_IMAGE_MODEL`) and the quota
+  (`PHOTOS_PER_MONTH`) are settings. Tests use a fake model and never call Google.
 - Settings come from environment variables; in development from the generated `.dev/env`.
 - Models go in (or are imported from) `cepi_api/models.py`. Schema changes are Alembic migrations in
   `app/backend/migrations/versions/` (`uv run alembic revision --autogenerate -m "..."`).
@@ -117,9 +126,9 @@ one per epic on branch `epic/<slug>`. The `/dev-start` skill runs and manages th
 does the work and keeps a git-ignored registry in `.dev/environments.json`.
 
 - `/dev-start` starts the stack in the current worktree (also applies new dependencies and migrations).
-- Secrets (Google OAuth client, `ALLOWED_EMAILS`) go in the git-ignored `.dev/secrets.env` of the main
-  checkout; `/dev-start` copies them into each environment's `.dev/env`. Never commit them. Tests
-  fake Google and don't need them.
+- Secrets (Google OAuth client, `ALLOWED_EMAILS`, `GEMINI_API_KEY`) go in the git-ignored
+  `.dev/secrets.env` of the main checkout; `/dev-start` copies them into each environment's `.dev/env`.
+  Never commit them. Tests fake Google and Gemini and don't need them.
 - `/dev-start create|list|start|stop|logs|delete <name>` manages environments, usually from one
   long-running "environments" session in the main checkout. `delete` always shows a dry run and asks
   first.
