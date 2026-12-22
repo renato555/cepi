@@ -93,7 +93,8 @@ cepi/
 │       ├── plan-epic/              # /plan-epic — write the spec for an epic, then its tasks
 │       │   ├── SKILL.md
 │       │   └── template.md
-│       └── build-epic/SKILL.md     # /build-epic — build an epic, one session per task
+│       ├── build-epic/SKILL.md     # /build-epic — build an epic, one session per task
+│       └── finish-epic/SKILL.md    # /finish-epic — land an approved epic on master and clean up
 ├── app/
 │   ├── backend/                    # FastAPI + SQLAlchemy + Alembic (uv project, package cepi_api)
 │   └── frontend/                   # Vite + React + TypeScript (npm)
@@ -168,8 +169,9 @@ makes it, then in its worktree `/plan-epic` writes `docs/plans/<slug>.md` with t
 at the system level first, then tasks) and commits it on `epic/<slug>`. `/build-epic <slug>` builds
 the tasks one by one, each in its own fresh session in that same worktree, and the user tests the
 result there. The plan is the source of truth: when it turns out wrong, change the plan first, then
-the code. Only the user moves `master`, by fast-forwarding it to the approved epic; then
-`/dev-start delete <slug>`. See `docs/plans/README.md`.
+the code. `/finish-epic <slug>` lands the approved epic: one squashed commit, rebased, on `master`; then
+it deletes the environment and archives the epic's chats. `master` moves only that way, or by the user.
+See `docs/plans/README.md`.
 
 ---
 

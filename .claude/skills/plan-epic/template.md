@@ -4,7 +4,7 @@ Status: draft
 Branch: epic/<slug>
 
 <!-- Status: draft → tasks → ready → building → review → done (set when the user approves,
-     right before they fast-forward master to this branch) -->
+     when `/finish-epic` lands it on master) -->
 
 ## Goal
 

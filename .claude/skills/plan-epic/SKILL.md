@@ -14,7 +14,7 @@ The plan lives in `docs/plans/<slug>.md` and follows `template.md` in this folde
 
 Every epic has its own dev environment: a worktree in `.worktrees/<slug>` on branch `epic/<slug>`,
 with its own running app and databases (see `/dev-start`). The plan is written and committed there, and
-reaches `master` only when the user fast-forwards `master` to the finished epic.
+reaches `master` only with the finished epic, when the user approved it (`/finish-epic`).
 
 ## Phase 0 — Check where you are
 

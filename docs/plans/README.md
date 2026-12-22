@@ -5,7 +5,7 @@ source of truth for what the solution looks like and what is left to do.
 
 Each epic is built in its own dev environment: a worktree in `.worktrees/<slug>` on branch
 `epic/<slug>`, with its own running app and databases (see the `/dev-start` skill). Everything for the
-epic, the plan included, is committed on that branch and reaches `master` in one fast-forward.
+epic, the plan included, is committed on that branch and reaches `master` as one commit.
 
 1. **`/dev-start create <slug>`** (in your environments session, from the main checkout) creates the
    environment and offers a session in its worktree for the next step.
@@ -18,9 +18,9 @@ epic, the plan included, is committed on that branch and reaches `master` in one
    updates its status in the plan.
 4. **Review and test** — when all tasks are done, Claude checks the acceptance criteria in the
    running environment and hands it to you. You try it at the environment's URL.
-5. **Approve** — Claude sets the plan to `done` and commits it. You fast-forward `master`:
-   `git merge --ff-only epic/<slug>` in the main checkout.
-6. **`/dev-start delete <slug>`** (in your environments session) stops the environment, drops its
-   databases, removes the worktree and deletes the merged branch.
+5. **`/finish-epic <slug>`** (in the environment) — your approval. Claude sets the plan to `done`,
+   squashes the epic into one commit, rebases it onto `master`, tests it again and fast-forwards `master`.
+   Then, after asking you, it deletes the environment (its databases, worktree and branch) and archives
+   the epic's chats.
 
 Plan status: `draft` → `tasks` → `ready` → `building` → `review` → `done`.

@@ -1,6 +1,6 @@
 ---
 name: build-epic
-description: Build an epic whose plan in docs/plans/<slug>.md is ready, inside the epic's dev environment (worktree on branch epic/<slug>), by starting one fresh Claude session per task, in order, in that same worktree. Waits for each task, relays blocking questions to the user, then verifies the epic in the running environment and hands it to the user to test, approve and fast-forward master. Use this when the user runs /build-epic or wants to implement a planned epic.
+description: Build an epic whose plan in docs/plans/<slug>.md is ready, inside the epic's dev environment (worktree on branch epic/<slug>), by starting one fresh Claude session per task, in order, in that same worktree. Waits for each task, relays blocking questions to the user, then verifies the epic in the running environment and hands it to the user to test and approve (/finish-epic then lands it). Use this when the user runs /build-epic or wants to implement a planned epic.
 allowed-tools: Read Glob Grep Edit Bash(git *) Bash(python3 .claude/skills/dev-start/cepi_env.py:*) Bash(uv run *) Bash(npm test:*) Bash(npm run *) AskUserQuestion
 ---
 
@@ -21,7 +21,7 @@ start the next one. The user tests and approves the whole epic at the end.
 - While a task session runs, nobody else edits this worktree (you only wait).
 - Commits use the repository's git author, never the user's name or email, and a one-line message
   of at most ~50 characters with no body or trailer (see CLAUDE.md).
-- Only the user moves `master`: they fast-forward it to `epic/<slug>` when the epic is approved.
+- This skill never moves `master`. `/finish-epic` does, once the user approved the epic.
 
 ## Steps
 
@@ -67,16 +67,10 @@ start the next one. The user tests and approves the whole epic at the end.
    - the list of task commits and the review result
    - where to try it: the environment's web URL; how to read it: `git log master..epic/<slug>`,
      `git diff master...epic/<slug>`
-   - that the next step is theirs: test it, then tell you whether it is approved
-   - that the finished task sessions can be archived.
-8. **On the user's approval:** set the plan's `Status: done`, commit "Done: <short epic name>". Then tell
-   the user how to finish:
-   - in the main checkout, on `master`: `git merge --ff-only epic/<slug>`
-   - then, in their environments session: `/dev-start delete <slug>`.
-
-   If `master` has moved on since the epic branched, the fast-forward fails. Then offer to rebase the
-   epic onto `master` here (`git rebase master`, rerun the tests and step 6's checks) and do it only
-   on the user's yes.
+   - that the next step is theirs: test it, then run `/finish-epic <slug>` here to approve it. That
+     lands it on `master`, deletes the environment and archives the epic's chats.
+8. **When the user approves in words** without saying what should happen next, ask whether to run
+   `/finish-epic <slug>` now. When they ask for the merge or the cleanup, run it.
 
 ## Brief for a task session
 
