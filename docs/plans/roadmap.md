@@ -21,6 +21,7 @@ them. Brainstormed 2026-12-19.
 | 13 | simplify | Pantry and shopping list become one, Groceries; joining a household brings only recipes along; no sharing by email address; fewer MCP tools and no meal skills; Claude works out targets with the person (done) | 5, 8–12 |
 | 14 | redesign | One look for the whole app, taking its colour from the dish; a home page for visitors and **Today** for who is signed in; groceries beside the meal plan (done) | 13 |
 | 15 | recipe-filters | The meals a recipe suits; filters on the Recipes page (meal, quick, light, high protein) and in Claude's search; recipes for the chosen meal when planning (done) | 10, 12 |
+| 16 | form-suggestions | Fields that suggest as soon as someone is in them: the food log (planned meals, earlier entries, recipes, with photos), items to buy (what the coming days need) and their unit (done) | 11, 12, 15 |
 
 Photos (7) can go anywhere after 3. Households (8) came right before pantry and meal plans, so those
 are household-owned from the start. Simplify (13) replaces parts of 5, 8, 9, 10 and 11: their plans say what was

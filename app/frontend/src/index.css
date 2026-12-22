@@ -769,6 +769,36 @@ button:disabled {
   background: var(--chosen);
 }
 
+/* Suggestions that say more than a name, with pictures where there are any. */
+.combobox-list:has(.hint) {
+  max-height: 21rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.combobox-list li:has(.hint) {
+  gap: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.combobox-list li .hint {
+  display: block;
+}
+
+.combobox-list li:has(img, .plate) {
+  min-height: 3.6rem;
+  padding: 0.4rem;
+}
+
+.combobox-list :is(img, .plate) {
+  flex: none;
+  width: 2.9rem;
+  height: 2.9rem;
+  border-radius: 0.95rem;
+  object-fit: cover;
+}
+
 /* --- Dialogs ------------------------------------------------------------------------------------ */
 
 .modal {
@@ -901,24 +931,21 @@ button:disabled {
   gap: 0.9rem;
 }
 
-.suggestions,
+/* They can be many: they scroll, and the rest of the form stays in reach. */
 .recipe-suggestions {
   display: grid;
   gap: 0.15rem;
   margin-inline: -0.4rem;
-}
-
-/* They can be many: they scroll, and the rest of the form stays in reach. */
-.recipe-suggestions {
   max-height: 15.5rem;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
-:is(.suggestions, .recipe-suggestions) button {
+.recipe-suggestions button {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
   justify-content: stretch;
+  align-items: center;
   align-content: center;
   gap: 0 0.8rem;
   min-height: 3.6rem;
@@ -930,17 +957,8 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
-:is(.suggestions, .recipe-suggestions) button:hover {
+.recipe-suggestions button:hover {
   background: var(--chosen);
-}
-
-.suggestions button {
-  padding-left: 0.8rem;
-}
-
-.recipe-suggestions button {
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
 }
 
 .recipe-suggestions .hint {

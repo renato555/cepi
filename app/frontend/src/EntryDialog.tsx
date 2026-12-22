@@ -2,25 +2,33 @@ import { useEffect, useState, type FormEvent } from 'react'
 import {
   addLogEntry,
   changeLogEntry,
+  fetchPlan,
   fetchRecentEntries,
+  fetchRecipes,
   InvalidFormError,
   NotFoundError,
   SignedOutError,
   type LogEntry,
+  type Meal,
   type Nutrient,
+  type RecipeCard,
   type SomeNutrition,
 } from './api'
+import Combobox, { type Suggestion } from './Combobox'
 import { isDay } from './days'
 import DayField from './DayField'
 import Dialog from './Dialog'
 import Field from './Field'
 import { formatAmount } from './line'
+import { LABEL_NAMES } from './meal-labels'
 import { fromTyped, NOTHING_TYPED, NUTRIENTS, readServings, scale, toTyped, writeNutrition } from './nutrition'
 import NutritionFields from './NutritionFields'
 import { explain, type Problems } from './recipe-form'
 import ServingsField from './ServingsField'
 
-const SHOWN_SUGGESTIONS = 5
+/** How many it suggests. Until something is typed, what was logged before leaves room for the recipes. */
+const SHOWN = 20
+const SHOWN_BEFORE = 6
 
 type Props = {
   /** The entry to correct; without one, a new one is added. */
@@ -40,6 +48,55 @@ type Portion = { nutrition: SomeNutrition; servings: number }
 
 const portionOf = (entry: LogEntry | undefined): Portion | null =>
   entry && entry.servings !== null ? { nutrition: entry.nutrition, servings: entry.servings } : null
+
+/** Something to log, with what is known of it. */
+type Offer = Suggestion & { nutrition: SomeNutrition; servings: number | null; recipeId: string | null }
+
+const NOTHING_KNOWN: SomeNutrition = { calories: null, protein: null, carbs: null, fat: null }
+
+/** What is planned for the day, what the person logged before, and the recipes of their household. */
+function offersOf(planned: Meal[], recent: LogEntry[], recipes: RecipeCard[], typed: string): Offer[] {
+  const photos = new Map(recipes.map((recipe) => [recipe.id, recipe.image_url]))
+  const say = (what: string, nutrition: SomeNutrition | null) =>
+    [what, nutrition && writeNutrition(nutrition, ['calories', 'protein'])].filter(Boolean).join(' · ')
+  const offer = (
+    name: string,
+    what: string,
+    recipeId: string | null,
+    servings: number | null,
+    nutrition: SomeNutrition | null,
+  ): Offer => ({
+    name,
+    hint: say(what, nutrition),
+    image: photos.get(recipeId ?? '') ?? null,
+    nutrition: nutrition ?? NOTHING_KNOWN,
+    servings,
+    recipeId,
+  })
+  // One serving to start with, as when a recipe is logged from its page.
+  const forToday = planned
+    .filter((meal, index) => planned.findIndex((each) => each.title === meal.title) === index)
+    // A text that is typed already has nothing to add.
+    .filter(({ title, recipe }) => recipe || title.toLowerCase() !== typed)
+    .map(({ title, label, recipe }) => {
+      const what = label ? `Planned for ${LABEL_NAMES[label].toLowerCase()}` : 'Planned'
+      return offer(title, what, recipe?.id ?? null, recipe && 1, recipe?.nutrition ?? null)
+    })
+  // Without a recipe to link to, only the numbers count.
+  const before = recent
+    // Another number of servings is worth offering again, the same one isn't.
+    .filter(({ recipe, servings }) => !recipe || servings !== 1 || !forToday.some((each) => each.recipeId === recipe.id))
+    .map(({ name, nutrition, recipe, servings }) =>
+      offer(name, 'Logged before', recipe?.id ?? null, recipe && servings, nutrition),
+    )
+  const first = [...forToday, ...(typed ? before : before.slice(0, SHOWN_BEFORE))]
+  const rest = recipes
+    .filter(({ id }) => !first.some((each) => each.recipeId === id))
+    .map(({ id, title, mine, owner_name, nutrition }) =>
+      offer(title, mine ? 'Your recipe' : `Recipe from ${owner_name}`, id, 1, nutrition),
+    )
+  return [...first, ...rest]
+}
 
 /** What the fields say as numbers; anything else counts as unknown. */
 function numbersIn(typed: typeof NOTHING_TYPED): SomeNutrition {
@@ -63,6 +120,8 @@ export default function EntryDialog({ entry, day: initialDay, name: initialName 
   const [recipeId, setRecipeId] = useState<string | null>(null)
 
   const [recent, setRecent] = useState<LogEntry[]>([])
+  const [recipes, setRecipes] = useState<RecipeCard[]>([])
+  const [planned, setPlanned] = useState<Meal[]>([])
   const [picked, setPicked] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problems, setProblems] = useState<Problems>({})
@@ -71,20 +130,30 @@ export default function EntryDialog({ entry, day: initialDay, name: initialName 
   const adding = !entry
   useEffect(() => {
     // Only suggestions: without them the form works the same.
-    if (adding) fetchRecentEntries().then(setRecent, () => {})
+    if (!adding) return
+    fetchRecentEntries().then(setRecent, () => {})
+    fetchRecipes().then(setRecipes, () => {})
   }, [adding])
+  useEffect(() => {
+    if (!adding || !isDay(day)) return
+    let active = true
+    fetchPlan(day, day).then(
+      (days) => active && setPlanned(days.flatMap(({ meals }) => meals)),
+      () => active && setPlanned([]),
+    )
+    return () => {
+      active = false
+    }
+  }, [adding, day])
 
-  const wanted = name.trim().toLowerCase()
-  const suggestions = picked ? [] : recent.filter((e) => e.name.toLowerCase().includes(wanted)).slice(0, SHOWN_SUGGESTIONS)
+  const offers = adding && !picked ? offersOf(planned, recent, recipes, name.trim().toLowerCase()) : []
 
-  function pick(earlier: LogEntry) {
-    setName(earlier.name)
-    setNutrition(toTyped(earlier.nutrition))
-    // Without a recipe to link to, only the numbers count.
-    const again = earlier.recipe ? portionOf(earlier) : null
-    setPortion(again)
-    setServings(again ? formatAmount(again.servings, undefined) : '')
-    setRecipeId(earlier.recipe?.id ?? null)
+  function pick(offer: Offer) {
+    setName(offer.name)
+    setNutrition(toTyped(offer.nutrition))
+    setPortion(offer.servings === null ? null : { nutrition: offer.nutrition, servings: offer.servings })
+    setServings(offer.servings === null ? '' : formatAmount(offer.servings, undefined))
+    setRecipeId(offer.recipeId)
     setPicked(true)
     setProblems({})
   }
@@ -154,26 +223,19 @@ export default function EntryDialog({ entry, day: initialDay, name: initialName 
     <Dialog title={entry ? 'Change entry' : 'Add to the log'} busy={busy} onClose={onClose}>
       <form noValidate onSubmit={(event) => void handleSubmit(event)}>
         <Field id="entry-name" label="What" problem={problems['entry-name']}>
-          <input
+          <Combobox
             id="entry-name"
-            autoComplete="off"
             maxLength={200}
             aria-invalid={problems['entry-name'] ? true : undefined}
             aria-describedby={problems['entry-name'] ? 'entry-name-problem' : undefined}
+            atOnce
+            most={SHOWN}
+            suggestions={offers}
             value={name}
-            onChange={(event) => changeName(event.target.value)}
+            onChange={changeName}
+            onChoose={pick}
           />
         </Field>
-        {suggestions.length > 0 && (
-          <div className="suggestions" role="group" aria-label="Log again">
-            <p className="hint">Log again</p>
-            {suggestions.map((earlier) => (
-              <button type="button" key={earlier.id} onClick={() => pick(earlier)}>
-                <span>{earlier.name}</span> <span className="hint">{writeNutrition(earlier.nutrition)}</span>
-              </button>
-            ))}
-          </div>
-        )}
         {portion && (
           <ServingsField
             id="entry-servings"

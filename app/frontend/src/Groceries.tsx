@@ -15,9 +15,10 @@ import {
   type NewToBuy,
   type PlannedDay,
   type Section,
+  type SuggestedItem,
 } from './api'
 import AddPlannedDays from './AddPlannedDays'
-import Combobox from './Combobox'
+import Combobox, { type Suggestion } from './Combobox'
 import { addDays, today, writeDay, writeWeekday } from './days'
 import { mainMeal } from './main-meal'
 import { useGroceries } from './groceries-store'
@@ -27,7 +28,7 @@ import { asName } from './names'
 import { useRecipePhotos } from './recipe-photos'
 import { SECTION_NAMES } from './section-names'
 import { dayTint, tintStyle, useTint } from './tint'
-import { useNeeded } from './week-needs'
+import { useNeeded, type Needed } from './week-needs'
 
 /** How often the page looks for what the others changed. */
 const REFRESH_MS = 10_000
@@ -62,7 +63,7 @@ export default function Groceries({ onSignedOut }: Props) {
   const [store, { items, offline, problem: syncProblem }] = useGroceries()
   const [params, setParams] = useSearchParams()
   const atHome = params.has(AT_HOME)
-  const [suggestions, setSuggestions] = useState<string[]>([])
+  const [suggestions, setSuggestions] = useState<SuggestedItem[]>([])
   const [problem, setProblem] = useState<string | null>(null)
   const [done, setDone] = useState<Undo | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
@@ -237,7 +238,8 @@ export default function Groceries({ onSignedOut }: Props) {
               key={String(atHome)}
               atHome={atHome}
               items={items}
-              suggestions={suggestions}
+              known={suggestions}
+              needed={needed}
               onAdd={(item) => run(() => changeGroceries(atHome ? { at_home: [{ name: item.name }] } : { to_buy: [item] }))}
             />
             {!atHome && toBuy.length === 0 && (
@@ -310,23 +312,45 @@ function readAmount(typed: string): number | null {
 
 const AMOUNT_PROBLEM = 'Write a number, like 2, 1.5 or ½.'
 
+/**
+ * What to suggest: what the coming days need, then everything known, what is used most first. Until something is
+ * typed, only what isn't there: to buy it, or to say that it is at home.
+ */
+function suggest({ atHome, items, known, needed }: Omit<AddProps, 'onAdd'>, typed: boolean): Suggestion[] {
+  const missing = (name: string) => !items.some((item) => item.name === name && (!atHome || !item.to_buy))
+  const firstDay = (name: string) => needed.get(name)![0]
+  const forDays = atHome
+    ? []
+    : [...needed.keys()].filter(missing).sort((a, b) => firstDay(a).localeCompare(firstDay(b)) || a.localeCompare(b))
+  const others = known.map(({ name }) => name).filter((name) => !forDays.includes(name) && (typed || missing(name)))
+  return [
+    ...forDays.map((name) => ({ name, hint: `Needed on ${needed.get(name)!.map(writeWeekday).join(', ')}` })),
+    ...others.map((name) => ({ name })),
+  ]
+}
+
 type AddProps = {
   /** Which part it goes to. */
   atHome: boolean
   items: Grocery[]
-  suggestions: string[]
+  known: SuggestedItem[]
+  needed: Needed
   /** Returns whether it worked. */
   onAdd: (item: NewToBuy) => Promise<boolean>
 }
 
-function AddItem({ atHome, items, suggestions, onAdd }: AddProps) {
+function AddItem({ onAdd, ...from }: AddProps) {
+  const { atHome, items, known } = from
   const id = useId()
   const nameField = useRef<HTMLInputElement>(null)
   const [name, setName] = useState('')
   const [typed, setTyped] = useState('')
-  const [unit, setUnit] = useState('piece')
+  // Null until someone chooses one: it is the item's then.
+  const [chosenUnit, setUnit] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const there = items.find((item) => item.name === asName(name))
+  const unit =
+    chosenUnit ?? there?.amounts[0]?.unit ?? known.find((item) => item.name === asName(name))?.unit ?? 'piece'
   const amount = readAmount(typed)
   const wrong = typed.trim() !== '' && amount === null
 
@@ -341,7 +365,7 @@ function AddItem({ atHome, items, suggestions, onAdd }: AddProps) {
           if (await onAdd({ name: asName(name), ...(amount !== null && { amount, unit }) })) {
             setName('')
             setTyped('')
-            setUnit('piece')
+            setUnit(null)
             nameField.current?.focus()
           }
           setBusy(false)
@@ -354,7 +378,8 @@ function AddItem({ atHome, items, suggestions, onAdd }: AddProps) {
             ref={nameField}
             autoCapitalize="none"
             maxLength={MAX_ITEM_NAME}
-            suggestions={suggestions}
+            atOnce
+            suggestions={suggest(from, name.trim() !== '')}
             value={name}
             onChange={setName}
           />

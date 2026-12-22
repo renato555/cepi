@@ -302,15 +302,24 @@ def test_items_come_by_section_and_a_changed_one_stays(ana: User) -> None:
     assert full(ana)["gift wrap"]["section"] == "household"
 
 
-def test_suggestions_are_the_households_names(ana: User, ben: User, cleo: User) -> None:
+def test_suggestions_are_what_the_household_uses_most_with_its_usual_unit(
+    ana: User, ben: User, cleo: User
+) -> None:
     live_together(ana, ben)
-    make_recipe(ben, "soup", ingredients=[line("Leek"), line("salt")])
-    make_recipe(cleo, "cake", ingredients=[line("flour")])
+    make_recipe(ben, "soup", ingredients=[line("Leek", 1, "piece"), line("salt")])
+    make_recipe(ana, "pie", ingredients=[line("leek", 200, "g"), line("rice", 1, "cup")])
+    make_recipe(ana, "stew", ingredients=[line("leek", 300, "g"), line("leek", 1, "piece")])
+    make_recipe(cleo, "cake", ingredients=[line("flour"), line("flour", 1, "g")])
     change(cleo, to_buy=[new("sugar")])
-    change(ana, to_buy=[new("dish soap")], at_home=[new("salt"), new("oat")])
+    change(ana, to_buy=[new("dish soap", 2, "piece")], at_home=[new("salt"), new("oat")])
     change(ana, remove=["oat"])
     suggested = ok(signed_in_client(ana).get(f"{URL}/suggestions"))
-    assert suggested == ["dish soap", "leek", "salt"]
+    assert [(item["name"], item["unit"]) for item in suggested] == [
+        ("leek", "g"),
+        ("rice", "cup"),
+        ("salt", None),
+        ("dish soap", "piece"),
+    ]
 
 
 # --- from the plan --------------------------------------------------------------------------------

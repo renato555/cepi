@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { createMemoryRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import type { LogEntry, LogPage, SomeNutrition, Sum } from './api'
+import type { LogEntry, LogPage, Meal, RecipeCard, SomeNutrition, Sum } from './api'
 import { addDays, isDay, today } from './days'
 import Log from './Log'
 import { choose } from './test-menu'
@@ -53,7 +53,12 @@ const FULL = pageOf('2026-12-22', {
 type Sent = { method: string; url: string; body?: unknown }
 
 /** Serves FULL for 22 December and empty days otherwise; writes get each of `answers` in turn. */
-function serve({ recent = [] as LogEntry[], answers = [] as Response[] } = {}) {
+function serve({
+  recent = [] as LogEntry[],
+  recipes = [] as RecipeCard[],
+  planned = [] as Meal[],
+  answers = [] as Response[],
+} = {}) {
   const sent: Sent[] = []
   vi.stubGlobal(
     'fetch',
@@ -63,6 +68,11 @@ function serve({ recent = [] as LogEntry[], answers = [] as Response[] } = {}) {
         return answers.shift() ?? Response.json({})
       }
       if (url === '/api/log/recent') return Response.json(recent)
+      if (url === '/api/recipes') return Response.json(recipes)
+      if (url.startsWith('/api/plan')) {
+        const day = new URL(url, 'http://x').searchParams.get('first')!
+        return Response.json({ days: [{ day, meals: planned.filter((meal) => meal.day === day) }] })
+      }
       const day = new URL(url, 'http://x').searchParams.get('day')!
       return Response.json(day === FULL.day ? FULL : pageOf(day))
     }),
@@ -176,11 +186,11 @@ test('a recent entry is logged again without typing its numbers', async () => {
   open('/log/2026-12-20')
   await screen.findByText('Nothing logged on this day.')
   click('Add entry')
-  const suggested = within(await screen.findByRole('group', { name: 'Log again' }))
-  expect(suggested.getAllByRole('button')).toHaveLength(2)
+  expect(await screen.findAllByRole('option')).toHaveLength(2)
   type('What', 'st')
-  fireEvent.click(suggested.getByRole('button', { name: /^Stew/ }))
-  expect(screen.queryByRole('group', { name: 'Log again' })).toBeNull()
+  expect(screen.getAllByRole('option')).toHaveLength(1)
+  fireEvent.click(screen.getByRole('option', { name: /^Stew/ }))
+  expect(screen.queryByRole('listbox')).toBeNull()
   expect([value('What'), value('Servings'), value('Protein (g)')]).toEqual(['Stew', '1½', '47.2'])
 
   click('Half a serving more') // other servings, other numbers
@@ -196,12 +206,92 @@ test('a recent entry is logged again without typing its numbers', async () => {
   })
 })
 
+const card = (id: string, title: string, more: Partial<RecipeCard> = {}) =>
+  ({ id, title, image_url: null, nutrition: null, mine: true, owner_name: 'Ana', ...more }) as RecipeCard
+const meal = (title: string, more: Partial<Meal> = {}): Meal => ({
+  id: title,
+  day: '2026-12-20',
+  label: 'dinner',
+  title,
+  from_recipe: false,
+  recipe: null,
+  servings: null,
+  leftovers: false,
+  ...more,
+})
+const options = () =>
+  screen.getAllByRole('option').map((each) => {
+    const image = each.querySelector('img')
+    const picture = image ? image.getAttribute('src') : each.querySelector('.plate') && 'plate'
+    return [each.textContent, picture]
+  })
+
+test('the field suggests at once what is planned, what was logged before and recipes, with photos', async () => {
+  const nutrition = { calories: 520, protein: 31.5, carbs: 60, fat: 12, outdated: false }
+  const curry = { id: 'curry-id', address: 'curry-k3v9x2', nutrition }
+  const sent = serve({
+    // The curry says the same as the plan.
+    recent: [{ ...STEW, id: 'curry-entry', name: 'Curry', servings: 1, recipe: curry }, STEW, BUREK],
+    recipes: [
+      card('curry-id', 'Curry', { image_url: '/curry.jpg', nutrition }),
+      card('pie-id', 'Pie', { mine: false, owner_name: 'Ben' }),
+      card('stew-id', 'Stew', { image_url: '/stew.jpg' }),
+    ],
+    planned: [
+      meal('Curry', { from_recipe: true, recipe: curry, servings: 4 }),
+      meal('Eating out', { label: null }),
+      meal('Soup', { day: '2026-12-21' }),
+    ],
+  })
+  open('/log/2026-12-20')
+  await screen.findByText('Nothing logged on this day.')
+  click('Add entry')
+  await waitFor(() =>
+    expect(options()).toEqual([
+      ['Curry Planned for dinner · 520 kcal · 32 g protein', '/curry.jpg'],
+      ['Eating out Planned', 'plate'],
+      ['Stew Logged before · 780 kcal · 47 g protein', '/stew.jpg'],
+      ['Burek Logged before · 600 kcal', 'plate'],
+      ['Pie Recipe from Ben', 'plate'],
+    ]),
+  )
+  const field = screen.getByRole('combobox', { name: 'What' })
+  expect(field).toHaveFocus()
+  // Another day has other plans.
+  type('Day', '2026-12-21')
+  await waitFor(() => expect(options()[0]).toEqual(['Soup Planned for dinner', 'plate']))
+  type('Day', '2026-12-20')
+  await waitFor(() => expect(options()[0][0]).toMatch(/^Curry/))
+
+  fireEvent.keyDown(field, { key: 'ArrowDown' })
+  expect(field).toHaveAttribute('aria-activedescendant', screen.getAllByRole('option')[0].id)
+  fireEvent.keyDown(field, { key: 'Enter' })
+  expect([value('What'), value('Servings'), value('Calories (kcal)')]).toEqual(['Curry', '1', '520'])
+  click('Save')
+  await waitFor(() => expect(sent).toHaveLength(1))
+  expect(sent[0].body).toEqual({
+    day: '2026-12-20',
+    name: 'Curry',
+    recipe_id: 'curry-id',
+    servings: 1,
+    nutrition: { calories: 520, protein: 31.5, carbs: 60, fat: 12 },
+  })
+})
+
+test('an entry that is changed gets no suggestions', async () => {
+  serve({ recent: [STEW, BUREK] })
+  open()
+  await choose('More for Stew', 'Change Stew')
+  type('What', 'Bu')
+  expect(screen.queryByRole('option')).toBeNull()
+})
+
 test('a picked entry that gets another name is no longer the recipe', async () => {
   const sent = serve({ recent: [STEW] })
   open('/log/2026-12-20')
   await screen.findByText('Nothing logged on this day.')
   click('Add entry')
-  fireEvent.click(await screen.findByRole('button', { name: /^Stew/ }))
+  fireEvent.click(await screen.findByRole('option', { name: /^Stew/ }))
   type('What', 'Soup')
   expect(screen.queryByLabelText('Servings')).toBeNull()
   click('Save')

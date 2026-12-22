@@ -9,7 +9,7 @@ recipes need is in `grocery_needs`. See docs/plans/simplify.md.
 import math
 import unicodedata
 import uuid
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, NamedTuple, Self
@@ -519,13 +519,29 @@ def post_ticks(ticks: Ticks, user: CurrentUser, db: DbSession) -> AllGroceries:
     return everything(db, user)
 
 
+class SuggestedItem(BaseModel):
+    name: str
+    unit: Unit | None = Field(description="What it is usually measured in, if in anything.")
+
+
 @router.get("/suggestions")
-def suggest_names(user: CurrentUser, db: DbSession) -> list[str]:
-    """Names to suggest for an item: those in the household's recipes and groceries."""
-    in_recipes = (
-        select(RecipeIngredient.item)
-        .join(Recipe, Recipe.id == RecipeIngredient.recipe_id)
-        .where(can_read(user.id))
-    )
-    there = household_items(user.id).with_only_columns(Grocery.name)
-    return sorted({item_name(name) for name in db.scalars(in_recipes.union(there))})
+def suggest_items(user: CurrentUser, db: DbSession) -> list[SuggestedItem]:
+    """Items to suggest: those in the household's recipes and groceries, what most recipes use
+    first."""
+    recipes: defaultdict[str, set[uuid.UUID]] = defaultdict(set)
+    units: defaultdict[str, Counter[str]] = defaultdict(Counter)
+    lines = select(RecipeIngredient.recipe_id, RecipeIngredient.item, RecipeIngredient.unit)
+    for recipe_id, item, unit in db.execute(lines.join(Recipe).where(can_read(user.id))):
+        name = item_name(item)
+        recipes[name].add(recipe_id)
+        if unit is not None:
+            units[name][unit] += 1
+    for there in db.scalars(household_items(user.id)):
+        recipes[there.name].update()  # also without a recipe
+        units[there.name].update(there.amounts.keys())
+    return [
+        SuggestedItem(
+            name=name, unit=max(UNITS, key=units[name].__getitem__) if units[name] else None
+        )
+        for name in sorted(recipes, key=lambda name: (-len(recipes[name]), name))
+    ]

@@ -608,8 +608,11 @@ export const fetchRecipeNeeds = (id: string, servings: number) =>
 export const addRecipeToGroceries = (id: string, servings: number, picks: Picks) =>
   groceries('POST', `/recipes/${id}`, { servings, ...picks })
 
-/** Names to suggest: those in the household's recipes and groceries. */
-export const fetchGrocerySuggestions = () => load<string[]>('/api/groceries/suggestions')
+/** An item to suggest, with the unit it usually has, if any. */
+export type SuggestedItem = { name: string; unit: string | null }
+
+/** Those in the household's recipes and groceries, what most recipes use first. */
+export const fetchGrocerySuggestions = () => load<SuggestedItem[]>('/api/groceries/suggestions')
 
 // --- settings -------------------------------------------------------------------------------------
 

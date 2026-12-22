@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -68,6 +68,25 @@ test('a combobox suggests what matches, what starts with it first, and takes any
   fireEvent.change(field, { target: { value: 'saffron' } })
   expect(field).toHaveValue('saffron')
   expect(screen.queryByRole('option')).not.toBeInTheDocument()
+})
+
+test('a combobox can suggest at once, and is gone with the focus', () => {
+  const Fruit = () => {
+    const [value, setValue] = useState('')
+    return <Combobox atOnce aria-label="Fruit" value={value} suggestions={['fig', 'plum']} onChange={setValue} />
+  }
+  render(<Fruit />)
+  const field = screen.getByRole('combobox', { name: 'Fruit' })
+  act(() => field.focus())
+  expect(field).toHaveAttribute('aria-expanded', 'true')
+  key('ArrowUp')
+  expect(screen.getByRole('option', { name: 'plum' })).toHaveAttribute('aria-selected', 'true')
+  key('Escape')
+  expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+  key('ArrowDown')
+  expect(screen.getAllByRole('option')).toHaveLength(2)
+  act(() => field.blur())
+  expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
 })
 
 function Day() {

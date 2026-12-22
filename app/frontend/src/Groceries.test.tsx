@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
-import type { Grocery, Need, PlanNeeds, RecipeDetail, Tick, User } from './api'
+import type { Grocery, Need, PlanNeeds, RecipeDetail, SuggestedItem, Tick, User } from './api'
 import { addDays, today } from './days'
 
 const ben: User = { id: 'ben', email: 'ben@example.com', name: 'Ben', picture_url: null }
@@ -57,6 +57,7 @@ function fakeApi(start: Grocery[]) {
     planned: { meals: [], needs: [], already_added: [], unknown: [] } as PlanNeeds,
     plan: [] as { day: string; meals: { id: string; title: string }[] }[],
     recipe: null as RecipeDetail | null,
+    known: [{ name: 'leek', unit: 'piece' }, { name: 'oat', unit: 'g' }] as SuggestedItem[],
   }
   vi.stubGlobal(
     'fetch',
@@ -73,7 +74,7 @@ function fakeApi(start: Grocery[]) {
       const rest = path.slice('/api/groceries'.length)
       if (method === 'GET') {
         if (rest === '') return list()
-        if (rest === '/suggestions') return Response.json(['leek', 'oat'])
+        if (rest === '/suggestions') return Response.json(api.known)
         api.sent.push([`GET ${rest}?${query}`, undefined])
         return Response.json(rest === '/planned' ? api.planned : NEEDS)
       }
@@ -475,4 +476,65 @@ test("a recipe's page adds its ingredients for the chosen servings", async () =>
       leave: [{ name: 'rice', optional: false }],
     },
   ])
+})
+
+const suggested = () => {
+  const list = screen.queryByRole('listbox', { name: 'Suggestions' })
+  return list ? within(list).getAllByRole('option').map((each) => each.textContent) : []
+}
+
+test('the field suggests at once what is missing: for the coming days first, then what is used most', async () => {
+  const day = addDays(today(), 1)
+  const later = addDays(today(), 3)
+  const weekday = (each: string) => new Date(each).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })
+  await open(FULL, (api) => {
+    const recipe = { id: 'soup', address: 'soup-k3v9x2', nutrition: null }
+    const meals = [{ id: 'm', title: 'Leek soup', leftovers: false, recipe }]
+    api.plan = [day, later].map((each) => ({ day: each, meals }))
+    const lines = ['Thyme', 'leek', 'rice'].map((each) => ({ item: each, optional: false }))
+    api.recipe = { ingredients: [...lines, { item: 'parsley', optional: true }] } as RecipeDetail
+    api.known = ['salt', 'rice', 'leek', 'oat', 'thyme'].map((name) => ({ name, unit: null }))
+  })
+  const field = screen.getByLabelText('Add an item')
+  expect(suggested()).toEqual([])
+  fireEvent.focus(field)
+  await waitFor(() =>
+    expect(suggested()).toEqual([`thyme Needed on ${weekday(day)}, ${weekday(later)}`, 'salt', 'oat']),
+  )
+  // More of what is there can be needed.
+  type('Add an item', 'e')
+  expect(suggested()).toEqual([expect.stringMatching(/^thyme Needed/), 'rice', 'leek'])
+  type('Add an item', '')
+  fireEvent.keyDown(field, { key: 'Escape' })
+  expect(suggested()).toEqual([])
+  fireEvent.click(field)
+  fireEvent.click(screen.getByRole('option', { name: 'salt' }))
+  expect(field).toHaveValue('salt')
+  fireEvent.blur(field)
+
+  press('At home (2)')
+  fireEvent.focus(screen.getByLabelText('Add an item'))
+  // What is to buy may be at home after all.
+  expect(suggested()).toEqual(['salt', 'leek', 'oat', 'thyme'])
+})
+
+test('the unit is the one the item usually has, until someone chooses another', async () => {
+  const api = await open()
+  const unit = () => (screen.getByLabelText('Unit') as HTMLSelectElement).value
+  await waitFor(() => {
+    type('Add an item', 'oat')
+    expect(unit()).toBe('g')
+  })
+  type('Add an item', 'tomato') // on the list in grams
+  expect(unit()).toBe('g')
+  type('Add an item', 'candle')
+  expect(unit()).toBe('piece')
+  type('Unit', 'bunch')
+  type('Add an item', 'Oat')
+  type('Amount', '2')
+  expect(unit()).toBe('bunch')
+  press('Add')
+  await waitFor(() => expect(api.sent).toEqual([['PATCH ', { to_buy: [{ name: 'oat', amount: 2, unit: 'bunch' }] }]]))
+  await waitFor(() => expect(screen.getByLabelText('Add an item')).toHaveValue(''))
+  expect(unit()).toBe('piece')
 })
