@@ -2,8 +2,9 @@
 
 Members read each other's recipes (`recipes.can_read`) and, through the MCP, preferences.
 Both follow from `users.household_id` alone, so access begins and ends with it. So does access to
-what the household owns, its groceries (`groceries`): whoever joins uses
-the household's, and their own are gone; whoever leaves starts with empty ones. See
+what the household owns, its groceries and what is usual (`groceries`): whoever joins uses
+the household's; their own groceries are gone, and what was usual for them is usual for all.
+Whoever leaves starts with empty ones. See
 docs/plans/households.md and docs/plans/simplify.md.
 """
 
@@ -12,13 +13,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, literal, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, joinedload
 
 from cepi_api.auth import CurrentUser
 from cepi_api.db import get_session
-from cepi_api.models import Household, HouseholdInvitation, User
+from cepi_api.models import Household, HouseholdInvitation, User, UsualItem
 from cepi_api.people import email_address, member_name, public_name
 
 router = APIRouter(prefix="/api")
@@ -223,8 +224,8 @@ def list_received_invitations(user: CurrentUser, db: DbSession) -> list[Received
 @router.post("/invitations/{invitation_id}/accept")
 def accept(invitation_id: uuid.UUID, user: CurrentUser, db: DbSession) -> HouseholdInfo:
     """Moves the user into the household. Theirs, where they were alone, is gone then, with its
-    groceries and the invitations they had sent. What is the person's own stays:
-    recipes and preferences."""
+    groceries and the invitations they had sent. What was usual there is added to what is usual in
+    the household. What is the person's own stays: recipes and preferences."""
     _lock(db, user)
     invitation = _find_received(db, user, invitation_id)
     left = user.household_id
@@ -232,6 +233,12 @@ def accept(invitation_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Househ
         raise HouseholdError(
             "You are in a household with others. Leave it first, in Settings, to accept this."
         )
+    theirs = select(literal(invitation.household_id), UsualItem.name).where(
+        UsualItem.household_id == left
+    )
+    db.execute(
+        insert(UsualItem).from_select(["household_id", "name"], theirs).on_conflict_do_nothing()
+    )
     user.household_id = invitation.household_id
     db.delete(invitation)
     db.flush()

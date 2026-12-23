@@ -9,11 +9,14 @@ import {
   restoreGrocery,
   SECTIONS,
   SignedOutError,
+  type AllGroceries,
   type Grocery,
   type GroceryChange,
+  type GroceryChanges,
   type NewToBuy,
   type Section,
   type SuggestedItem,
+  type UsualItem,
 } from './api'
 import Combobox from './Combobox'
 import { useGroceries } from './groceries-store'
@@ -36,11 +39,11 @@ function howLongAgo(time: string): string {
   return RELATIVE.format(Math.ceil(days / 30), 'month')
 }
 
-/** In the address while the page shows what is at home, so that Back and a reload find it again. */
-const AT_HOME = 'home'
+/** What the page shows. All but what is to buy is in the address, so that Back and a reload find it again. */
+type Part = 'buy' | 'home' | 'usual'
 
 /** What the user just did that a tap takes back. */
-type Undo = { text: string; undo: () => Promise<{ items: Grocery[] }> }
+type Undo = { text: string; undo: () => Promise<AllGroceries> }
 
 type Props = {
   /** Called when the API says the session has ended. */
@@ -48,13 +51,13 @@ type Props = {
 }
 
 /**
- * `/groceries`: what the household has to buy, made for a phone in the shop, and what it has at home. Ticking works
- * without a connection.
+ * `/groceries`: what the household has to buy, made for a phone in the shop, what it has at home, and what it always
+ * wants to have. Ticking works without a connection.
  */
 export default function Groceries({ onSignedOut }: Props) {
-  const [store, { items, offline, problem: syncProblem }] = useGroceries()
+  const [store, { items, usual, offline, problem: syncProblem }] = useGroceries()
   const [params, setParams] = useSearchParams()
-  const atHome = params.has(AT_HOME)
+  const part: Part = params.has('home') ? 'home' : params.has('usual') ? 'usual' : 'buy'
   const [suggestions, setSuggestions] = useState<SuggestedItem[]>([])
   const [problem, setProblem] = useState<string | null>(null)
   const [done, setDone] = useState<Undo | null>(null)
@@ -93,7 +96,7 @@ export default function Groceries({ onSignedOut }: Props) {
   }, [])
 
   /** Makes a change that needs a connection; returns whether it worked. */
-  async function run(request: () => Promise<{ items: Grocery[]; not_found?: string[] }>): Promise<boolean> {
+  async function run(request: () => Promise<AllGroceries & { not_found?: string[] }>): Promise<boolean> {
     setProblem(null)
     setDone(null)
     try {
@@ -118,7 +121,7 @@ export default function Groceries({ onSignedOut }: Props) {
     })
     if (id === undefined) return
     const removed = id
-    setDone({ text: `Removed “${name}”.`, undo: async () => ({ items: await restoreGrocery(removed) }) })
+    setDone({ text: `Removed “${name}”.`, undo: () => restoreGrocery(removed) })
   }
 
   async function markUsedUp({ name }: Grocery) {
@@ -127,10 +130,25 @@ export default function Groceries({ onSignedOut }: Props) {
       setDone({ text: `“${name}” is to buy now.`, undo: () => changeGroceries({ at_home: [{ name }] }) })
   }
 
-  function show(home: boolean) {
+  /** From what is usual: it is to buy, wherever it was. */
+  async function buy(name: string) {
+    const wasThere = all.some((item) => item.name === name)
+    if (await run(() => changeGroceries({ to_buy: [{ name }] })))
+      setDone({
+        text: `“${name}” is to buy now.`,
+        undo: () => changeGroceries(wasThere ? { at_home: [{ name }] } : { remove: [name] }),
+      })
+  }
+
+  async function takeOffUsual(name: string) {
+    if (await run(() => changeGroceries({ not_usual: [name] })))
+      setDone({ text: `“${name}” isn't usual any more.`, undo: () => changeGroceries({ usual: [name] }) })
+  }
+
+  function show(next: Part) {
     setEditing(null)
     setProblem(null)
-    setParams(home ? { [AT_HOME]: '' } : {}, { replace: true })
+    setParams(next === 'buy' ? {} : { [next]: '' }, { replace: true })
   }
 
   const all = items ?? []
@@ -138,7 +156,8 @@ export default function Groceries({ onSignedOut }: Props) {
   const have = all.filter((item) => !item.to_buy)
   const justBought = have.filter((item) => item.bought !== null)
   const wanted = asName(search)
-  const shown = atHome ? have.filter((item) => item.name.includes(wanted)) : toBuy
+  const shown = part === 'home' ? have.filter((item) => item.name.includes(wanted)) : toBuy
+  const isUsual = (name: string) => usual.some((each) => each.name === name)
   const shownProblem = problem ?? syncProblem
 
   const row = (item: Grocery) => (
@@ -146,8 +165,9 @@ export default function Groceries({ onSignedOut }: Props) {
       key={item.id}
       item={item}
       editing={editing === item.id}
+      usual={isUsual(item.name)}
       onTick={
-        atHome
+        part === 'home'
           ? undefined
           : (ticked) => {
               setDone(null)
@@ -156,7 +176,7 @@ export default function Groceries({ onSignedOut }: Props) {
       }
       onUsedUp={() => void markUsedUp(item)}
       onEdit={(open) => setEditing(open ? item.id : null)}
-      onChange={(change) => run(() => changeGroceries({ change: [{ name: item.name, ...change }] }))}
+      onChange={(changes) => run(() => changeGroceries(changes))}
       onRemove={() => void remove(item)}
     />
   )
@@ -167,8 +187,16 @@ export default function Groceries({ onSignedOut }: Props) {
         <h1>Groceries</h1>
         {items !== null && (
           <p className="grocery-count">
-            <strong>{atHome ? have.length : toBuy.length}</strong>
-            <span>{atHome ? 'at home' : toBuy.length === 1 ? 'thing to buy' : 'things to buy'}</span>
+            <strong>{{ buy: toBuy, home: have, usual }[part].length}</strong>
+            <span>
+              {
+                {
+                  buy: toBuy.length === 1 ? 'thing to buy' : 'things to buy',
+                  home: 'at home',
+                  usual: usual.length === 1 ? 'usual item' : 'usual items',
+                }[part]
+              }
+            </span>
           </p>
         )}
         <img src="/art/bag.webp" alt="" />
@@ -192,28 +220,42 @@ export default function Groceries({ onSignedOut }: Props) {
         {items !== null && (
           <>
             <div className="filter" role="group" aria-label="Which groceries">
-              <button type="button" aria-pressed={!atHome} onClick={() => show(false)}>
+              <button type="button" aria-pressed={part === 'buy'} onClick={() => show('buy')}>
                 To buy ({toBuy.length})
               </button>
-              <button type="button" aria-pressed={atHome} onClick={() => show(true)}>
+              <button type="button" aria-pressed={part === 'home'} onClick={() => show('home')}>
                 At home ({have.length})
+              </button>
+              <button type="button" aria-pressed={part === 'usual'} onClick={() => show('usual')}>
+                Usual ({usual.length})
               </button>
             </div>
             <AddItem
-              // What was typed for one part isn't meant for the other.
-              key={String(atHome)}
-              atHome={atHome}
+              // What was typed for one part isn't meant for another.
+              key={part}
+              part={part}
               items={items}
+              usual={usual}
               known={suggestions}
-              onAdd={(item) => run(() => changeGroceries(atHome ? { at_home: [{ name: item.name }] } : { to_buy: [item] }))}
+              onAdd={(item) =>
+                run(() =>
+                  changeGroceries(
+                    {
+                      buy: { to_buy: [item] },
+                      home: { at_home: [{ name: item.name }] },
+                      usual: { usual: [item.name] },
+                    }[part],
+                  ),
+                )
+              }
             />
-            {!atHome && toBuy.length === 0 && (
+            {part === 'buy' && toBuy.length === 0 && (
               <section className="empty">
                 <h2>Nothing to buy</h2>
                 <p>Type an item, or add what a recipe needs on its page. What you use up at home comes here too.</p>
               </section>
             )}
-            {atHome && have.length === 0 && (
+            {part === 'home' && have.length === 0 && (
               <section className="empty">
                 <h2>Nothing here yet</h2>
                 <p>
@@ -222,24 +264,46 @@ export default function Groceries({ onSignedOut }: Props) {
                 </p>
               </section>
             )}
-            {atHome && have.length > 0 && (
+            {part === 'usual' && usual.length === 0 && (
+              <section className="empty">
+                <h2>Nothing usual yet</h2>
+                <p>
+                  Add what you always want to have, like milk or coffee. It stays here when you buy it or use it up, so
+                  you can go through it before you shop.
+                </p>
+              </section>
+            )}
+            {part === 'home' && have.length > 0 && (
               <div className="field grocery-search">
                 <label htmlFor={searchId}>Find an item</label>
                 <input id={searchId} type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
               </div>
             )}
-            {atHome && have.length > 0 && shown.length === 0 && <p className="empty">No item with this name.</p>}
+            {part === 'home' && have.length > 0 && shown.length === 0 && <p className="empty">No item with this name.</p>}
             {SECTIONS.map((section) => {
-              const here = shown.filter((item) => item.section === section)
+              const here =
+                part === 'usual'
+                  ? usual
+                      .filter((each) => each.section === section)
+                      .map(({ name }) => (
+                        <UsualRow
+                          key={name}
+                          name={name}
+                          item={all.find((item) => item.name === name)}
+                          onBuy={() => void buy(name)}
+                          onTakeOff={() => void takeOffUsual(name)}
+                        />
+                      ))
+                  : shown.filter((item) => item.section === section).map(row)
               if (here.length === 0) return null
               return (
                 <section key={section} className="grocery-section" aria-label={SECTION_NAMES[section]}>
                   <h2>{SECTION_NAMES[section]}</h2>
-                  <ul className="grocery-list">{here.map(row)}</ul>
+                  <ul className="grocery-list">{here}</ul>
                 </section>
               )
             })}
-            {!atHome && justBought.length > 0 && (
+            {part === 'buy' && justBought.length > 0 && (
               <section className="grocery-section just-bought" aria-label="Just bought">
                 <h2>Just bought ({justBought.length})</h2>
                 <p className="hint">At home now. Untick what you didn't take after all.</p>
@@ -276,24 +340,27 @@ const AMOUNT_PROBLEM = 'Write a number, like 2, 1.5 or ½.'
 
 /**
  * What to suggest: everything known, what is used most first. Until something is typed, only what isn't there: to buy
- * it, or to say that it is at home.
+ * it, or to say that it is at home. What is usual already is never suggested for that.
  */
-function suggest({ atHome, items, known }: Omit<AddProps, 'onAdd'>, typed: boolean): string[] {
-  const missing = (name: string) => !items.some((item) => item.name === name && (!atHome || !item.to_buy))
-  return known.map(({ name }) => name).filter((name) => typed || missing(name))
+function suggest({ part, items, usual, known }: Omit<AddProps, 'onAdd'>, typed: boolean): string[] {
+  const names = known.map(({ name }) => name)
+  if (part === 'usual') return names.filter((name) => !usual.some((each) => each.name === name))
+  const missing = (name: string) => !items.some((item) => item.name === name && (part === 'buy' || !item.to_buy))
+  return names.filter((name) => typed || missing(name))
 }
 
 type AddProps = {
   /** Which part it goes to. */
-  atHome: boolean
+  part: Part
   items: Grocery[]
+  usual: UsualItem[]
   known: SuggestedItem[]
   /** Returns whether it worked. */
   onAdd: (item: NewToBuy) => Promise<boolean>
 }
 
 function AddItem({ onAdd, ...from }: AddProps) {
-  const { atHome, items, known } = from
+  const { part, items, usual, known } = from
   const id = useId()
   const nameField = useRef<HTMLInputElement>(null)
   const [name, setName] = useState('')
@@ -310,7 +377,7 @@ function AddItem({ onAdd, ...from }: AddProps) {
   return (
     <>
       <form
-        className={atHome ? 'grocery-add at-home' : 'grocery-add'}
+        className={part === 'buy' ? 'grocery-add' : 'grocery-add name-only'}
         onSubmit={async (event) => {
           event.preventDefault()
           if (busy || wrong || asName(name) === '') return
@@ -337,7 +404,7 @@ function AddItem({ onAdd, ...from }: AddProps) {
             onChange={setName}
           />
         </div>
-        {!atHome && (
+        {part === 'buy' && (
           <AmountFields id={id} typed={typed} unit={unit} wrong={wrong} onTyped={setTyped} onUnit={setUnit} />
         )}
         <button type="submit" className="button" disabled={busy || wrong || asName(name) === ''}>
@@ -345,7 +412,9 @@ function AddItem({ onAdd, ...from }: AddProps) {
         </button>
       </form>
       {wrong && <p className="problem">{AMOUNT_PROBLEM}</p>}
-      {there && <p className="hint">{whereItIs(there, atHome)}</p>}
+      {part === 'usual'
+        ? usual.some((each) => each.name === asName(name)) && <p className="hint">It is usual already.</p>
+        : there && <p className="hint">{whereItIs(there, part === 'home')}</p>}
     </>
   )
 }
@@ -392,19 +461,51 @@ function AmountFields({ id, typed, unit, wrong, onTyped, onUnit }: AmountProps) 
   )
 }
 
+type UsualRowProps = {
+  name: string
+  /** Missing when it is neither to buy nor at home. */
+  item: Grocery | undefined
+  onBuy: () => void
+  onTakeOff: () => void
+}
+
+function UsualRow({ name, item, onBuy, onTakeOff }: UsualRowProps) {
+  return (
+    <li>
+      <div className="grocery">
+        <div className="grocery-text">
+          <p>
+            <strong>{name}</strong>
+          </p>
+          {item && <p className="hint">{item.to_buy ? 'to buy' : 'at home'}</p>}
+        </div>
+        {!item?.to_buy && (
+          <button type="button" aria-label={`Add ${name} to buy`} onClick={onBuy}>
+            Add
+          </button>
+        )}
+        <button type="button" className="icon-button star" aria-label={`Take ${name} off usual`} onClick={onTakeOff}>
+          <Icon name="star" />
+        </button>
+      </div>
+    </li>
+  )
+}
+
 type RowProps = {
   item: Grocery
+  usual: boolean
   editing: boolean
   /** Missing where nothing is ticked: in what is at home. */
   onTick?: (ticked: boolean) => void
   onUsedUp: () => void
   onEdit: (open: boolean) => void
   /** Returns whether it worked. */
-  onChange: (change: Omit<GroceryChange, 'name'>) => Promise<boolean>
+  onChange: (changes: GroceryChanges) => Promise<boolean>
   onRemove: () => void
 }
 
-function Row({ item, editing, onTick, onUsedUp, onEdit, onChange, onRemove }: RowProps) {
+function Row({ item, usual, editing, onTick, onUsedUp, onEdit, onChange, onRemove }: RowProps) {
   const amounts = item.bought ?? item.amounts
   return (
     <li>
@@ -442,17 +543,20 @@ function Row({ item, editing, onTick, onUsedUp, onEdit, onChange, onRemove }: Ro
           <Icon name="edit" />
         </button>
       </div>
-      {editing && <EditItem item={item} onClose={() => onEdit(false)} onChange={onChange} onRemove={onRemove} />}
+      {editing && (
+        <EditItem item={item} usual={usual} onClose={() => onEdit(false)} onChange={onChange} onRemove={onRemove} />
+      )}
     </li>
   )
 }
 
-type EditProps = Pick<RowProps, 'item' | 'onChange' | 'onRemove'> & { onClose: () => void }
+type EditProps = Pick<RowProps, 'item' | 'usual' | 'onChange' | 'onRemove'> & { onClose: () => void }
 
-function EditItem({ item, onClose, onChange, onRemove }: EditProps) {
+function EditItem({ item, usual, onClose, onChange, onRemove }: EditProps) {
   const id = useId()
   // As it was when the form opened: only what the user changed is sent, not what others did since.
   const [before] = useState(item)
+  const [wasUsual] = useState(usual)
   const [first] = useState(() => {
     const rows = item.amounts.map(({ amount, unit }) => ({ typed: formatAmount(amount, unit), unit }))
     return rows.length > 0 ? rows : [{ typed: '', unit: 'piece' }]
@@ -460,11 +564,12 @@ function EditItem({ item, onClose, onChange, onRemove }: EditProps) {
   const [rows, setRows] = useState(first)
   const [note, setNote] = useState(item.note)
   const [section, setSection] = useState(item.section)
+  const [isUsual, setIsUsual] = useState(usual)
   const [busy, setBusy] = useState(false)
   const isWrong = (typed: string) => typed.trim() !== '' && readAmount(typed) === null
   const wrong = rows.some(({ typed }) => isWrong(typed))
 
-  function changes(): Omit<GroceryChange, 'name'> {
+  function changes(): GroceryChanges {
     const amounts = new Map<string, number>()
     for (const [index, { typed, unit }] of rows.entries()) {
       // What wasn't touched is what it was, not what its text says.
@@ -473,10 +578,14 @@ function EditItem({ item, onClose, onChange, onRemove }: EditProps) {
       if (amount) amounts.set(unit, (amounts.get(unit) ?? 0) + amount)
     }
     const now = [...amounts].map(([unit, amount]) => ({ amount, unit }))
-    return {
+    const change: Omit<GroceryChange, 'name'> = {
       ...(writeAmounts(now) !== writeAmounts(before.amounts) && { amounts: now, seen: before.amounts }),
       ...(note.trim() !== before.note && { note: note.trim() }),
       ...(section !== before.section && { section }),
+    }
+    return {
+      ...(Object.keys(change).length > 0 && { change: [{ name: item.name, ...change }] }),
+      ...(isUsual !== wasUsual && { [isUsual ? 'usual' : 'not_usual']: [item.name] }),
     }
   }
 
@@ -530,6 +639,10 @@ function EditItem({ item, onClose, onChange, onRemove }: EditProps) {
           ))}
         </select>
       </div>
+      <label className="check">
+        <input type="checkbox" checked={isUsual} onChange={(event) => setIsUsual(event.target.checked)} />
+        <span>Usual: we always want to have this</span>
+      </label>
       <div className="row-actions">
         <button type="submit" className="button" disabled={busy || wrong}>
           Save

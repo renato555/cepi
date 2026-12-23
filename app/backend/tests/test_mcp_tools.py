@@ -694,7 +694,7 @@ def test_one_call_gives_what_a_suggestion_needs(
     bens = Claude(web, ben)
     assert claude("get_overview") == {
         "preferences": {"version": 0, "text": ""},
-        "groceries": {"to_buy": {}, "at_home": {}},
+        "groceries": {"to_buy": {}, "at_home": {}, "usual": []},
     }
     live_together(ana, ben)
     claude("update_preferences", version=0, text="- More fish")
@@ -703,6 +703,7 @@ def test_one_call_gives_what_a_suggestion_needs(
         "update_groceries",
         to_buy=[{"name": "leek", "amount": 2, "unit": "piece"}, {"name": "milk"}],
         at_home=[{"name": "rice", "note": "brown"}],
+        usual=["milk", "coffee"],
     )
     today = datetime.now(UTC).date().isoformat()
     shared = {
@@ -714,6 +715,7 @@ def test_one_call_gives_what_a_suggestion_needs(
             "at_home": {
                 "pasta, rice and baking": [{"name": "rice", "note": "brown", "changed": today}]
             },
+            "usual": ["milk", "coffee"],
         },
     }
     assert claude("get_overview") == {
@@ -801,6 +803,15 @@ def test_claude_changes_several_groceries_in_one_call(ana: User, claude: Claude)
     assert [each["name"] for each in shown] == ["leek", "egg", "rice", "gift wrap"]
 
 
+def test_claude_changes_what_is_usual(claude: Claude) -> None:
+    claude("update_groceries", to_buy=[{"name": "milk"}], usual=["Milk", "coffee"])
+    assert claude("get_overview")["groceries"]["usual"] == ["milk", "coffee"]
+    changed = claude("update_groceries", usual=["egg"], not_usual=["milk", "tea"])
+    assert changed == {"usual": ["egg"], "not_usual": ["milk"], "not_found": ["tea"]}
+    assert claude("get_overview")["groceries"]["usual"] == ["egg", "coffee"]
+    assert groceries_of(claude) == ({"milk": None}, set())
+
+
 def test_claude_uses_the_groceries_of_the_household_its_person_is_in(
     web: TestClient, ana: User, ben: User, claude: Claude
 ) -> None:
@@ -835,6 +846,8 @@ def test_the_fullest_groceries_fit_in_what_claude_takes(claude: Claude) -> None:
         {"name": f"{n:03}" + "n" * 97, "amount": 1000, "unit": "piece", "note": "x" * 100}
         for n in range(300)
     ]
-    claude("update_groceries", to_buy=many)
+    # These have no limit; a hundred with names this long is far more than anyone has.
+    usual = [f"{n:03}" + "u" * 97 for n in range(100)]
+    claude("update_groceries", to_buy=many, usual=usual)
     # Claude Code takes 25,000 tokens; a token is 3 characters or more in such text.
     assert len(claude._call("get_overview", {"only": ["groceries"]})[1]) < 90_000

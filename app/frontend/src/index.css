@@ -1129,7 +1129,7 @@ section.empty::before {
   margin-top: 1.5rem;
 }
 
-.grocery-add.at-home {
+.grocery-add.name-only {
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
@@ -1179,6 +1179,10 @@ section.empty::before {
 .grocery > .icon-button:is(:hover, [aria-expanded='true']) {
   background: var(--sunken);
   color: var(--ink);
+}
+
+.star .icon {
+  fill: currentColor;
 }
 
 .grocery > button:not(.icon-button) {
@@ -1316,11 +1320,18 @@ section.empty::before {
 }
 
 @media (max-width: 40rem) {
+  /* Three parts next to each other, with room for their numbers. */
+  .grocery-main > .filter button {
+    flex: 1 1 auto;
+    padding-inline: 0.4rem;
+    font-size: 0.95rem;
+  }
+
   .grocery-add {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto;
   }
 
-  .grocery-add:not(.at-home) .field:first-child {
+  .grocery-add:not(.name-only) .field:first-child {
     grid-column: 1 / -1;
   }
 

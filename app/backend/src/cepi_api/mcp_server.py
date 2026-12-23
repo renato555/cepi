@@ -42,6 +42,7 @@ from cepi_api.groceries import (
     ToBuy,
     change_groceries,
     read_groceries,
+    read_usual,
 )
 from cepi_api.ingredients import IngredientGroup, IngredientLine
 from cepi_api.meals import MealName
@@ -67,9 +68,9 @@ from cepi_api.sections import Section
 
 # Claude Code cuts these off after 4,096 characters.
 _INSTRUCTIONS = """\
-CEPI keeps this person's recipes and preferences, and their household's groceries (what to buy \
-and what is at home). Use it whenever they talk about what to cook, buy or eat, a dish they have, \
-or what they bought or used up.
+CEPI keeps this person's recipes and preferences, and their household's groceries (what to buy, \
+what is at home and what they usually have). Use it whenever they talk about what to cook, buy or \
+eat, a dish they have, or what they bought or used up.
 
 - Create or change something only when the person asked for it or said yes; offering is fine. Do \
 it in one call, never from a guess, and say what changed, with the link of a recipe you saved.
@@ -87,6 +88,10 @@ in several so that there is less to buy. CEPI keeps no meal plan: what lasts is 
 - From a recipe to groceries: read it (get_recipe), scale it to the servings they cook, leave out \
 what is at home and what is optional, ask whether what is at home is enough, then add the rest \
 with update_groceries after a yes. For several recipes, add up what they need first.
+- When they want to order groceries or stock up, go through the `usual` items that aren't to buy, \
+first those not at home either, and ask which are out: what is at home may be used up. Add those \
+after the answer. Then offer a few meals, and with store tools prices, deals and the cart. Make an \
+item usual, or not any more, only when asked or after a yes; buying or removing it doesn't.
 - An item is either to buy or at home. Used up: to_buy. Bought: at_home. Not wanted any more: \
 remove. A filled cart isn't bought yet. CEPI has no products or prices; if the person has store \
 tools, find products there, fill the cart only after a yes, and never place an order.
@@ -571,6 +576,8 @@ BySection = dict[Section, list[GroceryEntry]]
 class GroceriesResult(BaseModel):
     to_buy: BySection
     at_home: BySection
+    # Names, also of items that are to buy or at home.
+    usual: list[str]
 
 
 class GroceryUpdate(BaseModel):
@@ -583,6 +590,9 @@ class GroceryUpdate(BaseModel):
     at_home: list[GroceryEntry] | None
     removed: list[str] | None
     not_found: list[str] | None
+    # The names that are usual now, and that aren't any more.
+    usual: list[str] | None
+    not_usual: list[str] | None
 
 
 def _write_amounts(amounts: list[Amount]) -> str | None:
@@ -631,12 +641,35 @@ def update_groceries(
             max_length=MAX_ITEMS,
         ),
     ] = [],  # noqa: B006
+    usual: Annotated[
+        list[ItemName],
+        Field(
+            description="Names of items the household always wants to have, to remember for the "
+            "next orders. That doesn't put them on what is to buy: say so in `to_buy` too.",
+            max_length=MAX_ITEMS,
+        ),
+    ] = [],  # noqa: B006
+    not_usual: Annotated[
+        list[ItemName],
+        Field(
+            description="Names of items that aren't usual any more. They stay to buy or at home.",
+            max_length=MAX_ITEMS,
+        ),
+    ] = [],  # noqa: B006
 ) -> str:
     """Change the household's groceries, when the person said what changed or said yes to your
     offer. Do everything in one call and name only the items it is about, by the names they have in
     get_overview: all others stay as they are. Says how the items are now, which ones are new
-    (`added`), and which to change or remove were not found (`not_found`)."""
-    changes = _checked(GroceryChanges, to_buy=to_buy, at_home=at_home, change=change, remove=remove)
+    (`added`), and which to change, remove or make not usual were not found (`not_found`)."""
+    changes = _checked(
+        GroceryChanges,
+        to_buy=to_buy,
+        at_home=at_home,
+        change=change,
+        remove=remove,
+        usual=usual,
+        not_usual=not_usual,
+    )
     with new_session() as db:
         user_id = _user_id()
         try:
@@ -652,6 +685,8 @@ def update_groceries(
             at_home=[_grocery(item) for item in now if not item.to_buy] or None,
             removed=[item.name for item in done.removed] or None,
             not_found=done.not_found or None,
+            usual=done.usual or None,
+            not_usual=done.not_usual or None,
         )
     )
 
@@ -697,7 +732,9 @@ def _read_preferences(db: Session, user_id: uuid.UUID) -> PreferencesResult:
 
 
 def _read_groceries(db: Session, user_id: uuid.UUID) -> GroceriesResult:
-    result = GroceriesResult(to_buy={}, at_home={})
+    result = GroceriesResult(
+        to_buy={}, at_home={}, usual=[each.name for each in read_usual(db, user_id)]
+    )
     for item in read_groceries(db, user_id):
         part = result.to_buy if item.to_buy else result.at_home
         part.setdefault(item.section, []).append(_grocery(item))
@@ -715,7 +752,8 @@ def get_overview(
       they shop and cook. One markdown text with its version; `others` has the texts of their
       household's other members.
     - groceries: what the household has to buy and has at home, by shop section. For what is at home
-      nobody noted how much, and `changed` is the day someone last changed or confirmed it.
+      nobody noted how much, and `changed` is the day someone last changed or confirmed it. `usual`
+      names what the household always wants to have, wherever it is now.
     Parts named in `read_with_only` were too long: read each with its own call."""
 
     def wanted(part: Part) -> bool:

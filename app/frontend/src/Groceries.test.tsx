@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
-import type { Grocery, Need, RecipeDetail, SuggestedItem, Tick, User } from './api'
+import type { Grocery, Need, RecipeDetail, SuggestedItem, Tick, UsualItem, User } from './api'
 
 const ben: User = { id: 'ben', email: 'ben@example.com', name: 'Ben', picture_url: null }
 
@@ -47,6 +47,7 @@ const NEEDS = [need('leek'), need('rice', { at_home: true }), need('parsley', { 
 function fakeApi(start: Grocery[]) {
   const api = {
     items: start,
+    usual: [] as UsualItem[],
     /** Every request but the plain reads, as [method and path, body]. */
     sent: [] as [string, unknown][],
     offline: false,
@@ -62,7 +63,7 @@ function fakeApi(start: Grocery[]) {
       const [path, query] = url.split('?')
       const method = init?.method ?? 'GET'
       const body = init?.body ? JSON.parse(init.body as string) : undefined
-      const list = () => Response.json({ items: api.items })
+      const list = () => Response.json({ items: api.items, usual: api.usual })
       if (path === '/api/me') return Response.json(ben)
       if (path.startsWith('/api/recipes/') && api.recipe) return Response.json(api.recipe)
       if (!path.startsWith('/api/groceries')) return new Response(null, { status: 404 })
@@ -106,7 +107,12 @@ function fakeApi(start: Grocery[]) {
         if (!api.items.some((each) => each.name === name)) not_found.push(name)
         api.items = api.items.map((each) => (each.name === name ? { ...each, ...change } : each))
       }
-      return Response.json({ items: api.items, removed: removed.map(({ id, name }) => ({ id, name })), not_found })
+      const { usual = [], not_usual = [] } = body as { usual?: string[]; not_usual?: string[] }
+      api.usual = [
+        ...api.usual.filter(({ name }) => !not_usual.includes(name)),
+        ...usual.map((name) => ({ name, section: 'other' as const })),
+      ]
+      return Response.json({ items: api.items, usual: api.usual, removed: removed.map(({ id, name }) => ({ id, name })), not_found })
     }),
   )
   return api
@@ -212,6 +218,93 @@ test('something at home is added without an amount, and has only a note and a se
     ['PATCH ', { at_home: [{ name: 'leek' }] }],
     ['PATCH ', { change: [{ name: 'rice', note: 'open' }] }],
   ])
+})
+
+test('what is usual has its own part, says where each item is, and puts it on what is to buy', async () => {
+  window.history.replaceState(null, '', '/groceries?usual')
+  const api = await open(FULL, (api) => {
+    api.usual = [
+      { name: 'leek', section: 'produce' },
+      { name: 'coffee', section: 'drinks' },
+      { name: 'rice', section: 'pasta, rice and baking' },
+    ]
+  })
+  expect(screen.getByRole('button', { name: 'Usual (3)' })).toHaveAttribute('aria-pressed', 'true')
+  expect(rowOf('leek')).toHaveTextContent(/^leekto buy$/)
+  expect(rowOf('rice')).toHaveTextContent(/^riceat homeAdd$/)
+  expect(rowOf('coffee')).toHaveTextContent(/^coffeeAdd$/)
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+
+  press('Add coffee to buy')
+  expect(await screen.findByText('“coffee” is to buy now.')).toBeInTheDocument()
+  expect(rowOf('coffee')).toHaveTextContent(/^coffeeto buy$/)
+  press('Undo')
+  await waitFor(() => expect(rowOf('coffee')).toHaveTextContent(/^coffeeAdd$/))
+  press('Add rice to buy')
+  await screen.findByText('“rice” is to buy now.')
+  press('Undo')
+  await waitFor(() => expect(rowOf('rice')).toHaveTextContent('at home'))
+  expect(api.sent.map(([, body]) => body)).toEqual([
+    { to_buy: [{ name: 'coffee' }] },
+    { remove: ['coffee'] },
+    { to_buy: [{ name: 'rice' }] },
+    { at_home: [{ name: 'rice' }] },
+  ])
+})
+
+test('something usual is added by its name, and taken off with undo', async () => {
+  const api = await open()
+  press('Usual (0)')
+  expect(window.location.search).toBe('?usual=')
+  expect(screen.getByRole('heading', { name: 'Nothing usual yet' })).toBeInTheDocument()
+  expect(screen.queryByLabelText('Amount')).not.toBeInTheDocument()
+  type('Add an item', ' Leek')
+  press('Add')
+  await waitFor(() => expect(names('Other')).toEqual(['leek']))
+
+  // What is usual already isn't suggested.
+  fireEvent.focus(screen.getByLabelText('Add an item'))
+  expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['oat'])
+  type('Add an item', 'leek')
+  expect(screen.getByText('It is usual already.')).toBeInTheDocument()
+
+  press('Take leek off usual')
+  expect(await screen.findByText("“leek” isn't usual any more.")).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Usual (0)' })).toBeInTheDocument()
+  press('Undo')
+  await waitFor(() => expect(names('Other')).toEqual(['leek']))
+  expect(api.sent.map(([, body]) => body)).toEqual([{ usual: ['leek'] }, { not_usual: ['leek'] }, { usual: ['leek'] }])
+})
+
+test('an item is made usual where it is edited, and stays so when it is bought', async () => {
+  const api = await open()
+  const box = (form: ReturnType<typeof edit>) => form.getByRole('checkbox', { name: /^Usual/ })
+  let form = edit('leek')
+  expect(box(form)).not.toBeChecked()
+  fireEvent.click(box(form))
+  fireEvent.click(form.getByRole('button', { name: 'Save' }))
+  await screen.findByRole('button', { name: 'Usual (1)' })
+
+  form = edit('leek')
+  expect(box(form)).toBeChecked()
+  fireEvent.click(box(form))
+  type('Note', 'thin', form)
+  fireEvent.click(form.getByRole('button', { name: 'Save' }))
+  await screen.findByRole('button', { name: 'Usual (0)' })
+  expect(api.sent.map(([, body]) => body)).toEqual([
+    { usual: ['leek'] },
+    { change: [{ name: 'leek', note: 'thin' }], not_usual: ['leek'] },
+  ])
+
+  // Also without a connection.
+  api.usual = [{ name: 'leek', section: 'produce' }]
+  goOnline()
+  await screen.findByRole('button', { name: 'Usual (1)' })
+  api.offline = true
+  fireEvent.click(within(rowOf('leek')).getByRole('checkbox'))
+  await screen.findByText(/No connection/)
+  press('Usual (1)')
+  expect(rowOf('leek')).toHaveTextContent('at home')
 })
 
 test('an empty page says how to fill it, and takes an item with an amount', async () => {

@@ -132,6 +132,19 @@ class Grocery(Base):
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class UsualItem(Base):
+    """Something the household always wants to have (`groceries`), wherever it is now: it stays when
+    the item is bought, used up or removed."""
+
+    __tablename__ = "usual_items"
+
+    household_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("households.id", ondelete="CASCADE"), primary_key=True
+    )
+    # Written like `Grocery.name`.
+    name: Mapped[str] = mapped_column(Text, primary_key=True)
+
+
 class UserSession(Base):
     """One row per signed-in browser. The cookie holds a random token; `id` is its SHA-256."""
 
@@ -389,4 +402,5 @@ __all__ = [
     "RecipeLink",
     "User",
     "UserSession",
+    "UsualItem",
 ]

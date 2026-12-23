@@ -1,7 +1,8 @@
-"""The household's groceries: what it has to buy and what it has at home, for every member to read
-and change.
+"""The household's groceries: what it has to buy, what it has at home and what it usually has, for
+every member to read and change.
 
-An item goes by its name and is there once, either to buy or at home. The API's routes and the MCP's
+An item goes by its name and is there once, either to buy or at home. What is usual is a list of
+names next to that, which only `usual` and `not_usual` change. The API's routes and the MCP's
 tools call the same functions, and every change goes through `Groceries`. What recipes
 need is in `grocery_needs`. See docs/plans/simplify.md.
 """
@@ -24,7 +25,7 @@ from cepi_api.auth import CurrentUser
 from cepi_api.db import get_session
 from cepi_api.households import hold_household_alone
 from cepi_api.ingredients import UNITS, WRITE_CONFIG, IngredientLine, Name, Storable, Unit
-from cepi_api.models import Grocery, Recipe, RecipeIngredient, User
+from cepi_api.models import Grocery, Recipe, RecipeIngredient, User, UsualItem
 from cepi_api.recipes import can_read
 from cepi_api.sections import SECTIONS, Section, section_of
 
@@ -105,6 +106,12 @@ class Groceries:
         )
         self.items = {item.name: item for item in rows}
         self._at_first = len(self.items)
+        usual = db.scalars(
+            select(UsualItem)
+            .where(UsualItem.household_id == self.household_id)
+            .execution_options(populate_existing=True)
+        )
+        self.usual = {each.name: each for each in usual}
 
     def save(self) -> None:
         # There can be more from before there was one limit for everything; then no more fit.
@@ -177,6 +184,14 @@ class Groceries:
         )
         self.items.pop(name).removed_at = self.now
 
+    def make_usual(self, name: str) -> None:
+        if name not in self.usual:
+            self.usual[name] = UsualItem(household_id=self.household_id, name=name)
+            self.db.add(self.usual[name])
+
+    def make_not_usual(self, name: str) -> None:
+        self.db.delete(self.usual.pop(name))
+
     def bring_back(self, item_id: uuid.UUID) -> None:
         """Undoes a removal. If the item was added again since and both are to buy, they add up."""
         removed = self.db.scalar(
@@ -227,6 +242,13 @@ class Item(BaseModel):
     changed_at: datetime = Field(description="When it was last changed or confirmed.")
 
 
+class Usual(BaseModel):
+    """An item the household always wants to have. `items` says where it is now, if anywhere."""
+
+    name: str
+    section: Section
+
+
 def as_list(amounts: Mapping[str, float]) -> list[Amount]:
     return [Amount(amount=n, unit=unit) for unit, n in shown_amounts(amounts).items()]
 
@@ -259,6 +281,23 @@ def read_groceries(db: Session, user_id: uuid.UUID) -> list[Item]:
         for row in rows
     ]
     return sorted(items, key=lambda item: (SECTIONS.index(item.section), item.name))
+
+
+def read_usual(db: Session, user_id: uuid.UUID) -> list[Usual]:
+    """What the person's household usually has, by section and name."""
+    rows = db.execute(
+        select(UsualItem.name, Grocery.section)
+        .join(User, User.household_id == UsualItem.household_id)
+        .outerjoin(
+            Grocery,
+            (Grocery.household_id == UsualItem.household_id)
+            & (Grocery.name == UsualItem.name)
+            & Grocery.removed_at.is_(None),
+        )
+        .where(User.id == user_id)
+    )
+    usual = [Usual(name=name, section=section or section_of(name)) for name, section in rows]
+    return sorted(usual, key=lambda each: (SECTIONS.index(each.section), each.name))
 
 
 # --- changing -------------------------------------------------------------------------------------
@@ -344,13 +383,18 @@ class GroceryChanges(BaseModel):
     at_home: list[AtHome] = Field(default=[], max_length=MAX_ITEMS)
     change: list[ItemChange] = Field(default=[], max_length=MAX_ITEMS)
     remove: list[ItemName] = Field(default=[], max_length=MAX_ITEMS)
+    # Apart from the others: an item can become usual and be to buy in one go. There can be any
+    # number of usual items, only not in one change.
+    usual: list[ItemName] = Field(default=[], max_length=MAX_ITEMS)
+    not_usual: list[ItemName] = Field(default=[], max_length=MAX_ITEMS)
 
     @model_validator(mode="after")
     def _check_names(self) -> Self:
         # The same item can be needed twice, for two dishes; anything else is said once.
         said = [*{each.name for each in self.to_buy}, *(each.name for each in self.at_home)]
         said += [*(each.name for each in self.change), *self.remove]
-        if len(set(said)) < len(said):
+        usual = [*self.usual, *self.not_usual]
+        if len(set(said)) < len(said) or len(set(usual)) < len(usual):
             raise PydanticCustomError("item_twice", "Say only one thing about each item")
         return self
 
@@ -369,6 +413,8 @@ class Changed(NamedTuple):
     changed: list[str]
     removed: list[RemovedItem]
     not_found: list[str]
+    usual: list[str]
+    not_usual: list[str]
 
 
 def _wanted_amounts(
@@ -390,11 +436,12 @@ def _wanted_amounts(
 
 
 def change_groceries(db: Session, user_id: uuid.UUID, changes: GroceryChanges) -> Changed:
-    """Makes all the changes, except to items to change or remove that aren't there (any more)."""
+    """Makes all the changes, except to items to change or remove, or to take off what is usual,
+    that aren't there (any more)."""
     groceries = Groceries(db, user_id)
     items = groceries.items
     before = set(items)
-    done = Changed([], [], [], [])
+    done = Changed([], [], [], [], [], [])
 
     for name in changes.remove:
         if name in items:
@@ -422,6 +469,16 @@ def change_groceries(db: Session, user_id: uuid.UUID, changes: GroceryChanges) -
         _describe(item, change)
         item.changed_at = groceries.now
         done.changed.append(change.name)
+
+    for name in changes.usual:
+        groceries.make_usual(name)
+        done.usual.append(name)
+    for name in changes.not_usual:
+        if name in groceries.usual:
+            groceries.make_not_usual(name)
+            done.not_usual.append(name)
+        elif name not in done.not_found:
+            done.not_found.append(name)
 
     groceries.save()
     return done
@@ -472,13 +529,18 @@ def tick_items(db: Session, user_id: uuid.UUID, ticks: Iterable[Tick]) -> None:
 
 class AllGroceries(BaseModel):
     items: list[Item] = Field(description="All of them, by section and name.")
+    usual: list[Usual] = Field(
+        description="What the household always wants to have, by section and name."
+    )
 
 
 class ChangedGroceries(AllGroceries):
     """The groceries after a change."""
 
     removed: list[RemovedItem] = Field(description="They can be restored for a while.")
-    not_found: list[str] = Field(description="Items to change or remove that aren't there.")
+    not_found: list[str] = Field(
+        description="Items to change, remove or take off what is usual that aren't there."
+    )
 
 
 class Ticks(BaseModel):
@@ -489,7 +551,7 @@ class Ticks(BaseModel):
 
 
 def everything(db: Session, user: User) -> AllGroceries:
-    return AllGroceries(items=read_groceries(db, user.id))
+    return AllGroceries(items=read_groceries(db, user.id), usual=read_usual(db, user.id))
 
 
 @router.get("")
@@ -503,7 +565,10 @@ def patch_groceries(
 ) -> ChangedGroceries:
     done = change_groceries(db, user.id, changes)
     return ChangedGroceries(
-        items=read_groceries(db, user.id), removed=done.removed, not_found=done.not_found
+        items=read_groceries(db, user.id),
+        usual=read_usual(db, user.id),
+        removed=done.removed,
+        not_found=done.not_found,
     )
 
 
@@ -539,6 +604,8 @@ def suggest_items(user: CurrentUser, db: DbSession) -> list[SuggestedItem]:
     for there in db.scalars(household_items(user.id)):
         recipes[there.name].update()  # also without a recipe
         units[there.name].update(there.amounts.keys())
+    for usual in read_usual(db, user.id):
+        recipes[usual.name].update()
     return [
         SuggestedItem(
             name=name, unit=max(UNITS, key=units[name].__getitem__) if units[name] else None

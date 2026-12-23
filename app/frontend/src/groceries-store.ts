@@ -3,7 +3,7 @@
 // CEPI can be reached again. See docs/plans/simplify.md.
 
 import { createContext, useContext, useSyncExternalStore } from 'react'
-import { fetchGroceries, sendTicks, SignedOutError, UnreachableError, type Grocery } from './api'
+import { fetchGroceries, sendTicks, SignedOutError, UnreachableError, type AllGroceries, type Grocery, type UsualItem } from './api'
 
 /** The last tick of each item, by its id. */
 type Waiting = Record<string, { version: number; ticked: boolean }>
@@ -11,6 +11,7 @@ type Waiting = Record<string, { version: number; ticked: boolean }>
 type State = {
   /** Null until they were loaded. Ticks that wait to be sent show already. */
   items: Grocery[] | null
+  usual: UsualItem[]
   /** How many ticks wait to be sent. */
   waiting: number
   /** CEPI couldn't be reached the last time. */
@@ -35,7 +36,7 @@ function withTicks(items: Grocery[], waiting: Waiting): Grocery[] {
 export class GroceriesStore {
   private key: string
   private items: Grocery[] | null = null
-  private state: State = { items: null, waiting: 0, offline: false, problem: null }
+  private state: State = { items: null, usual: [], waiting: 0, offline: false, problem: null }
   /** In place of the browser's storage, when it can't be used. */
   private memory: Waiting = {}
   private listeners = new Set<() => void>()
@@ -106,10 +107,10 @@ export class GroceriesStore {
   }
 
   /** Makes a change that needs a connection, and shows the groceries that it answers with. */
-  async change<T extends { items: Grocery[] }>(request: () => Promise<T>): Promise<T> {
+  async change<T extends AllGroceries>(request: () => Promise<T>): Promise<T> {
     return this.inTurn(async () => {
       const answer = await request()
-      this.show(answer.items)
+      this.show(answer)
       return answer
     })
   }
@@ -120,10 +121,10 @@ export class GroceriesStore {
     return run
   }
 
-  private show(items: Grocery[], sent: Waiting = {}) {
+  private show({ items, usual }: AllGroceries, sent: Waiting = {}) {
     this.items = items
     this.forget(sent)
-    this.set({ offline: false, problem: null })
+    this.set({ usual, offline: false, problem: null })
   }
 
   /** Drops these, except where the user ticked again since. */

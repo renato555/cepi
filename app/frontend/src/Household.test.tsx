@@ -130,6 +130,7 @@ test('an invitation shows above the recipes, says what it means, and accepting b
   expect(dialog.getByText(/sees all recipes of everyone in it/)).toBeInTheDocument()
   expect(dialog.getByText(/Claude can read the preferences of everyone/)).toBeInTheDocument()
   const warning = dialog.getByText(/your own groceries are deleted/)
+  expect(warning).toHaveTextContent("Your usual items are added to the household's.")
   expect(warning).toHaveTextContent('Your recipes and preferences stay.')
 
   // Looking at it decides nothing.

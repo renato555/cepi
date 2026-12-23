@@ -33,8 +33,9 @@ People who cook together form a **household**: one invites the other's email add
 in the app. Its members read all of each other's recipes, in one list with a "just mine" filter, and their Claudes
 read each other's preferences; changing stays with the owner. Everyone is always in exactly one household, alone at
 first (`users.household_id`), and the groceries belong to it. Whoever joins uses the household's: their own
-groceries are deleted, and the app says so before they accept. Whoever leaves starts with none. Recipes and
-preferences always stay the person's own. Only `cepi_api/households.py` changes who is in which, under its lock.
+groceries are deleted, and the app says so before they accept; only what is usual for them is added to what is
+usual in the household. Whoever leaves starts with none. Recipes and preferences always stay the person's own. Only
+`cepi_api/households.py` changes who is in which, under its lock.
 
 A recipe's address is `/recipes/<readable title>-<code>`; only the code counts (`cepi_api/addresses.py`).
 
@@ -61,15 +62,15 @@ which follow from the recipe's numbers and are not saved: `app/frontend/src/reci
 filters are in the address. Recipes that lack what a filter asks about are left out and counted in a line.
 
 **The CEPI MCP** (server name `cepi`) has 8 tools. `get_overview` reads what a suggestion needs in one call:
-everyone's preferences and the groceries. The others find, read, add and change recipes (`search_recipes` filters
-by words, time, meal, calories, protein and what is missing; `update_recipe` changes only the parts that are sent,
-meals and nutrition included) and start generated photos; change the person's preferences, one markdown text that
-the app's Settings page edits too; and change the household's groceries. It can't delete or share recipes. It also
-reads the recipes and preferences of the other members of the person's household, and says whose they are, but
-can't change them. What it tells Claude at the start (`_INSTRUCTIONS` in `cepi_api/mcp_server.py`) is cut off at
-4,096 characters. Create or change something only when the user asked for it, then give the link. The command that
-connects it is on the Settings page (click your name in the app). Without it a recipe agreed in a conversation
-stays there.
+everyone's preferences and the groceries, what is usual included. The others find, read, add and change recipes
+(`search_recipes` filters by words, time, meal, calories, protein and what is missing; `update_recipe` changes only
+the parts that are sent, meals and nutrition included) and start generated photos; change the person's preferences,
+one markdown text that the app's Settings page edits too; and change the household's groceries. It can't delete or
+share recipes. It also reads the recipes and preferences of the other members of the person's household, and says
+whose they are, but can't change them. What it tells Claude at the start (`_INSTRUCTIONS` in
+`cepi_api/mcp_server.py`) is cut off at 4,096 characters. Create or change something only when the user asked for
+it, then give the link. The command that connects it is on the Settings page (click your name in the app). Without
+it a recipe agreed in a conversation stays there.
 
 Recipe content (titles, ingredient lines, photos), preferences, what is in the groceries, the email addresses
 households invite, and the tokens of share links never go into git or logs.
@@ -85,6 +86,10 @@ without amounts. It has an optional note, a shop section, and the day it last ch
 bought means it is at home; what shouldn't be bought again is removed, with undo. Groceries know no products, prices
 or stores.
 
+Next to those is what is **usual**: names of what the household always wants to have (`usual_items`), nothing else.
+Buying, using up or removing an item doesn't change that. In the **Usual** part of the page they are added by name,
+put on what is to buy, and taken off; the form that edits an item has it too. There is no limit to them.
+
 They are filled by hand and from a recipe's page: what it needs is shown first, and what is at home or optional is only
 added when selected. Adding a recipe again adds it again.
 A tick in the shop moves an item to what is at home at once; it stays in sight for a few hours, and unticking brings
@@ -97,8 +102,8 @@ wait; use that for anything else a household will own. An item's `version` goes 
 names the item's id and version, so one that arrives late can't hide that. The page keeps ticks in the browser until
 they are sent (`app/frontend/src/groceries-store.ts`).
 
-Read the groceries before suggesting meals. Change them when the user says what changed or agrees. A filled cart is not
-bought yet.
+Read the groceries before suggesting meals. For an order, go through the usual items that aren't to buy and ask
+which are out. Change them when the user says what changed or agrees. A filled cart is not bought yet.
 
 ---
 

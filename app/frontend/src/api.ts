@@ -394,6 +394,9 @@ export type Grocery = {
   changed_at: string
 }
 
+/** Something the household always wants to have. Where it is now, if anywhere, is with the item of its name. */
+export type UsualItem = { name: string; section: Section }
+
 /** What an item may have at most (the backend's `AtHome`). */
 export const MAX_ITEM_NAME = 100
 export const MAX_ITEM_NOTE = 100
@@ -414,27 +417,31 @@ export type GroceryChanges = {
   at_home?: { name: string }[]
   change?: GroceryChange[]
   remove?: string[]
+  /** Names that become usual, and that aren't any more; that doesn't change the items. */
+  usual?: string[]
+  not_usual?: string[]
 }
 
-type AllGroceries = { items: Grocery[] }
+/** Both by section and name. */
+export type AllGroceries = { items: Grocery[]; usual: UsualItem[] }
 
 /** The groceries after a change. */
 export type ChangedGroceries = AllGroceries & {
   /** For `restoreGrocery`, for a while. */
   removed: { id: string; name: string }[]
-  /** Items to change or remove that aren't there. */
+  /** Items to change, remove or take off what is usual that aren't there. */
   not_found: string[]
 }
 
 /** How long to wait for an answer in a shop with a bad connection. */
 const SHOP_TIMEOUT = 15_000
 
-const groceries = async (method: string, path = '', json?: unknown, timeout?: number): Promise<Grocery[]> => {
+const groceries = async (method: string, path = '', json?: unknown, timeout?: number): Promise<AllGroceries> => {
   const response = await send(method, `/api/groceries${path}`, json === undefined ? undefined : { json }, timeout)
-  return ((await response.json()) as AllGroceries).items
+  return (await response.json()) as AllGroceries
 }
 
-/** What the household has to buy and has at home, by section and name. */
+/** What the household has to buy, has at home and usually has. */
 export const fetchGroceries = () => groceries('GET', '', undefined, SHOP_TIMEOUT)
 
 export async function changeGroceries(changes: GroceryChanges): Promise<ChangedGroceries> {

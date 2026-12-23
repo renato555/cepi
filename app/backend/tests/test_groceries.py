@@ -22,7 +22,7 @@ from sqlalchemy import func, select, update
 from cepi_api import db, groceries, households
 from cepi_api.groceries import shown
 from cepi_api.main import app
-from cepi_api.models import Grocery, Household, Recipe, User
+from cepi_api.models import Grocery, Household, Recipe, User, UsualItem
 from cepi_api.sections import section_of
 
 URL = "/api/groceries"
@@ -217,6 +217,9 @@ def test_a_removal_can_be_undone_for_a_while(ana: User, ben: User) -> None:
         {"to_buy": [new("Rice")], "remove": ["rice"]},
         {"to_buy": [new("rice")], "at_home": [new("rice")]},
         {"change": [{"name": "rice"}, {"name": "Rice"}]},
+        {"usual": ["egg"], "not_usual": ["Egg"]},
+        {"usual": ["egg", "Egg"]},
+        {"usual": ["  "]},
         {"change": [{"name": "rice", "amounts": [{"amount": 1, "unit": "g"}] * 2}]},
     ],
 )
@@ -247,6 +250,72 @@ def test_groceries_have_a_limit(ana: User, monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(groceries, "MAX_ITEMS", 1)
     change(ana, at_home=[new("a")], remove=["d"])
     assert client.patch(URL, json={"to_buy": [new("e"), new("f")]}).status_code == 422
+
+
+# --- what is usual --------------------------------------------------------------------------------
+
+
+def usual(user: User) -> list[str]:
+    return [each["name"] for each in ok(signed_in_client(user).get(URL))["usual"]]
+
+
+def test_what_is_usual_stays_wherever_the_item_goes(ana: User) -> None:
+    done = change(ana, to_buy=[new("Milk", 2, "can")], usual=[" MILK ", "leek"])
+    assert done["usual"] == [
+        {"name": "leek", "section": "produce"},
+        {"name": "milk", "section": "dairy and eggs"},
+    ]
+    assert to_buy(ana) == {"milk": "2 can"}  # the leek is only usual
+    change(ana, usual=["milk"])  # again
+    tick(ana, "milk")
+    assert usual(ana) == ["leek", "milk"]
+    change(ana, to_buy=[new("milk")])
+    [removed] = change(ana, remove=["milk"])["removed"]
+    assert (full(ana), usual(ana)) == ({}, ["leek", "milk"])
+    ok(signed_in_client(ana).post(f"{URL}/removed/{removed['id']}/restore"))
+    assert usual(ana) == ["leek", "milk"]
+
+    done = change(ana, not_usual=["Milk", "sugar"])
+    assert (done["not_found"], usual(ana)) == (["sugar"], ["leek"])
+    assert to_buy(ana) == {"milk": ""}
+
+
+def test_a_usual_item_is_in_the_section_someone_chose(ana: User) -> None:
+    change(ana, to_buy=[new("candle", section="household")], usual=["candle"])
+    listed = ok(signed_in_client(ana).get(URL))["usual"]
+    assert listed == [{"name": "candle", "section": "household"}]
+    assert change(ana, remove=["candle"])["usual"] == [{"name": "candle", "section": "other"}]
+
+
+def test_any_number_of_items_can_be_usual(ana: User) -> None:
+    names = [f"item {n:03}" for n in range(groceries.MAX_ITEMS + 50)]
+    change(ana, usual=names[:200])
+    change(ana, usual=names[200:])
+    assert usual(ana) == names
+    change(ana, to_buy=[new("rice")])  # they don't count as groceries
+    assert to_buy(ana) == {"rice": ""}
+
+
+def test_what_is_usual_is_combined_when_someone_joins(ana: User, ben: User, cleo: User) -> None:
+    change(ana, usual=["milk", "rice"])
+    change(ben, usual=["leek", "milk"], to_buy=[new("leek")])
+    change(cleo, usual=["coffee"])
+    live_together(ana, ben)
+    assert usual(ana) == usual(ben) == ["leek", "milk", "rice"]
+    assert full(ana) == {}  # Ben's groceries are gone all the same
+    assert usual(cleo) == ["coffee"]
+
+    # It is the household's from then on.
+    move_out(ben)
+    assert (usual(ana), usual(ben)) == (["leek", "milk", "rice"], [])
+    with db.new_session() as s:
+        assert s.scalar(select(func.count()).select_from(UsualItem)) == 4
+
+
+def test_members_make_the_same_item_usual_at_once(ana: User, ben: User) -> None:
+    live_together(ana, ben)
+    assert at_once(*[sending(who, "PATCH", usual=["milk"]) for who in (ana, ben)] * 3) == [200] * 6
+    assert usual(ana) == ["milk"]
 
 
 # --- sections and names ---------------------------------------------------------------------------
@@ -294,13 +363,14 @@ def test_suggestions_are_what_the_household_uses_most_with_its_usual_unit(
     make_recipe(cleo, "cake", ingredients=[line("flour"), line("flour", 1, "g")])
     change(cleo, to_buy=[new("sugar")])
     change(ana, to_buy=[new("dish soap", 2, "piece")], at_home=[new("salt"), new("oat")])
-    change(ana, remove=["oat"])
+    change(ana, remove=["oat"], usual=["rice", "washing powder"])
     suggested = ok(signed_in_client(ana).get(f"{URL}/suggestions"))
     assert [(item["name"], item["unit"]) for item in suggested] == [
         ("leek", "g"),
         ("rice", "cup"),
         ("salt", None),
         ("dish soap", "piece"),
+        ("washing powder", None),
     ]
 
 

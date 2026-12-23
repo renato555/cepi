@@ -155,8 +155,8 @@ function InvitationDialog({ invitation, onAnswered, onClose, onSignedOut }: Dial
     >
       {others.length > 0 && <p>Also in it: {listOf(others)}.</p>}
       <p className="notice">
-        When you accept, your own groceries are deleted, and you use the household's. This can't be undone.
-        Your recipes and preferences stay.
+        When you accept, your own groceries are deleted, and you use the household's. This can't be undone. Your
+        usual items are added to the household's. Your recipes and preferences stay.
       </p>
       <WhatMembersSee />
       {problem && (

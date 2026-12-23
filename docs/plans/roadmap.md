@@ -22,7 +22,7 @@ them. Brainstormed 2026-12-19.
 | 14 | redesign | One look for the whole app, taking its colour from the dish; a home page for visitors and **Today** for who is signed in; groceries beside the meal plan (done) | 13 |
 | 15 | recipe-filters | The meals a recipe suits; filters on the Recipes page (meal, quick, light, high protein) and in Claude's search; recipes for the chosen meal when planning (done) | 10, 12 |
 | 16 | form-suggestions | Fields that suggest as soon as someone is in them: the food log (planned meals, earlier entries, recipes, with photos), items to buy (what the coming days need) and their unit (done) | 11, 12, 15 |
-| 17 | restock | After 6. Usual items, with the product someone prefers per store; a weekly order with Claude: what is probably out, a few meals without days, deals, the cart; a home page that says what can be cooked now and what to restock; the MCP's instructions and the visitors' page lead with this. Its first step, on 2026-12-24, removed the meal plan, the food log and the targets | 6, 13, 14 |
+| 17 | restock | After 6. Usual items, with the product someone prefers per store; a weekly order with Claude: what is probably out, a few meals without days, deals, the cart; a home page that says what can be cooked now and what to restock; the MCP's instructions and the visitors' page lead with this. It is built in small steps. On 2026-12-24: the meal plan, the food log and the targets removed; then usual items, without a preferred product for now | 6, 13, 14 |
 | 18 | video | A new video for the visitors' page, once the app is finished; the first one was removed on 2026-12-23 | 17 |
 
 Photos (7) can go anywhere after 3. Households (8) came right before pantry and meal plans, so those
@@ -36,7 +36,9 @@ built then, the decisions below what holds now.
   So the first product has no meal plan, food log or targets (removed 2026-12-24, with their tables; nothing was in
   them). Recipes keep their nutrition. The rest holds from restock (17) on:
   - What is at home is a guess that is confirmed once a week, when ordering. Nobody has to keep it up to date.
-  - A usual item can remember the preferred product per store. CEPI still keeps no prices and talks to no store:
+  - A usual item is only a name the household always wants to have (2026-12-24): no amount, no schedule, and no
+    preferred product per store for now, because the preferences text can hold that. Unlike the groceries, the usual
+    items of someone who joins a household are added to its own. CEPI still keeps no prices and talks to no store:
     deals and the cart stay in the conversation, through the person's own store MCP.
   - It has to be useful without a store MCP too, because connecting one is hard.
 - **Hosting comes before restock** (2026-12-23): deciding on the go needs CEPI and its MCP on the phone.
@@ -61,7 +63,7 @@ built then, the decisions below what holds now.
 - **Nutrition per recipe is Claude's estimate**, filled in when a recipe is saved and correctable in
   the app. No nutrition database.
 - **Groceries know no products, prices or stores** (2026-12-22): Claude finds those through the
-  person's own store MCP, in the conversation. Restock (17) adds the preferred product of a usual item.
+  person's own store MCP, in the conversation. Usual items (restock, 17) are only names too.
 - **Preferences** are what Claude remembers about a person, cooking habits included (2026-12-22, simplify): one
   markdown text per person, edited in the app or by Claude when asked or after a yes to its offer; the MCP
   tells Claude to read it (and the household members' texts) before suggesting meals.
