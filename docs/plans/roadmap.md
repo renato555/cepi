@@ -22,6 +22,8 @@ them. Brainstormed 2026-12-19.
 | 14 | redesign | One look for the whole app, taking its colour from the dish; a home page for visitors and **Today** for who is signed in; groceries beside the meal plan (done) | 13 |
 | 15 | recipe-filters | The meals a recipe suits; filters on the Recipes page (meal, quick, light, high protein) and in Claude's search; recipes for the chosen meal when planning (done) | 10, 12 |
 | 16 | form-suggestions | Fields that suggest as soon as someone is in them: the food log (planned meals, earlier entries, recipes, with photos), items to buy (what the coming days need) and their unit (done) | 11, 12, 15 |
+| 17 | restock | After 6. Usual items, with the product someone prefers per store; a weekly order with Claude: what is probably out, a few meals without days, deals, the cart; a home page that says what can be cooked now and what to restock; the meal plan out of the navigation; the MCP's instructions and the visitors' page lead with this | 6, 13, 14 |
+| 18 | video | A new video for the visitors' page, once the app is finished; the first one was removed on 2026-12-23 | 17 |
 
 Photos (7) can go anywhere after 3. Households (8) came right before pantry and meal plans, so those
 are household-owned from the start. Simplify (13) replaces parts of 5, 8, 9, 10 and 11: their plans say what was
@@ -29,6 +31,14 @@ built then, the decisions below what holds now.
 
 ## Decisions
 
+- **Knowing the household's food and restocking it comes first, planning second** (2026-12-23). People mostly decide
+  on the go what to eat and order groceries about once a week. That is an assumption, not tested with users. The
+  meal plan stays, for who wants it, but nothing leads with it or looks empty without it. Holds from restock (17) on:
+  - What is at home is a guess that is confirmed once a week, when ordering. Nobody has to keep it up to date.
+  - A usual item can remember the preferred product per store. CEPI still keeps no prices and talks to no store:
+    deals and the cart stay in the conversation, through the person's own store MCP.
+  - It has to be useful without a store MCP too, because connecting one is hard.
+- **Hosting comes before restock** (2026-12-23): deciding on the go needs CEPI and its MCP on the phone.
 - **The recipe form comes before the MCP** (confirmed 2026-12-21), but only edits and deletes: typing
   a recipe in is too much work, so adding recipes returns with the MCP (epic 4).
 - **A recipe belongs to one person, always** (2026-12-22). Its owner's household reads it, and anyone
@@ -56,7 +66,7 @@ built then, the decisions below what holds now.
   optional label (breakfast, lunch, dinner or snack). The plan is one running calendar, shown by week
   (2026-12-22).
 - **Groceries know no products, prices or stores** (2026-12-22): Claude finds those through the
-  person's own store MCP, in the conversation.
+  person's own store MCP, in the conversation. Restock (17) adds the preferred product of a usual item.
 - **Targets are worked out with Claude** (2026-12-22, simplify), by asking; CEPI keeps only the four values, never
   what the person told about their body.
 - **Preferences** are what Claude remembers about a person, planning habits included (2026-12-22, simplify): one

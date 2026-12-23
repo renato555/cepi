@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { signInUrl } from './api'
 import Brand from './Brand'
-import Film from './Film'
 import { SAMPLE_GROCERIES, SAMPLE_WEEK } from './sample-week'
 import { tintStyle, useAppTint, useTint, weekdayTint } from './tint'
 
@@ -58,8 +57,6 @@ export default function Landing({ error }: { error: string | null }) {
             <strong>{dish}</strong> {time}, {protein} g protein
           </p>
         </section>
-
-        <Film />
 
         <section className="landing-part" aria-labelledby="talk-heading">
           <div>
