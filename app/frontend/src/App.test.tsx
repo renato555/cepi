@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
 import type { RecipeCard, RecipeDetail, User } from './api'
@@ -178,6 +178,15 @@ test('a session that ends while the gallery loads goes back to the landing page'
   )
   render(<App />)
   expect(await screen.findByRole('link', { name: 'Sign in with Google' })).toBeInTheDocument()
+})
+
+test('signed in, the start page is the recipes, and groceries are the only other page', async () => {
+  fakeApi(ana, [LINGUINE])
+  render(<App />)
+  expect(await screen.findByRole('link', { name: LINGUINE.title })).toBeInTheDocument()
+  expect(window.location.pathname).toBe('/recipes')
+  const pages = within(screen.getByRole('navigation', { name: 'Pages' })).getAllByRole('link')
+  expect(pages.map((each) => each.textContent)).toEqual(['Recipes', 'Groceries'])
 })
 
 test('a card opens the recipe, and Back returns to the gallery', async () => {

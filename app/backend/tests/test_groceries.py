@@ -1,4 +1,4 @@
-"""The groceries through the API: to buy and at home, from the plan and recipes, ticking, and
+"""The groceries through the API: to buy and at home, from recipes, ticking, and
 joining and leaving."""
 
 import uuid
@@ -26,7 +26,6 @@ from cepi_api.models import Grocery, Household, Recipe, User
 from cepi_api.sections import section_of
 
 URL = "/api/groceries"
-MONDAY, TUESDAY, FRIDAY = "2026-12-21", "2026-12-22", "2026-12-25"
 
 
 @pytest.fixture
@@ -79,23 +78,9 @@ def line(item: str, amount: float | None = None, unit: str | None = None, **more
     return {"item": item, "amount": amount, "unit": unit, **more}
 
 
-def plan(user: User, day: str, recipe: Recipe | None = None, **more) -> str:
-    """Adds a meal; returns its id."""
-    meal = {"day": day, **({"recipe_id": str(recipe.id)} if recipe else {}), **more}
-    [added] = ok(signed_in_client(user).patch("/api/plan", json={"add": [meal]}))["added"]
-    return added["id"]
-
-
-def change_meal(user: User, id: str, **more) -> None:
-    ok(signed_in_client(user).patch("/api/plan", json={"change": [{"id": id, **more}]}))
-
-
-def needs(user: User, *days: str) -> dict:
-    return ok(signed_in_client(user).get(f"{URL}/planned", params={"day": days}))
-
-
-def add_days(user: User, *days: str, **picks) -> None:
-    ok(signed_in_client(user).post(f"{URL}/planned", json={"days": days, **picks}))
+def add_recipe(user: User, recipe: Recipe, **picks) -> None:
+    body = {"servings": recipe.servings, **picks}
+    ok(signed_in_client(user).post(f"{URL}/recipes/{recipe.id}", json=body))
 
 
 def stored() -> int:
@@ -245,19 +230,16 @@ def test_a_change_with_something_wrong_changes_nothing(ana: User, body: dict) ->
 def test_groceries_have_a_limit(ana: User, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(groceries, "MAX_ITEMS", 3)
     pie = make_recipe(ana, "pie", ingredients=[line("leek"), line("flour")])
-    plan(ana, TUESDAY, pie)
     change(ana, to_buy=[new("a"), new("b")], at_home=[new("c")])
     client = signed_in_client(ana)
     for response in (
         client.patch(URL, json={"to_buy": [new("d")]}),
         client.patch(URL, json={"at_home": [new("d")]}),
-        client.post(f"{URL}/planned", json={"days": [TUESDAY]}),
         client.post(f"{URL}/recipes/{pie.id}", json={"servings": 2}),
     ):
         assert response.status_code == 422
         assert "at most 3 items" in response.json()["detail"]
     assert set(full(ana)) == {"a", "b", "c"}
-    assert needs(ana, TUESDAY)["already_added"] == []
     change(ana, to_buy=[new("a", 1, "g"), new("d")], remove=["b"])
     assert set(full(ana)) == {"a", "c", "d"}
 
@@ -322,56 +304,7 @@ def test_suggestions_are_what_the_household_uses_most_with_its_usual_unit(
     ]
 
 
-# --- from the plan --------------------------------------------------------------------------------
-
-
-def test_planned_days_are_scaled_and_added_up(ana: User, ben: User) -> None:
-    live_together(ana, ben)
-    stew = make_recipe(
-        ana,
-        "stew",
-        ingredients=[
-            line("potato", 300, "g", amount_max=400),
-            line("carrot", 1, "piece"),
-            line("rice", 100, "g"),
-            {"group": "To serve", "items": [line("salt"), line("parsley", optional=True)]},
-        ],
-    )
-    pie = make_recipe(
-        ben, "pie", ingredients=[line("Potato", 200, "g"), line("carrot", 50, "g"), line("salt")]
-    )
-    plan(ana, MONDAY, stew, servings=4)
-    plan(ana, TUESDAY, stew, leftovers=True)
-    plan(ana, TUESDAY, pie, servings=3)
-    plan(ana, TUESDAY, text="Eating out")
-    plan(ana, FRIDAY, pie, servings=2)
-    change(ben, at_home=[new("rice")], to_buy=[new("carrot", 3, "piece")])
-
-    preview = needs(ana, MONDAY, TUESDAY)
-    assert [(m["day"], m["title"]) for m in preview["meals"]] == [
-        (MONDAY, "Stew"),
-        (TUESDAY, "Pie"),
-    ]
-    assert preview["unknown"] == [
-        {"day": TUESDAY, "title": "Eating out", "recipe_unavailable": False}
-    ]
-    assert preview["already_added"] == []
-    assert [
-        (n["name"], write(n["amounts"]), n["optional"], n["at_home"], n["meals"])
-        for n in preview["needs"]
-    ] == [
-        ("carrot", "75 g + 2 piece", False, False, ["Stew", "Pie"]),
-        ("parsley", "", True, False, ["Stew"]),
-        ("potato", "1100 g", False, False, ["Stew", "Pie"]),
-        ("rice", "200 g", False, True, ["Stew"]),
-        ("salt", "", False, False, ["Stew", "Pie"]),
-    ]
-    assert to_buy(ana) == {"carrot": "3 piece"}  # looking adds nothing
-
-    add_days(ana, MONDAY, TUESDAY)
-    expected = {"carrot": "75 g + 5 piece", "potato": "1100 g", "salt": ""}
-    assert to_buy(ana) == to_buy(ben) == expected
-    assert at_home(ana) == {"rice"}
+# --- from a recipe --------------------------------------------------------------------------------
 
 
 def test_what_is_at_home_or_optional_is_added_only_when_selected(ana: User) -> None:
@@ -384,110 +317,12 @@ def test_what_is_at_home_or_optional_is_added_only_when_selected(ana: User) -> N
     ]
     bowl = make_recipe(ana, "bowl", ingredients=lines)
     change(ana, at_home=[new("rice"), new("oil")])
-    plan(ana, MONDAY, bowl)
-    plan(ana, TUESDAY, bowl)
-    add_days(ana, MONDAY)
+    add_recipe(ana, bowl)
     assert to_buy(ana) == {"leek": "1 piece"}
     take = [{"name": "rice"}, {"name": "chive", "optional": True}]
-    add_days(ana, TUESDAY, take=take, leave=[{"name": "leek"}])
+    add_recipe(ana, bowl, take=take, leave=[{"name": "leek"}])
     assert to_buy(ana) == {"chive": "1 bunch", "leek": "1 piece", "rice": "100 g"}
     assert at_home(ana) == {"oil"}
-
-
-def test_what_two_meals_need_and_is_at_home_is_taken_for_both(ana: User) -> None:
-    bowl = make_recipe(ana, "bowl", ingredients=[line("rice", 100, "g")])
-    change(ana, at_home=[new("rice")])
-    plan(ana, MONDAY, bowl)
-    plan(ana, TUESDAY, bowl)
-    add_days(ana, MONDAY, TUESDAY, take=[{"name": "rice"}])
-    assert to_buy(ana) == {"rice": "200 g"}
-
-
-def test_adding_the_same_days_again_changes_nothing(ana: User) -> None:
-    stew = make_recipe(ana, "stew", ingredients=[line("leek", 2, "piece"), line("salt")])
-    plan(ana, MONDAY, stew)
-    add_days(ana, MONDAY)
-    change(ana, remove=["salt"])
-    before = full(ana)
-    add_days(ana, MONDAY, TUESDAY, take=[{"name": "salt"}])
-    assert full(ana) == before
-    preview = needs(ana, MONDAY)
-    assert (preview["meals"], preview["needs"]) == ([], [])
-    assert preview["already_added"] == [{"day": MONDAY, "title": "Stew"}]
-
-    # Also not after everything was bought, and used up.
-    tick(ana, "leek")
-    add_days(ana, MONDAY)
-    assert (to_buy(ana), at_home(ana)) == ({}, {"leek"})
-
-    # Another meal on that day is new.
-    plan(ana, MONDAY, stew, servings=1)
-    add_days(ana, MONDAY, take=[{"name": "leek"}])
-    assert to_buy(ana) == {"leek": "1 piece", "salt": ""}
-
-
-def test_the_groceries_stay_when_a_meal_changes_or_goes(ana: User) -> None:
-    stew = make_recipe(ana, "stew", ingredients=[line("leek", 2, "piece")])
-    id = plan(ana, TUESDAY, stew, servings=2)
-    add_days(ana, TUESDAY)
-    before = full(ana)
-
-    change_meal(ana, id, servings=4)
-    change_meal(ana, id, day=FRIDAY, label="dinner")
-    change_meal(ana, id, leftovers=True)
-    change_meal(ana, id, leftovers=False, servings=6)
-    change_meal(ana, id, recipe_id=str(stew.id))
-    add_days(ana, TUESDAY, FRIDAY)
-    assert full(ana) == before
-    assert needs(ana, FRIDAY)["already_added"] == [{"day": FRIDAY, "title": "Stew"}]
-
-    client = signed_in_client(ana)
-    ok(client.patch("/api/plan", json={"remove": [id]}))
-    assert full(ana) == before
-    assert client.post(f"/api/plan/{id}/restore").status_code == 204
-    add_days(ana, FRIDAY)
-    assert full(ana) == before
-
-    assert client.delete(f"/api/recipes/{stew.id}").status_code == 204
-    add_days(ana, FRIDAY)
-    assert full(ana) == before
-
-
-def test_a_meal_that_gets_another_recipe_counts_as_not_added(ana: User) -> None:
-    stew = make_recipe(ana, "stew", ingredients=[line("leek", 2, "piece")])
-    pie = make_recipe(ana, "pie", ingredients=[line("flour", 50, "g")])
-    id = plan(ana, TUESDAY, stew)
-    add_days(ana, TUESDAY)
-    change_meal(ana, id, recipe_id=str(pie.id), servings=2)
-    assert to_buy(ana) == {"leek": "2 piece"}
-    add_days(ana, TUESDAY)
-    assert to_buy(ana) == {"leek": "2 piece", "flour": "50 g"}
-    # Also when it was something else in between.
-    change_meal(ana, id, text="Eating out")
-    change_meal(ana, id, recipe_id=str(pie.id), servings=2)
-    add_days(ana, TUESDAY)
-    assert to_buy(ana)["flour"] == "100 g"
-
-
-def test_a_recipe_that_is_gone_is_named(ana: User) -> None:
-    stew = make_recipe(ana, "stew")
-    plan(ana, TUESDAY, stew)
-    assert signed_in_client(ana).delete(f"/api/recipes/{stew.id}").status_code == 204
-    gone = {"day": TUESDAY, "title": "Stew", "recipe_unavailable": True}
-    assert needs(ana, TUESDAY)["unknown"] == [gone]
-    add_days(ana, TUESDAY)
-    assert full(ana) == {}
-
-
-def test_days_are_checked(ana: User) -> None:
-    client = signed_in_client(ana)
-    many = [f"2026-12-{day}" for day in range(10, 25)]
-    for days in ([], many, ["2026-02-30"]):
-        assert client.post(f"{URL}/planned", json={"days": days}).status_code == 422
-        assert client.get(f"{URL}/planned", params={"day": days}).status_code == 422
-
-
-# --- from a recipe --------------------------------------------------------------------------------
 
 
 def test_a_recipe_is_added_for_chosen_servings_and_again(ana: User, ben: User) -> None:
@@ -500,12 +335,10 @@ def test_a_recipe_is_added_for_chosen_servings_and_again(ana: User, ben: User) -
     live_together(ana, ben)
     change(ana, at_home=[new("rice")])
     preview = ok(client.get(url, params={"servings": 6}))
-    assert [
-        (n["name"], write(n["amounts"]), n["optional"], n["at_home"], n["meals"]) for n in preview
-    ] == [
-        ("chive", "", True, False, ["Soup"]),
-        ("leek", "3 piece", False, False, ["Soup"]),
-        ("rice", "300 g", False, True, ["Soup"]),
+    assert [(n["name"], write(n["amounts"]), n["optional"], n["at_home"]) for n in preview] == [
+        ("chive", "", True, False),
+        ("leek", "3 piece", False, False),
+        ("rice", "300 g", False, True),
     ]
     ok(client.post(url, json={"servings": 6}))
     assert to_buy(ana) == {"leek": "3 piece"}
@@ -620,8 +453,6 @@ def test_routes_need_a_session() -> None:
         nobody.patch(URL, json={"to_buy": [new("rice")]}),
         nobody.post(f"{URL}/ticks", json={"ticks": []}),
         nobody.post(f"{URL}/removed/{some}/restore"),
-        nobody.get(f"{URL}/planned", params={"day": MONDAY}),
-        nobody.post(f"{URL}/planned", json={"days": [MONDAY]}),
         nobody.get(f"{URL}/recipes/{some}", params={"servings": 1}),
         nobody.post(f"{URL}/recipes/{some}", json={"servings": 1}),
         nobody.get(f"{URL}/suggestions"),
@@ -717,15 +548,14 @@ def test_a_form_that_was_open_keeps_what_others_did(ana: User, ben: User) -> Non
     assert at_home(ana) == {"leek"} and full(ana)["leek"]["note"] == "thin"
 
 
-def test_two_members_add_the_same_days_at_once(ana: User, ben: User) -> None:
+def test_two_members_add_the_same_recipe_at_once(ana: User, ben: User) -> None:
     live_together(ana, ben)
     stew = make_recipe(ana, "stew", ingredients=[line("leek", 1, "piece")])
+    path = f"/recipes/{stew.id}"
     for n in range(1, ROUNDS + 1):
-        plan(ana, TUESDAY, stew)
-        days = {"days": [TUESDAY]}
-        answers = at_once(*(sending(user, "POST", "/planned", **days) for user in (ana, ben)))
+        answers = at_once(*(sending(user, "POST", path, servings=2) for user in (ana, ben)))
         assert answers == [200, 200]
-        assert to_buy(ana) == {"leek": f"{n} piece"}
+        assert to_buy(ana) == {"leek": f"{2 * n} piece"}
 
 
 def test_a_change_while_joining_or_leaving_is_in_one_of_the_two(web: TestClient) -> None:

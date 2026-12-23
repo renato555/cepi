@@ -1,12 +1,10 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
-import { useLocation } from 'react-router'
 import {
   disconnectApp,
   fetchConnectedApps,
   fetchHousehold,
   fetchInvitations,
   fetchPreferences,
-  fetchTargets,
   MAX_PREFERENCES,
   savePreferences,
   SIGN_IN_URL,
@@ -15,14 +13,12 @@ import {
   type ConnectedApps,
   type Household as HouseholdData,
   type Invitation,
-  type SomeNutrition,
 } from './api'
 import ConfirmDialog from './ConfirmDialog'
 import Copyable from './Copyable'
 import Household from './Household'
 import { useLeaveWarning } from './leave-warning'
 import LeaveQuestion from './LeaveQuestion'
-import Targets from './Targets'
 
 type Load =
   | { kind: 'loading' }
@@ -30,7 +26,6 @@ type Load =
   | {
       kind: 'loaded'
       preferences: string
-      targets: SomeNutrition
       connected: ConnectedApps
       invitations: Invitation[]
     }
@@ -42,15 +37,7 @@ export default function Settings({ onSignedOut }: { onSignedOut: () => void }) {
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
   const [household, setHousehold] = useState<HouseholdData | null>(null)
   const [preferencesDirty, setPreferencesDirty] = useState(false)
-  const [targetsDirty, setTargetsDirty] = useState(false)
-  const { leaving } = useLeaveWarning(preferencesDirty || targetsDirty)
-
-  // The log's link to the targets: they are there only once everything is loaded.
-  const { hash } = useLocation()
-  const loaded = load.kind === 'loaded'
-  useEffect(() => {
-    if (loaded && hash === '#targets') document.getElementById('targets')?.scrollIntoView()
-  }, [loaded, hash])
+  const { leaving } = useLeaveWarning(preferencesDirty)
 
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -62,11 +49,11 @@ export default function Settings({ onSignedOut }: { onSignedOut: () => void }) {
 
   useEffect(() => {
     let active = true
-    Promise.all([fetchPreferences(), fetchTargets(), fetchConnectedApps(), fetchHousehold(), fetchInvitations()])
-      .then(([preferences, targets, connected, home, invitations]) => {
+    Promise.all([fetchPreferences(), fetchConnectedApps(), fetchHousehold(), fetchInvitations()])
+      .then(([preferences, connected, home, invitations]) => {
         if (!active) return
         setHousehold(home)
-        setLoad({ kind: 'loaded', preferences, targets, connected, invitations })
+        setLoad({ kind: 'loaded', preferences, connected, invitations })
       })
       .catch((error: unknown) => {
         if (!active) return
@@ -90,7 +77,6 @@ export default function Settings({ onSignedOut }: { onSignedOut: () => void }) {
             othersRead={household.members.length > 1}
             onDirty={setPreferencesDirty}
           />
-          <Targets initial={load.targets} onDirty={setTargetsDirty} />
           <Household household={household} onChange={setHousehold} invitations={load.invitations} />
           <ConnectClaude url={load.connected.mcp_url} />
           <Apps initial={load.connected.apps} />
@@ -134,7 +120,7 @@ function Preferences({ initial, othersRead, onDirty }: PreferencesProps) {
     <section aria-labelledby="preferences-heading">
       <h2 id="preferences-heading">Preferences</h2>
       <p className="hint" id="preferences-hint">
-        What Claude remembers about you: what you like and don't eat, who you cook for, how you plan your week. It reads
+        What Claude remembers about you: what you like and don't eat, who you cook for, how you shop. It reads
         this before it suggests anything, and adds to it when you ask or say yes.
         {othersRead && ' The Claude of everyone in your household reads it too, so keep private things out.'}
       </p>
@@ -190,8 +176,8 @@ function ConnectClaude({ url }: { url: string }) {
     <section aria-labelledby="connect-heading">
       <h2 id="connect-heading">Connect Claude</h2>
       <p>
-        With CEPI connected, Claude can save the recipes you agree on, find and change them, use your preferences, read
-        and update your household's meal plan and groceries, keep your food log, and work out daily targets with you.
+        With CEPI connected, Claude can save the recipes you agree on, find and change them, use your preferences, and
+        read and update your household's groceries.
       </p>
       <p>This is CEPI's address for Claude:</p>
       <Copyable text={url} what="address" />
@@ -268,7 +254,7 @@ function Apps({ initial }: { initial: ConnectedApp[] }) {
           onCancel={() => setAsking(null)}
         >
           <p>
-            It can't use your recipes, preferences, meal plan, groceries and food log any more, until you connect it
+            It can't use your recipes, preferences and groceries any more, until you connect it
             again.
           </p>
         </ConfirmDialog>

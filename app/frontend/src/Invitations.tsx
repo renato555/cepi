@@ -21,12 +21,12 @@ export function WhatMembersSee() {
   return (
     <ul className="what-members-see">
       <li>Everyone in a household sees all recipes of everyone in it, new ones too, and can save copies.</li>
-      <li>Everyone's Claude can read the preferences of everyone in it: what they like and how they plan.</li>
+      <li>Everyone's Claude can read the preferences of everyone in it: what they like and how they cook.</li>
       <li>
-        Everyone in a household shares one meal plan and the groceries, and they and their Claudes can change them.
+        Everyone in a household shares the groceries, and they and their Claudes can change them.
         Whoever joins uses the household's, and their own are deleted. Whoever leaves starts with empty ones.
       </li>
-      <li>Everyone's recipes, preferences, food log and daily targets stay their own. Nobody else sees the last two.</li>
+      <li>Everyone's recipes and preferences stay their own: the others read them, but can't change them.</li>
       <li>Only you can change your recipes and your preferences, and you can leave at any time.</li>
     </ul>
   )
@@ -155,8 +155,8 @@ function InvitationDialog({ invitation, onAnswered, onClose, onSignedOut }: Dial
     >
       {others.length > 0 && <p>Also in it: {listOf(others)}.</p>}
       <p className="notice">
-        When you accept, your own meal plan and groceries are deleted, and you use the household's. This can't be undone.
-        Your recipes, preferences, food log and daily targets stay.
+        When you accept, your own groceries are deleted, and you use the household's. This can't be undone.
+        Your recipes and preferences stay.
       </p>
       <WhatMembersSee />
       {problem && (

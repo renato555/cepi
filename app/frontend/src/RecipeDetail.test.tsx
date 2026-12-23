@@ -301,7 +301,7 @@ test('a failed Delete says so and can be tried again; already gone counts as del
   expect(deleted()).toHaveLength(2)
 })
 
-// --- nutrition and Ate this -----------------------------------------------------------------------
+// --- nutrition ------------------------------------------------------------------------------------
 
 const NUTRITION = { calories: 520, protein: 31.5, carbs: 60, fat: 4.25, outdated: false }
 
@@ -322,114 +322,10 @@ test('outdated nutrition says so and what to do', async () => {
   expect(await screen.findByText(/it may no longer match/)).toHaveTextContent('Correct or confirm it under Edit')
 })
 
-test('without nutrition there is nothing to log, and the owner reads how to get it', async () => {
+test('without nutrition the owner reads how to get it', async () => {
   serve(LINGUINE)
   renderDetail()
   expect(await screen.findByText(/No nutrition yet/)).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Ate this' })).toBeNull()
-})
-
-/** Answers GET with a recipe with nutrition and POST with each of `answers`; returns what was sent. */
-function serveLogging(...answers: Response[]) {
-  const sent: unknown[] = []
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (url: string, init?: RequestInit) => {
-      if (init?.method !== 'POST') return Response.json({ ...LINGUINE, nutrition: NUTRITION })
-      sent.push([url, JSON.parse(String(init.body))])
-      return answers.shift()!
-    }),
-  )
-  return sent
-}
-
-test('Ate this logs the servings for today, and links to the log', async () => {
-  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 22, 0, 30) })
-  try {
-    const sent = serveLogging(Response.json({}, { status: 201 }))
-    renderDetail()
-    fireEvent.click(await screen.findByRole('button', { name: 'Ate this' }))
-    const dialog = within(screen.getByRole('dialog', { name: `Log “${LINGUINE.title}”` }))
-    expect(dialog.getByLabelText('Servings')).toHaveValue('1')
-    fireEvent.click(dialog.getByRole('button', { name: 'Half a serving more' }))
-    expect(dialog.getByLabelText('Servings')).toHaveValue('1½')
-    expect(dialog.getByText('About 780 kcal · 47 g protein · 90 g carbs · 6.4 g fat')).toBeInTheDocument()
-    fireEvent.click(dialog.getByRole('button', { name: 'Log it' }))
-
-    expect(await screen.findByText(/Logged for today/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'See the log' })).toHaveAttribute('href', '/log/2026-12-22')
-    expect(screen.queryByRole('dialog')).toBeNull()
-    expect(sent).toEqual([['/api/log', { day: '2026-12-22', recipe_id: LINGUINE.id, servings: 1.5 }]])
-  } finally {
-    vi.useRealTimers()
-  }
-})
-
-test('Ate this refuses unreadable servings and says when logging fails', async () => {
-  const sent = serveLogging(new Response(null, { status: 500 }), new Response(null, { status: 404 }))
-  renderDetail()
-  fireEvent.click(await screen.findByRole('button', { name: 'Ate this' }))
-  const dialog = within(screen.getByRole('dialog'))
-  const servings = dialog.getByLabelText('Servings')
-  for (const wrong of ['', 'two', '0', '21', '1-2']) {
-    fireEvent.change(servings, { target: { value: wrong } })
-    expect(servings).toHaveAccessibleDescription(/Write a number up to 20/)
-    expect(dialog.getByRole('button', { name: 'Log it' })).toBeDisabled()
-  }
-  fireEvent.change(servings, { target: { value: '0,5' } })
-  fireEvent.click(dialog.getByRole('button', { name: 'Log it' }))
-  expect(await dialog.findByRole('alert')).toHaveTextContent('500')
-  fireEvent.click(dialog.getByRole('button', { name: 'Log it' }))
-  await waitFor(() => expect(dialog.getByRole('alert')).toHaveTextContent('This recipe is gone'))
-  expect(sent).toHaveLength(2)
-})
-
-// --- Add to plan ----------------------------------------------------------------------------------
-
-test('Add to plan puts the recipe on a day, with the servings to cook or as leftovers', async () => {
-  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 22, 0, 30) })
-  try {
-    const sent = [] as unknown[]
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string, init?: RequestInit) => {
-        if (init?.method !== 'PATCH') return Response.json(LINGUINE)
-        sent.push([url, JSON.parse(String(init.body))])
-        return Response.json({ added: [], changed: [], removed: [], not_found: [] })
-      }),
-    )
-    renderDetail()
-    fireEvent.click(await screen.findByRole('button', { name: 'Add to plan' }))
-    const dialog = within(screen.getByRole('dialog', { name: `Plan “${LINGUINE.title}”` }))
-    expect(dialog.queryByLabelText('What')).toBeNull()
-    expect(dialog.getByLabelText('Day')).toHaveValue('2026-12-22')
-    expect(dialog.getByLabelText('Servings to cook')).toHaveValue('2')
-    fireEvent.change(dialog.getByLabelText('Day'), { target: { value: '2026-12-23' } })
-    fireEvent.change(dialog.getByLabelText('Servings to cook'), { target: { value: '4' } })
-    fireEvent.click(dialog.getByRole('button', { name: 'Add' }))
-    expect(await screen.findByText(/Planned for tomorrow/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'See the plan' })).toHaveAttribute('href', '/plan/2026-12-23')
-
-    fireEvent.click(screen.getByRole('button', { name: 'Add to plan' }))
-    fireEvent.click(screen.getByRole('checkbox', { name: /Leftovers/ }))
-    expect(screen.queryByLabelText('Servings to cook')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
-    await waitFor(() => expect(sent).toHaveLength(2))
-    const recipe = { recipe_id: LINGUINE.id, label: 'dinner' }
-    expect(sent).toEqual([
-      ['/api/plan', { add: [{ ...recipe, day: '2026-12-23', leftovers: false, servings: 4 }] }],
-      ['/api/plan', { add: [{ ...recipe, day: '2026-12-22', leftovers: true }] }],
-    ])
-  } finally {
-    vi.useRealTimers()
-  }
-})
-
-test('opened from the plan, Back goes there', async () => {
-  serve(LINGUINE)
-  renderDetail({ entries: [{ pathname: '/recipes/x', state: { from: 'plan' } }] })
-  await screen.findByRole('heading', { level: 1 })
-  expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/plan')
 })
 
 test('the page says which meals the recipe suits, when someone said', async () => {

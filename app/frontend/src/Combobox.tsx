@@ -2,55 +2,32 @@ import { useEffect, useId, useState, type InputHTMLAttributes, type KeyboardEven
 
 const SHOWN = 7
 
-/** Something to choose. A plain text is only its name. */
-export type Suggestion = {
-  /** What the field says once it is chosen. */
-  name: string
-  /** Why it is here, or what it is. */
-  hint?: string
-  /** Its photo; null for an empty plate. Left out where nothing has a picture. */
-  image?: string | null
-}
-
-type Props<S> = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'list'> & {
+type Props = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'list'> & {
   ref?: Ref<HTMLInputElement>
   value: string
-  suggestions: S[]
+  suggestions: string[]
   /** Suggests as soon as someone is in the field, not only once they type. */
   atOnce?: boolean
-  /** How many it shows at most; what doesn't fit is scrolled to. */
-  most?: number
   onChange: (value: string) => void
-  /** Called instead of `onChange` when a suggestion is chosen, for what else it says. */
-  onChoose?: (suggestion: S) => void
 }
 
 /** A text field that suggests what is known already. Anything else can be typed too. */
-export default function Combobox<S extends string | Suggestion>({
+export default function Combobox({
   value,
   suggestions,
   atOnce = false,
-  most = SHOWN,
   onChange,
-  onChoose,
   ...input
-}: Props<S>) {
+}: Props) {
   const listId = useId()
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
 
   const wanted = value.trim().toLowerCase()
-  const all = suggestions.map((from) => {
-    const suggestion: Suggestion = typeof from === 'string' ? { name: from } : from
-    return { from, ...suggestion }
-  })
-  // Choosing what is typed already only does something when there is more to it than the name.
-  const matches = all.filter(
-    ({ name }) => name.toLowerCase().includes(wanted) && (onChoose || name.toLowerCase() !== wanted),
-  )
+  const matches = suggestions.filter((name) => name.toLowerCase().includes(wanted) && name.toLowerCase() !== wanted)
   // What starts with the typed text comes first.
-  const starts = ({ name }: Suggestion) => (name.toLowerCase().startsWith(wanted) ? 0 : 1)
-  const shown = open ? matches.sort((a, b) => starts(a) - starts(b)).slice(0, most) : []
+  const starts = (name: string) => (name.toLowerCase().startsWith(wanted) ? 0 : 1)
+  const shown = open ? matches.sort((a, b) => starts(a) - starts(b)).slice(0, SHOWN) : []
   const activeId = shown[active] ? `${listId}-${active}` : undefined
 
   useEffect(() => {
@@ -62,9 +39,8 @@ export default function Combobox<S extends string | Suggestion>({
     setActive(-1)
   }
 
-  function choose({ from, name }: (typeof all)[number]) {
-    if (onChoose) onChoose(from)
-    else onChange(name)
+  function choose(name: string) {
+    onChange(name)
     show(false)
   }
 
@@ -72,7 +48,7 @@ export default function Combobox<S extends string | Suggestion>({
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       setOpen(true)
-      const count = shown.length || Math.min(matches.length, most)
+      const count = shown.length || Math.min(matches.length, SHOWN)
       const next = active === -1 && event.key === 'ArrowUp' ? count - 1 : active + (event.key === 'ArrowDown' ? 1 : -1)
       setActive(count === 0 ? -1 : (next + count) % count)
     } else if (event.key === 'Enter' && shown[active]) {
@@ -117,28 +93,17 @@ export default function Combobox<S extends string | Suggestion>({
           onPointerDown={(event) => event.preventDefault()}
           onMouseDown={(event) => event.preventDefault()}
         >
-          {shown.map((suggestion, index) => {
-            const { name, hint, image } = suggestion
-            return (
-              <li
-                key={`${index} ${name}`}
-                id={`${listId}-${index}`}
-                role="option"
-                aria-selected={index === active}
-                onClick={() => choose(suggestion)}
-              >
-                {image && <img src={image} alt="" />}
-                {image === null && <span className="plate" aria-hidden="true" />}
-                {hint ? (
-                  <span>
-                    {name} <span className="hint">{hint}</span>
-                  </span>
-                ) : (
-                  name
-                )}
-              </li>
-            )
-          })}
+          {shown.map((name, index) => (
+            <li
+              key={name}
+              id={`${listId}-${index}`}
+              role="option"
+              aria-selected={index === active}
+              onClick={() => choose(name)}
+            >
+              {name}
+            </li>
+          ))}
         </ul>
       )}
     </div>

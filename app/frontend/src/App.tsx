@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { createBrowserRouter, Link, Outlet } from 'react-router'
+import { createBrowserRouter, Link, Navigate, Outlet } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { authErrorMessage, fetchMe, signInUrl, signOut, type User } from './api'
 import Brand from './Brand'
@@ -8,12 +8,9 @@ import Gallery from './Gallery'
 import Groceries from './Groceries'
 import { GroceriesContext, GroceriesStore } from './groceries-store'
 import Header from './Header'
-import Home from './Home'
 import Landing from './Landing'
 import { UnsavedChanges } from './leave-warning'
 import LeaveQuestion from './LeaveQuestion'
-import Log from './Log'
-import Plan from './Plan'
 import PublicRecipe, { PublicRecipePage } from './PublicRecipe'
 import RecipeDetail from './RecipeDetail'
 import { EditRecipe } from './RecipeForm'
@@ -119,13 +116,11 @@ function SignedIn({ user, onSignOut, onSignedOut }: SignedInProps) {
       {
         element: <Layout user={user} onSignOut={onSignOut} />,
         children: [
-          { path: '/', element: <Home onSignedOut={onSignedOut} /> },
+          { path: '/', element: <Navigate to="/recipes" replace /> },
           { path: '/recipes', element: <Gallery onSignedOut={onSignedOut} /> },
           { path: '/recipes/:address', element: <RecipeDetail onSignedOut={onSignedOut} /> },
           { path: '/recipes/:address/edit', element: <EditRecipe onSignedOut={onSignedOut} /> },
           { path: '/shared/:token', element: <PublicRecipePage onSignedOut={onSignedOut} /> },
-          { path: '/log/:day?', element: <Log onSignedOut={onSignedOut} notFound={<PageNotFound />} /> },
-          { path: '/plan/:day?', element: <Plan onSignedOut={onSignedOut} notFound={<PageNotFound />} /> },
           { path: '/groceries', element: <Groceries onSignedOut={onSignedOut} /> },
           { path: '/settings', element: <Settings onSignedOut={onSignedOut} /> },
           { path: '/connect', element: <ConnectApp user={user} onSignedOut={onSignedOut} /> },

@@ -66,7 +66,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 // --- another member's recipe ----------------------------------------------------------------------
 
-test("a member's recipe says whose it is, can be planned, and can't be changed", async () => {
+test("a member's recipe says whose it is, can be shopped for, and can't be changed", async () => {
   fakeApi({ 'GET /api/me': ben, 'GET /api/recipes': [CARD], 'GET /api/recipes/stew-k3v9x2': ANAS })
   open('/recipes')
   expect(await screen.findByText('From Ana')).toBeInTheDocument()
@@ -210,19 +210,17 @@ test('only the owner is offered to generate a photo, not a reader and not on the
 
 const NUTRITION = { calories: 520, protein: 31.5, carbs: 60, fat: 12, outdated: true }
 
-test('a reader sees the nutrition with its mark and can log the recipe', async () => {
+test('a reader sees the nutrition with its mark', async () => {
   fakeApi({ 'GET /api/me': ben, 'GET /api/recipes/stew-k3v9x2': { ...ANAS, nutrition: NUTRITION } })
   open('/recipes/stew-k3v9x2')
   const nutrition = await screen.findByRole('region', { name: /Per serving/ })
   expect(nutrition).toHaveTextContent('520 kcal')
   expect(nutrition).toHaveTextContent('it may no longer match.')
   expect(nutrition).not.toHaveTextContent('under Edit')
-  expect(screen.getByRole('button', { name: 'Ate this' })).toBeInTheDocument()
 })
 
-test.each([ben, 401])('the public link shows the nutrition but has no log', async (me) => {
+test.each([ben, 401])('the public link shows the nutrition', async (me) => {
   fakeApi({ 'GET /api/me': me, 'GET /api/shared/the-token': { ...STEW, nutrition: NUTRITION } })
   open('/shared/the-token')
   expect(await screen.findByRole('region', { name: /Per serving/ })).toHaveTextContent('520 kcal')
-  expect(screen.queryByRole('button', { name: 'Ate this' })).toBeNull()
 })

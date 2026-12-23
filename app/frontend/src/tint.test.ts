@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { dayTint, tintNear, tintOfPixels, toLab } from './tint'
+import { tintNear, tintOfPixels, toLab, weekdayTint } from './tint'
 
 /** "oklch(0.780 0.100 25.0)" as numbers. */
 const read = (color: string) => color.match(/[\d.]+/g)!.map(Number)
@@ -36,8 +36,6 @@ test('a photo gives the colour of its edge, not of the dish in the middle', () =
   expect(hue).toBeLessThan(100)
 })
 
-test('each day of a week has its own colour, the same every week', () => {
-  const week = ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26', '2026-12-27']
-  expect(new Set(week.map((day) => dayTint(day).color)).size).toBe(7)
-  expect(dayTint('2026-12-28')).toEqual(dayTint('2026-12-21'))
+test('each day of a week has its own colour', () => {
+  expect(new Set([0, 1, 2, 3, 4, 5, 6].map((day) => weekdayTint(day).color)).size).toBe(7)
 })

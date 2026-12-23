@@ -5,11 +5,8 @@ import Icon, { type IconName } from './Icon'
 import Menu from './Menu'
 
 const PAGES: { to: string; name: string; icon: IconName }[] = [
-  { to: '/', name: 'Today', icon: 'home' },
-  { to: '/plan', name: 'Meal plan', icon: 'plan' },
-  { to: '/groceries', name: 'Groceries', icon: 'groceries' },
   { to: '/recipes', name: 'Recipes', icon: 'recipes' },
-  { to: '/log', name: 'Food log', icon: 'log' },
+  { to: '/groceries', name: 'Groceries', icon: 'groceries' },
 ]
 
 type Props = { user: User; onSignOut: () => void }
@@ -24,7 +21,7 @@ export default function Header({ user, onSignOut }: Props) {
       {/* On a phone these are at the bottom, under the thumb (CSS). */}
       <nav className="site-nav" aria-label="Pages">
         {PAGES.map(({ to, name, icon }) => (
-          <NavLink key={to} to={to} end={to === '/'}>
+          <NavLink key={to} to={to}>
             <Icon name={icon} />
             <span>{name}</span>
           </NavLink>

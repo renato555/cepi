@@ -6,12 +6,10 @@ type Props = {
   needs: Need[]
   picked: Picked
   onChange: (picked: Picked) => void
-  /** Whether to say which meals need an item. */
-  showMeals?: boolean
 }
 
-/** What meals or a recipe need, to select what is to buy. What is at home or optional isn't at first. */
-export default function NeedsPicker({ needs, picked, onChange, showMeals }: Props) {
+/** What a recipe needs, to select what is to buy. What is at home or optional isn't at first. */
+export default function NeedsPicker({ needs, picked, onChange }: Props) {
   const groups = [
     { title: 'To buy', hint: null, needs: needs.filter((need) => !need.at_home && !need.optional) },
     {
@@ -38,7 +36,6 @@ export default function NeedsPicker({ needs, picked, onChange, showMeals }: Prop
                 <strong>{need.name}</strong>
                 {need.amounts.length > 0 && ` · ${writeAmounts(need.amounts)}`}
                 {need.at_home && need.optional && ' (optional)'}
-                {showMeals && <span className="hint"> for {need.meals.join(', ')}</span>}
               </span>
             </label>
           ))}

@@ -27,7 +27,7 @@ export async function fetchMe(): Promise<User | null> {
 /** The four values: calories in kcal, the rest in grams. */
 export type Nutrient = 'calories' | 'protein' | 'carbs' | 'fat'
 export type Nutrition = Record<Nutrient, number>
-/** Null is a value that isn't known, or a target that isn't set. */
+/** Null is a value that isn't known, or isn't filled in. */
 export type SomeNutrition = Record<Nutrient, number | null>
 
 /** What one serving of a recipe contains, estimated. */
@@ -198,7 +198,7 @@ export class InvalidFormError extends Error {
 }
 
 /**
- * Thrown when the API refuses a photo, an email address, a change to the meal plan or the groceries, or a log entry;
+ * Thrown when the API refuses a photo, an email address, or a change to the groceries;
  * the message is for the user.
  */
 export class RefusedError extends Error {}
@@ -339,7 +339,7 @@ export type Invitation = {
 
 export const fetchInvitations = () => load<Invitation[]>('/api/invitations')
 
-/** Returns the household the user is in from now on. Their own meal plan and groceries are gone then. */
+/** Returns the household the user is in from now on. Their own groceries are gone then. */
 export async function acceptInvitation(id: string): Promise<Household> {
   return (await send('POST', `/api/invitations/${id}/accept`)).json()
 }
@@ -348,136 +348,11 @@ export async function declineInvitation(id: string): Promise<void> {
   await send('DELETE', `/api/invitations/${id}`)
 }
 
-// --- the log --------------------------------------------------------------------------------------
-
-/** Something the user ate. It keeps its own numbers, whatever happens to the recipe. */
-export type LogEntry = {
-  id: string
-  /** A calendar date: "2026-12-22". */
-  day: string
-  name: string
-  nutrition: SomeNutrition
-  /** Null when it didn't come from a recipe. */
-  servings: number | null
-  /** The recipe it came from, while the user can read it. */
-  recipe: { id: string; address: string } | null
-}
-
-/** A total or an average. */
-export type Sum = {
-  nutrition: SomeNutrition
-  /** The values some entry doesn't say, so there was more than this. */
-  incomplete: Nutrient[]
-}
-
-/** One day of the log, and the 7 days up to it. */
-export type LogPage = {
-  day: string
-  entries: LogEntry[]
-  total: Sum
-  targets: SomeNutrition
-  /** Oldest first; `total` is null for a day with nothing in it. */
-  week: { day: string; total: Sum | null }[]
-  /** Over the days that have entries. */
-  average: Sum | null
-}
-
-type TypedNutritionValues = Partial<Record<Nutrient, Typed>>
-
-/** From a recipe (then only the servings are needed), or anything with a name and its values. */
-export type NewLogEntry = {
-  day: string
-  name?: string
-  nutrition?: TypedNutritionValues
-  recipe_id?: string
-  servings?: number
-}
-
-export const fetchLog = (day: string) => load<LogPage>(`/api/log?${new URLSearchParams({ day })}`)
-
-/** What the user logged before, one entry per name, the latest first. */
-export const fetchRecentEntries = () => load<LogEntry[]>('/api/log/recent')
-
-export async function addLogEntry(entry: NewLogEntry): Promise<LogEntry> {
-  return (await send('POST', '/api/log', { json: entry })).json()
-}
-
-/** What is left out stays; `nutrition` replaces all four values. */
-export async function changeLogEntry(id: string, change: Partial<Omit<NewLogEntry, 'recipe_id'>>): Promise<LogEntry> {
-  return (await send('PATCH', `/api/log/${id}`, { json: change })).json()
-}
-
-export async function deleteLogEntry(id: string): Promise<void> {
-  await send('DELETE', `/api/log/${id}`)
-}
-
-export async function fetchTargets(): Promise<SomeNutrition> {
-  return (await send('GET', '/api/targets')).json()
-}
-
-/** Replaces all four; a value left out has no target. */
-export async function saveTargets(targets: TypedNutritionValues): Promise<SomeNutrition> {
-  return (await send('PUT', '/api/targets', { json: targets })).json()
-}
-
-// --- the meal plan --------------------------------------------------------------------------------
+// --- meals ------------------------------------------------------------------------------------------
 
 /** In the order of a day. */
 export const MEAL_LABELS = ['breakfast', 'lunch', 'dinner', 'snack'] as const
 export type MealLabel = (typeof MEAL_LABELS)[number]
-
-/** A meal in the household's plan: a recipe to cook, leftovers of one, or a text. */
-export type Meal = {
-  id: string
-  /** A calendar date: "2026-12-22". */
-  day: string
-  label: MealLabel | null
-  /** The recipe's title, or the text. */
-  title: string
-  from_recipe: boolean
-  /** Null for a text, and when the recipe is gone or the user can't read it. */
-  recipe: { id: string; address: string; nutrition: RecipeNutrition | null } | null
-  /** How many are cooked, for everyone together; null for leftovers and texts. */
-  servings: number | null
-  leftovers: boolean
-}
-
-/** What a meal may have at most (the backend's `NewMeal`). */
-export const MAX_MEAL_TEXT = 200
-export const MAX_SERVINGS_TO_COOK = 100
-
-/** What is planned: a recipe, with servings or as leftovers, or a text. */
-export type MealContent = { recipe_id?: string; text?: string; servings?: number; leftovers?: boolean }
-
-export type NewMeal = MealContent & { day: string; label: MealLabel | null }
-/** What is left out stays. */
-export type MealChange = MealContent & { id: string; day?: string; label?: MealLabel | 'none' }
-
-export type PlanChanges = { add?: NewMeal[]; change?: MealChange[]; remove?: string[] }
-
-export type ChangedPlan = {
-  added: Meal[]
-  changed: Meal[]
-  /** They can be restored for a while. */
-  removed: Meal[]
-  /** Meals to change or remove that aren't there. */
-  not_found: string[]
-}
-
-export type PlannedDay = { day: string; meals: Meal[] }
-
-/** The days from `first` to `last`, each with its meals in order. */
-export const fetchPlan = async (first: string, last: string) =>
-  (await load<{ days: PlannedDay[] }>(`/api/plan?${new URLSearchParams({ first, last })}`)).days
-
-export async function changePlan(changes: PlanChanges): Promise<ChangedPlan> {
-  return (await send('PATCH', '/api/plan', { json: changes })).json()
-}
-
-/** Brings a meal back that was just removed. */
-export async function restoreMeal(id: string): Promise<void> {
-  await send('POST', `/api/plan/${id}/restore`)
-}
 
 // --- the groceries --------------------------------------------------------------------------------
 
@@ -574,34 +449,19 @@ export type Tick = { id: string; version: number; ticked: boolean }
 /** Ticks may be sent late, and twice. */
 export const sendTicks = (ticks: Tick[]) => groceries('POST', '/ticks', { ticks }, SHOP_TIMEOUT)
 
-/** An item that meals or a recipe need. */
+/** An item that a recipe needs. */
 export type Need = {
   name: string
   amounts: Amount[]
   optional: boolean
   /** The household has it, but CEPI doesn't know how much. */
   at_home: boolean
-  /** The titles of what needs it. */
-  meals: string[]
 }
 
 /** What a member chose; anything else is added unless it is at home or optional. */
 export type Picks = Record<'take' | 'leave', { name: string; optional: boolean }[]>
 
-export type MealName = { day: string; title: string }
-
-/** What the meals of some days need that wasn't added yet. */
-export type PlanNeeds = {
-  meals: MealName[]
-  needs: Need[]
-  already_added: MealName[]
-  /** Their ingredients aren't known: only a text, or the recipe can't be read. */
-  unknown: (MealName & { recipe_unavailable: boolean })[]
-}
-
-export const fetchPlanNeeds = (days: string[]) =>
-  load<PlanNeeds>(`/api/groceries/planned?${new URLSearchParams(days.map((day) => ['day', day]))}`)
-export const addPlannedDays = (days: string[], picks: Picks) => groceries('POST', '/planned', { days, ...picks })
+export const MAX_SERVINGS_TO_COOK = 100
 
 export const fetchRecipeNeeds = (id: string, servings: number) =>
   load<Need[]>(`/api/groceries/recipes/${id}?servings=${servings}`)
@@ -628,7 +488,7 @@ export async function savePreferences(text: string): Promise<void> {
   await send('PUT', '/api/preferences', { json: { text } })
 }
 
-/** An app, such as Claude, that can use the user's recipes, preferences, meal plan, groceries and food log. */
+/** An app, such as Claude, that can use the user's recipes, preferences and groceries. */
 export type ConnectedApp = { id: string; name: string; connected_at: string; last_used_at: string }
 
 /** `mcp_url` is the address to give to Claude. */

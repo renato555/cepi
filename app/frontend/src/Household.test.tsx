@@ -44,7 +44,6 @@ function fakeApi(answers: Record<string, Answer>) {
     'GET /api/invitations': [],
     'GET /api/household': ALONE,
     'GET /api/preferences': { text: '' },
-    'GET /api/targets': { calories: null, protein: null, carbs: null, fat: null },
     'GET /api/connected-apps': { mcp_url: 'https://cepi.example/mcp', apps: [] },
     ...answers,
   }
@@ -130,8 +129,8 @@ test('an invitation shows above the recipes, says what it means, and accepting b
   expect(dialog.getByText('Also in it: Cleo and someone without a name.')).toBeInTheDocument()
   expect(dialog.getByText(/sees all recipes of everyone in it/)).toBeInTheDocument()
   expect(dialog.getByText(/Claude can read the preferences of everyone/)).toBeInTheDocument()
-  const warning = dialog.getByText(/your own meal plan and groceries are deleted/)
-  expect(warning).toHaveTextContent('Your recipes, preferences, food log and daily targets stay.')
+  const warning = dialog.getByText(/your own groceries are deleted/)
+  expect(warning).toHaveTextContent('Your recipes and preferences stay.')
 
   // Looking at it decides nothing.
   fireEvent.click(dialog.getByRole('button', { name: 'Not now' }))
@@ -184,7 +183,7 @@ test('someone alone can only invite, and reads what it means before', async () =
   expect(household.queryByRole('button', { name: /Leave/ })).not.toBeInTheDocument()
   expect(household.getByText(/sees all recipes of everyone in it/)).toBeInTheDocument()
   expect(household.getByText(/Claude can read the preferences of everyone/)).toBeInTheDocument()
-  expect(household.getByText(/shares one meal plan and the groceries/)).toBeInTheDocument()
+  expect(household.getByText(/shares the groceries/)).toBeInTheDocument()
 
   expect(household.getByRole('button', { name: 'Invite' })).toBeDisabled()
   fireEvent.change(household.getByLabelText('Email address'), { target: { value: 'cleo@example.com' } })
@@ -212,12 +211,12 @@ test('members are listed; removing one and leaving ask first', async () => {
 
   fireEvent.click(household.getByRole('button', { name: 'Remove Cleo' }))
   expect(fetchMock.mock.calls.some(([, i]) => i?.method === 'DELETE')).toBe(false)
-  expect(screen.getByRole('dialog')).toHaveTextContent('The meal plan and the groceries stay with you: Cleo starts with empty ones.')
+  expect(screen.getByRole('dialog')).toHaveTextContent('The groceries stay with you: Cleo starts with empty ones.')
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
   await waitFor(() => expect(household.queryByText('Cleo')).not.toBeInTheDocument())
 
   fireEvent.click(household.getByRole('button', { name: 'Leave the household' }))
-  expect(screen.getByRole('dialog')).toHaveTextContent('The meal plan and the groceries stay with the others')
+  expect(screen.getByRole('dialog')).toHaveTextContent('The groceries stay with the others')
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Leave' }))
   await waitFor(() => expect(household.queryByRole('list', { name: 'Members' })).not.toBeInTheDocument())
   expect(screen.queryByText(/Claude of everyone in your household/)).not.toBeInTheDocument()

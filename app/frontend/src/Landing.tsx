@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { signInUrl } from './api'
 import Brand from './Brand'
 import { SAMPLE_GROCERIES, SAMPLE_WEEK } from './sample-week'
-import { tintStyle, useAppTint, useTint, weekdayTint } from './tint'
+import { useAppTint, useTint, weekdayTint } from './tint'
 
 const dishPhoto = (index: number) => `/art/dish-${SAMPLE_WEEK[index].produce}.webp`
 
@@ -31,8 +31,8 @@ export default function Landing({ error }: { error: string | null }) {
             )}
             <h1>Every day has a dinner</h1>
             <p className="landing-lead">
-              Plan the week in one go, by yourself or with Claude. CEPI writes the shopping list and leaves out what
-              you have at home.
+              Keep the recipes you like, ask Claude what to cook tonight, and buy what’s missing in one go. CEPI knows
+              what you have at home.
             </p>
             <a className="button" href={signInUrl()}>
               Sign in with Google
@@ -62,23 +62,18 @@ export default function Landing({ error }: { error: string | null }) {
           <div>
             <h2 id="talk-heading">Talk it through with Claude</h2>
             <p>
-              Say who’s eating, when you train and what needs using up. Claude knows your recipes and what you like,
-              and saves the week when you say yes.
+              Say who’s eating and what needs using up. Claude knows your recipes, what you like and what’s at home, and
+              saves a new dish when you say yes.
             </p>
           </div>
           <div className="talk">
-            <p className="said">Plan dinners for this week. I train on Monday and Friday.</p>
+            <p className="said">What should we cook tonight? I trained today.</p>
             <p className="answered">
-              Then those two get the most protein: lemon chicken with 46 g and salmon with 41 g. Shakshuka on Tuesday,
-              because you have eggs to use up. Shall I save the week?
+              Lemon chicken with orzo: 35 minutes and 46 g protein, and you have the orzo at home. Or shakshuka, because
+              you have eggs to use up.
             </p>
-            <p className="said">Yes, and add what’s missing to the list.</p>
-            <p className="answered">Done. Seven dinners are planned and 12 things are on your list.</p>
-            <div className="talk-week" aria-hidden="true">
-              {SAMPLE_WEEK.map((each, index) => (
-                <img key={each.day} src={dishPhoto(index)} alt="" loading="lazy" />
-              ))}
-            </div>
+            <p className="said">The chicken. Add what’s missing to the list.</p>
+            <p className="answered">Done. Chicken, lemon and dill are on your list.</p>
           </div>
         </section>
 
@@ -87,7 +82,8 @@ export default function Landing({ error }: { error: string | null }) {
           <div>
             <h2 id="list-heading">Buy it all in one trip</h2>
             <p>
-              Everything the week needs, and which day needs it. Tick things off in the shop, even without a signal.
+              One list, sorted the way the shop is. Tick things off, even without a signal: what you buy is at home from
+              then on.
             </p>
             <p>
               Rather order online? Connect your shop, let Claude find the products and fill the cart, and check out
@@ -98,26 +94,26 @@ export default function Landing({ error }: { error: string | null }) {
 
         <section className="landing-more" aria-label="More">
           <div>
-            <h2>One table, one plan</h2>
+            <h2>One kitchen, one list</h2>
             <p>
-              Share the plan and the list with whoever you live with. Everyone sees all the recipes, and everyone’s own
+              Share the list with whoever you live with. Everyone sees all the recipes, and everyone’s own
               stay their own.
             </p>
           </div>
           <div>
-            <h2>Your own targets</h2>
+            <h2>Food that fits your day</h2>
             <p>
-              Claude asks about your training and works out daily targets with you. The food log shows how the day adds
-              up, and only you can see it.
+              Claude estimates calories and protein for the recipes it saves. Find the quick, light and high-protein ones
+              with one tap.
             </p>
           </div>
         </section>
       </main>
 
       <footer className="landing-end tinted">
-        <h2>What’s for dinner on Thursday?</h2>
+        <h2>What’s for dinner tonight?</h2>
         <a className="button" href={signInUrl()}>
-          Plan your week
+          Get started
         </a>
         <p>CEPI is by invitation for now.</p>
         <img src="/art/bag.webp" alt="" loading="lazy" />
@@ -131,7 +127,7 @@ function SampleList() {
   const [taken, setTaken] = useState<string[]>(['lemon'])
   return (
     <ul className="card card-list" aria-label="A sample list">
-      {SAMPLE_GROCERIES.map(({ name, amount, days }) => (
+      {SAMPLE_GROCERIES.map(({ name, amount }) => (
         <li key={name}>
           <label className="tick">
             <input
@@ -146,13 +142,6 @@ function SampleList() {
             </span>
             <span className="tick-amount">{amount}</span>
           </label>
-          <span className="needed-on">
-            {days.map((index) => (
-              <span key={index} className="tinted" style={tintStyle(weekdayTint(index))}>
-                {SAMPLE_WEEK[index].short}
-              </span>
-            ))}
-          </span>
         </li>
       ))}
     </ul>

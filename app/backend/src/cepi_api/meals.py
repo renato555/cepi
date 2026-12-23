@@ -1,4 +1,4 @@
-"""The meals of a day: what a recipe suits (`saving`) and what a planned meal is (`plan`)."""
+"""The meals of a day, which a recipe can suit (`saving`)."""
 
 from collections.abc import Iterable
 from typing import Annotated, Literal, get_args

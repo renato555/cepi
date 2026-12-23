@@ -14,9 +14,7 @@ from cepi_api import (
     groceries,
     grocery_needs,
     households,
-    log,
     mcp_server,
-    plan,
     preferences,
     recipes,
     sharing,
@@ -26,9 +24,7 @@ from cepi_api.db import get_session
 from cepi_api.generation import GenerationRefused, PhotoGenerationOff, PhotoQuotaUsedUp
 from cepi_api.groceries import GroceriesError
 from cepi_api.households import HouseholdError
-from cepi_api.log import EntryNotFound, LogRefused
 from cepi_api.photos import PhotoError
-from cepi_api.plan import PlanError
 from cepi_api.saving import RecipeNotFound
 
 
@@ -46,27 +42,22 @@ app.include_router(auth.router)
 app.include_router(recipes.router)
 app.include_router(sharing.router)
 app.include_router(households.router)
-app.include_router(plan.router)
 app.include_router(groceries.router)
 app.include_router(grocery_needs.router)
 app.include_router(preferences.router)
-app.include_router(log.router)
 app.include_router(connected_apps.router)
 for path in mcp_server.PATHS:
     app.router.routes.append(Route(path, mcp_server.McpEndpoint()))
 
 
 @app.exception_handler(RecipeNotFound)
-@app.exception_handler(EntryNotFound)
 def not_found(_request: Request, _error: Exception) -> JSONResponse:
     return JSONResponse({"detail": "Not found"}, status.HTTP_404_NOT_FOUND)
 
 
 @app.exception_handler(HouseholdError)
-@app.exception_handler(PlanError)
 @app.exception_handler(GroceriesError)
 @app.exception_handler(PhotoError)
-@app.exception_handler(LogRefused)
 def refused(_request: Request, error: Exception) -> JSONResponse:
     return JSONResponse({"detail": str(error)}, status.HTTP_422_UNPROCESSABLE_CONTENT)
 

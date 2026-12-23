@@ -2,7 +2,6 @@
 // is kept in ranges in which the text on it always has enough contrast. See docs/plans/redesign.md.
 
 import { useEffect, useLayoutEffect, useState, type CSSProperties } from 'react'
-import { mondayOf } from './days'
 
 export type Tint = {
   /** The surface, and what is written on it. */
@@ -57,10 +56,6 @@ const FIXED: Tint[] = [
   fixed(176, 209, 196),
   fixed(224, 180, 110),
 ]
-
-/** The day's own colour, for when no photo gives one. */
-export const dayTint = (day: string) =>
-  FIXED[Math.round((Date.parse(day) - Date.parse(mondayOf(day))) / 86_400_000)] ?? FIXED[0]
 
 /** The colour of the nth day of a week. */
 export const weekdayTint = (index: number) => FIXED[index % 7]
@@ -128,40 +123,21 @@ export const tintStyle = ({ color, ink, deep, pale }: Tint) =>
 
 // --- the whole app --------------------------------------------------------------------------------
 
-const KEY = 'cepi.tint'
 /** Today's, which pages without a dish of their own have. */
-let todays: Tint | null = null
+const todays = () => weekdayTint((new Date().getDay() + 6) % 7)
 
-function show(tint: Tint | null) {
-  for (const [name, value] of Object.entries(tintStyle(tint ?? FIXED[1])))
-    document.documentElement.style.setProperty(name, String(value))
+function show(tint: Tint) {
+  for (const [name, value] of Object.entries(tintStyle(tint))) document.documentElement.style.setProperty(name, String(value))
 }
 
-/** Before anything shows: the colour of the last visit. */
-export function startTint() {
-  try {
-    todays = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Tint | null
-  } catch {
-    // The usual colour, then.
-  }
-  show(todays)
-}
+/** Before anything shows. */
+export const startTint = () => show(todays())
 
-/** Gives the app this tint while the page is open. `keep`: it is today's, so other pages have it too. */
-export function useAppTint(tint: Tint | null, keep = false) {
-  const text = tint && JSON.stringify(tint)
+/** Gives the app this tint while the page is open. */
+export function useAppTint(tint: Tint) {
+  const text = JSON.stringify(tint)
   useLayoutEffect(() => {
-    if (!text) return
-    const chosen = JSON.parse(text) as Tint
-    show(chosen)
-    if (keep) {
-      todays = chosen
-      try {
-        localStorage.setItem(KEY, text)
-      } catch {
-        // It lasts as long as the page.
-      }
-    }
-    return () => show(todays)
-  }, [text, keep])
+    show(JSON.parse(text) as Tint)
+    return () => show(todays())
+  }, [text])
 }

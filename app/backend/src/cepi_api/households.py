@@ -2,7 +2,7 @@
 
 Members read each other's recipes (`recipes.can_read`) and, through the MCP, preferences.
 Both follow from `users.household_id` alone, so access begins and ends with it. So does access to
-what the household owns, its meal plan (`plan`) and its groceries (`groceries`): whoever joins uses
+what the household owns, its groceries (`groceries`): whoever joins uses
 the household's, and their own are gone; whoever leaves starts with empty ones. See
 docs/plans/households.md and docs/plans/simplify.md.
 """
@@ -158,7 +158,7 @@ def withdraw(invitation_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Hous
 @router.delete("/household/members/{member_id}")
 def remove_member(member_id: uuid.UUID, user: CurrentUser, db: DbSession) -> HouseholdInfo:
     """Takes a member out of the user's household, or the user themself, who leaves that way. They
-    go on in a household of their own, with an empty meal plan and no groceries. Fine when they are
+    go on in a household of their own, with no groceries. Fine when they are
     already gone."""
     _lock(db, user)
     members = _members(db, user.household_id)
@@ -223,8 +223,8 @@ def list_received_invitations(user: CurrentUser, db: DbSession) -> list[Received
 @router.post("/invitations/{invitation_id}/accept")
 def accept(invitation_id: uuid.UUID, user: CurrentUser, db: DbSession) -> HouseholdInfo:
     """Moves the user into the household. Theirs, where they were alone, is gone then, with its
-    meal plan, its groceries and the invitations they had sent. What is the person's own stays:
-    recipes, preferences, log and targets."""
+    groceries and the invitations they had sent. What is the person's own stays:
+    recipes and preferences."""
     _lock(db, user)
     invitation = _find_received(db, user, invitation_id)
     left = user.household_id

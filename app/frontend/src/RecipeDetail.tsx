@@ -14,8 +14,6 @@ import {
   type RecipeInFull,
 } from './api'
 import AddToGroceries from './AddToGroceries'
-import AddToPlan from './AddToPlan'
-import AteThis from './AteThis'
 import BackLink from './BackLink'
 import { useCameFrom } from './came-from'
 import ConfirmDialog from './ConfirmDialog'
@@ -51,7 +49,6 @@ export default function RecipeDetail({ onSignedOut }: Props) {
   // Keyed by address, so another recipe's page never shows the previous one while it loads.
   const [load, setLoad] = useState<{ address: string; load: Load } | null>(null)
   const current: Load = load?.address === address ? load.load : { kind: 'loading' }
-  const cameFrom = useCameFrom()
 
   useEffect(() => {
     let active = true
@@ -112,15 +109,9 @@ export default function RecipeDetail({ onSignedOut }: Props) {
   return (
     <main className="page">
       {/* Opened from a card, Back keeps the list's scroll position. */}
-      {cameFrom === 'plan' ? (
-        <BackLink to="/plan" from="plan">
-          Back
-        </BackLink>
-      ) : (
-        <BackLink to={cameFrom === 'home' ? '/' : '/recipes'} from={cameFrom === 'home' ? 'home' : 'gallery'}>
-          Back
-        </BackLink>
-      )}
+      <BackLink to="/recipes" from="gallery">
+        Back
+      </BackLink>
       {current.kind === 'loading' && <p className="status">Loading the recipe…</p>}
       {current.kind === 'error' && <p role="alert">Couldn't load this recipe: {current.message}</p>}
       {current.kind === 'not-found' && (
@@ -142,9 +133,7 @@ export default function RecipeDetail({ onSignedOut }: Props) {
             )
           }
         >
-          <AddToPlan recipe={current.recipe} onSignedOut={onSignedOut} />
           <AddToGroceries recipe={current.recipe} onSignedOut={onSignedOut} />
-          <AteThis key={current.recipe.id} recipe={current.recipe} onSignedOut={onSignedOut} />
           {current.recipe.mine ? (
             <OwnerActions recipe={current.recipe} onSignedOut={onSignedOut} />
           ) : (

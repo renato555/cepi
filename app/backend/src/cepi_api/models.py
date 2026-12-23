@@ -1,12 +1,11 @@
 """ORM models. Import every model here (or from a module imported here) so Alembic sees it."""
 
 import uuid
-from datetime import date, datetime
+from datetime import datetime
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
-    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -30,7 +29,7 @@ from cepi_api.db import Base
 
 class Household(Base):
     """People who cook together (`households`). Everyone is in exactly one, alone at first; what a
-    household owns together, its meal plan and its groceries, hangs on it. One that nobody is in any
+    household owns together, its groceries, hangs on it. One that nobody is in any
     more is deleted."""
 
     __tablename__ = "households"
@@ -130,43 +129,6 @@ class Grocery(Base):
     bought: Mapped[dict[str, float] | None] = mapped_column(JSONB(none_as_null=True))
     bought_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # A removed item is nowhere any more; it is kept for a while to undo that.
-    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-
-
-class PlannedMeal(Base):
-    """A meal in the household's plan (`plan`): a recipe to cook, leftovers of one, or a text."""
-
-    __tablename__ = "planned_meals"
-    __table_args__ = (
-        CheckConstraint(
-            "CASE WHEN from_recipe THEN leftovers = (servings IS NULL)"
-            " ELSE recipe_id IS NULL AND servings IS NULL AND NOT leftovers END",
-            name="ck_planned_meals_kind",
-        ),
-        Index("ix_planned_meals_household_id_day", "household_id", "day"),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    household_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("households.id", ondelete="CASCADE"))
-    # The calendar date as the people see it; whoever plans the meal says it.
-    day: Mapped[date] = mapped_column(Date)
-    # One of `meals.MEALS`, or none.
-    label: Mapped[str | None] = mapped_column(String(10))
-    # The text, or the recipe's title when it was planned: what stays when the recipe goes.
-    title: Mapped[str] = mapped_column(Text)
-    from_recipe: Mapped[bool] = mapped_column(Boolean)
-    # Empty once the recipe is deleted. Knowing it gives no access: `recipes.can_read` decides.
-    recipe_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("recipes.id", ondelete="SET NULL"), index=True
-    )
-    # How many are cooked; only for a recipe that isn't leftovers.
-    servings: Mapped[int | None] = mapped_column(Integer)
-    leftovers: Mapped[bool] = mapped_column(Boolean)
-    # What this recipe needs was added to the groceries (`grocery_needs`).
-    in_groceries: Mapped[bool] = mapped_column(Boolean)
-    # Orders the meals with the same label.
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    # A removed meal is in no plan any more; it is kept for a while to undo that.
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
@@ -333,45 +295,6 @@ class PhotoGeneration(Base):
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
-# --- what people eat (`log`) ----------------------------------------------------------------------
-
-
-class LogEntry(NutritionColumns, Base):
-    """Something a person ate. Private to them. The values are the entry's own: they stay as they
-    are when the recipe changes or goes."""
-
-    __tablename__ = "log_entries"
-    __table_args__ = (
-        CheckConstraint(
-            "num_nonnulls(calories, protein, carbs, fat) > 0", name="ck_log_entries_nutrition"
-        ),
-        Index("ix_log_entries_user_id_day", "user_id", "day"),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    # The calendar date as the person sees it; whoever writes the entry says it.
-    day: Mapped[date] = mapped_column(Date)
-    name: Mapped[str] = mapped_column(Text)
-    # Only for an entry that came from a recipe: how many servings were eaten.
-    servings: Mapped[float | None] = mapped_column(Numeric(6, 3, asdecimal=False))
-    # Where it came from. Knowing it gives no access: `recipes.can_read` still decides.
-    recipe_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("recipes.id", ondelete="SET NULL"), index=True
-    )
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-
-
-class NutritionTargets(NutritionColumns, Base):
-    """What a person wants to eat a day; a value without a target is empty. Private to them."""
-
-    __tablename__ = "nutrition_targets"
-
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
-    )
-
-
 # --- apps connected to CEPI (`oauth`) -------------------------------------------------------------
 
 
@@ -456,13 +379,10 @@ __all__ = [
     "Grocery",
     "Household",
     "HouseholdInvitation",
-    "LogEntry",
-    "NutritionTargets",
     "OAuthClient",
     "OAuthCode",
     "OAuthToken",
     "PhotoGeneration",
-    "PlannedMeal",
     "Recipe",
     "RecipeImage",
     "RecipeIngredient",

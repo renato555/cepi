@@ -17,7 +17,7 @@ import NeedsPicker from './NeedsPicker'
 
 type Props = { recipe: RecipeDetail; onSignedOut: () => void }
 
-/** On a recipe's page: adds its ingredients to what the household has to buy, planned or not. */
+/** On a recipe's page: adds its ingredients to what the household has to buy. */
 export default function AddToGroceries({ recipe, onSignedOut }: Props) {
   const [open, setOpen] = useState(false)
   const [added, setAdded] = useState(false)
@@ -44,7 +44,7 @@ export default function AddToGroceries({ recipe, onSignedOut }: Props) {
           onSignedOut={onSignedOut}
         />
       )}
-      <p className="logged" role="status">
+      <p className="added" role="status">
         {added && (
           <>
             Added. <Link to="/groceries">See the groceries</Link>
@@ -149,10 +149,6 @@ function AddRecipeDialog({ recipe, onClose, onAdded, onSignedOut }: DialogProps)
             <NeedsPicker needs={loaded.needs} picked={picked} onChange={setPicked} />
           </div>
         )}
-        <p className="hint">
-          If you planned this meal, add it on the Groceries page instead, with “Add planned meals”: then it isn't added
-          twice.
-        </p>
         {error && <p role="alert">{error}</p>}
         <div className="dialog-actions">
           <button type="button" disabled={busy} onClick={onClose}>

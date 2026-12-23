@@ -1,9 +1,8 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import Combobox from './Combobox'
-import DayField from './DayField'
 import Gallery from './Gallery'
 import Landing from './Landing'
 import Menu from './Menu'
@@ -11,13 +10,7 @@ import { openMenu } from './test-menu'
 
 const key = (name: string) => fireEvent.keyDown(document.activeElement!, { key: name })
 
-beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 22, 12) })
-})
-afterEach(() => {
-  vi.useRealTimers()
-  vi.unstubAllGlobals()
-})
+afterEach(() => vi.unstubAllGlobals())
 
 test('a menu works with the keyboard and gives the focus back', async () => {
   const onSelect = vi.fn()
@@ -87,27 +80,6 @@ test('a combobox can suggest at once, and is gone with the focus', () => {
   expect(screen.getAllByRole('option')).toHaveLength(2)
   act(() => field.blur())
   expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
-})
-
-function Day() {
-  const [day, setDay] = useState('2026-12-31')
-  return <DayField id="day" value={day} onChange={setDay} />
-}
-
-test('a day is chosen in the calendar, across months and with the keyboard', async () => {
-  render(<Day />)
-  fireEvent.click(screen.getByRole('button', { name: 'Open the calendar' }))
-  const calendar = within(screen.getByRole('group', { name: 'Calendar' }))
-  const last = calendar.getByRole('button', { name: /Thursday 31 December/ })
-  expect(last).toHaveAttribute('aria-pressed', 'true')
-  expect(calendar.getByRole('button', { name: /Tuesday 22 December/ })).toHaveAttribute('aria-current', 'date')
-  last.focus()
-  key('ArrowRight')
-  expect(calendar.getByText('January 2027')).toBeInTheDocument()
-  await waitFor(() => expect(document.activeElement).toHaveAccessibleName(/Friday, 1 January/))
-  fireEvent.click(document.activeElement!)
-  expect(screen.getByLabelText('Day')).toHaveValue('2027-01-01')
-  expect(screen.queryByRole('group', { name: 'Calendar' })).not.toBeInTheDocument()
 })
 
 test('the recipes can be searched', async () => {

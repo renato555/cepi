@@ -3,7 +3,6 @@ import { useSearchParams } from 'react-router'
 import {
   changeGroceries,
   fetchGrocerySuggestions,
-  fetchPlan,
   InvalidFormError,
   MAX_ITEM_NAME,
   MAX_ITEM_NOTE,
@@ -13,22 +12,15 @@ import {
   type Grocery,
   type GroceryChange,
   type NewToBuy,
-  type PlannedDay,
   type Section,
   type SuggestedItem,
 } from './api'
-import AddPlannedDays from './AddPlannedDays'
-import Combobox, { type Suggestion } from './Combobox'
-import { addDays, today, writeDay, writeWeekday } from './days'
-import { mainMeal } from './main-meal'
+import Combobox from './Combobox'
 import { useGroceries } from './groceries-store'
 import Icon from './Icon'
 import { formatAmount, parseAmount, UNITS, writeAmounts } from './line'
 import { asName } from './names'
-import { useRecipePhotos } from './recipe-photos'
 import { SECTION_NAMES } from './section-names'
-import { dayTint, tintStyle, useTint } from './tint'
-import { useNeeded, type Needed } from './week-needs'
 
 /** How often the page looks for what the others changed. */
 const REFRESH_MS = 10_000
@@ -68,11 +60,7 @@ export default function Groceries({ onSignedOut }: Props) {
   const [done, setDone] = useState<Undo | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
   const [search, setSearch] = useState('')
-  const [planning, setPlanning] = useState(false)
   const searchId = useId()
-  const [days, setDays] = useState<PlannedDay[] | null>(null)
-  const needed = useNeeded(days)
-  const photos = useRecipePhotos()
 
   useEffect(() => {
     document.title = 'Groceries · CEPI'
@@ -102,11 +90,6 @@ export default function Groceries({ onSignedOut }: Props) {
     fetchGrocerySuggestions()
       .then(setSuggestions)
       .catch(() => {})
-  }, [])
-
-  useEffect(() => {
-    // Only says which days need an item: the page works without it.
-    fetchPlan(today(), addDays(today(), 6)).then(setDays, () => {})
   }, [])
 
   /** Makes a change that needs a connection; returns whether it worked. */
@@ -162,8 +145,6 @@ export default function Groceries({ onSignedOut }: Props) {
     <Row
       key={item.id}
       item={item}
-      days={(days ?? []).filter(({ day }) => needed.get(item.name)?.includes(day))}
-      photos={photos}
       editing={editing === item.id}
       onTick={
         atHome
@@ -185,25 +166,10 @@ export default function Groceries({ onSignedOut }: Props) {
       <header className="grocery-head tinted">
         <h1>Groceries</h1>
         {items !== null && (
-          <>
-            <p className="grocery-count">
-              <strong>{atHome ? have.length : toBuy.length}</strong>
-              <span>{atHome ? 'at home' : toBuy.length === 1 ? 'thing to buy' : 'things to buy'}</span>
-            </p>
-            {!atHome && (
-              <button
-                type="button"
-                className="button"
-                onClick={() => {
-                  setDone(null)
-                  setPlanning(true)
-                }}
-              >
-                <Icon name="plan" />
-                Add planned meals
-              </button>
-            )}
-          </>
+          <p className="grocery-count">
+            <strong>{atHome ? have.length : toBuy.length}</strong>
+            <span>{atHome ? 'at home' : toBuy.length === 1 ? 'thing to buy' : 'things to buy'}</span>
+          </p>
         )}
         <img src="/art/bag.webp" alt="" />
       </header>
@@ -239,13 +205,12 @@ export default function Groceries({ onSignedOut }: Props) {
               atHome={atHome}
               items={items}
               known={suggestions}
-              needed={needed}
               onAdd={(item) => run(() => changeGroceries(atHome ? { at_home: [{ name: item.name }] } : { to_buy: [item] }))}
             />
             {!atHome && toBuy.length === 0 && (
               <section className="empty">
                 <h2>Nothing to buy</h2>
-                <p>Add what your planned meals need, or type an item. What you use up at home comes here too.</p>
+                <p>Type an item, or add what a recipe needs on its page. What you use up at home comes here too.</p>
               </section>
             )}
             {atHome && have.length === 0 && (
@@ -284,9 +249,6 @@ export default function Groceries({ onSignedOut }: Props) {
           </>
         )}
       </div>
-      {planning && (
-        <AddPlannedDays onClose={() => setPlanning(false)} onAdded={() => setPlanning(false)} onSignedOut={onSignedOut} />
-      )}
       <div role="status">
         {done && (
           <div className="undo">
@@ -313,20 +275,12 @@ function readAmount(typed: string): number | null {
 const AMOUNT_PROBLEM = 'Write a number, like 2, 1.5 or ½.'
 
 /**
- * What to suggest: what the coming days need, then everything known, what is used most first. Until something is
- * typed, only what isn't there: to buy it, or to say that it is at home.
+ * What to suggest: everything known, what is used most first. Until something is typed, only what isn't there: to buy
+ * it, or to say that it is at home.
  */
-function suggest({ atHome, items, known, needed }: Omit<AddProps, 'onAdd'>, typed: boolean): Suggestion[] {
+function suggest({ atHome, items, known }: Omit<AddProps, 'onAdd'>, typed: boolean): string[] {
   const missing = (name: string) => !items.some((item) => item.name === name && (!atHome || !item.to_buy))
-  const firstDay = (name: string) => needed.get(name)![0]
-  const forDays = atHome
-    ? []
-    : [...needed.keys()].filter(missing).sort((a, b) => firstDay(a).localeCompare(firstDay(b)) || a.localeCompare(b))
-  const others = known.map(({ name }) => name).filter((name) => !forDays.includes(name) && (typed || missing(name)))
-  return [
-    ...forDays.map((name) => ({ name, hint: `Needed on ${needed.get(name)!.map(writeWeekday).join(', ')}` })),
-    ...others.map((name) => ({ name })),
-  ]
+  return known.map(({ name }) => name).filter((name) => typed || missing(name))
 }
 
 type AddProps = {
@@ -334,7 +288,6 @@ type AddProps = {
   atHome: boolean
   items: Grocery[]
   known: SuggestedItem[]
-  needed: Needed
   /** Returns whether it worked. */
   onAdd: (item: NewToBuy) => Promise<boolean>
 }
@@ -441,9 +394,6 @@ function AmountFields({ id, typed, unit, wrong, onTyped, onUnit }: AmountProps) 
 
 type RowProps = {
   item: Grocery
-  /** The coming days that need it. */
-  days: PlannedDay[]
-  photos: Record<string, string>
   editing: boolean
   /** Missing where nothing is ticked: in what is at home. */
   onTick?: (ticked: boolean) => void
@@ -454,18 +404,7 @@ type RowProps = {
   onRemove: () => void
 }
 
-/** A day that needs the item, in its colour. */
-function NeededOn({ day: { day, meals }, photos }: { day: PlannedDay; photos: Record<string, string> }) {
-  const tint = useTint(photos[mainMeal(meals)?.recipe?.id ?? ''], dayTint(day))
-  return (
-    <li className="tinted" style={tintStyle(tint)}>
-      <span aria-hidden="true">{writeWeekday(day)}</span>
-      <span className="visually-hidden">{writeDay(day)}</span>
-    </li>
-  )
-}
-
-function Row({ item, days, photos, editing, onTick, onUsedUp, onEdit, onChange, onRemove }: RowProps) {
+function Row({ item, editing, onTick, onUsedUp, onEdit, onChange, onRemove }: RowProps) {
   const amounts = item.bought ?? item.amounts
   return (
     <li>
@@ -492,13 +431,6 @@ function Row({ item, days, photos, editing, onTick, onUsedUp, onEdit, onChange, 
               Used up
             </button>
           </>
-        )}
-        {onTick && days.length > 0 && (
-          <ul className="needed-on" aria-label={`Days that need ${item.name}`}>
-            {days.map((each) => (
-              <NeededOn key={each.day} day={each} photos={photos} />
-            ))}
-          </ul>
         )}
         <button
           type="button"

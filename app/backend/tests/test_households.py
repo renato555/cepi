@@ -409,10 +409,7 @@ def test_what_is_a_persons_own_stays_when_they_join_and_leave(ana: User, ben: Us
     bens = signed_in_client(ben)
     make_recipe(ben, "soup")
     bens.put("/api/preferences", json={"text": "- No meat"})
-    bens.put("/api/targets", json={"protein": 120})
-    entry = {"day": "2026-12-22", "name": "Burek", "nutrition": {"calories": 600}}
-    assert bens.post("/api/log", json=entry).status_code == 201
-    paths = ("preferences", "targets", "log?day=2026-12-22", "recipes")
+    paths = ("preferences", "recipes")
     before = [bens.get(f"/api/{path}").json() for path in paths]
 
     live_together(ana, ben)

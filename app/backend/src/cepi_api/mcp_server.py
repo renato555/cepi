@@ -1,6 +1,5 @@
-"""The CEPI MCP: what Claude can do with the signed-in person's recipes, preferences, food log and
-targets and their household's meal plan and groceries, and read of the other members' recipes and
-preferences.
+"""The CEPI MCP: what Claude can do with the signed-in person's recipes and preferences and their
+household's groceries, and read of the other members' recipes and preferences.
 
 The tools are thin. They find the person from the access token and call the functions the API's
 routes use, and `RecipeContent` tells Claude how a recipe is written. See docs/plans/cepi-mcp.md
@@ -8,7 +7,7 @@ and docs/plans/simplify.md.
 """
 
 import uuid
-from datetime import date, timedelta
+from datetime import date
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
@@ -27,7 +26,7 @@ from starlette.applications import Starlette
 from starlette.routing import Route
 from starlette.types import Receive, Scope, Send
 
-from cepi_api import generation, grocery_needs, log, plan, saving
+from cepi_api import generation, saving
 from cepi_api.config import Settings, get_settings
 from cepi_api.db import new_session
 from cepi_api.generation import GenerationRefused, Wish
@@ -44,39 +43,12 @@ from cepi_api.groceries import (
     change_groceries,
     read_groceries,
 )
-from cepi_api.grocery_needs import Pick, Picks
 from cepi_api.ingredients import IngredientGroup, IngredientLine
-from cepi_api.log import (
-    MAX_TARGET,
-    Day,
-    LogChanges,
-    LogRefused,
-    NamedEntryChange,
-    NewEntry,
-    NewTargets,
-)
 from cepi_api.meals import MealName
-from cepi_api.models import LogEntry, Recipe, RecipeImage, RecipeIngredient, User
-from cepi_api.nutrition import (
-    CALORIES,
-    CARBS,
-    FAT,
-    PROTEIN,
-    Nutrition,
-    SomeNutrition,
-    values_of,
-)
+from cepi_api.models import Recipe, RecipeImage, RecipeIngredient, User
+from cepi_api.nutrition import Nutrition
 from cepi_api.oauth import SCOPE, OAuthProvider, mcp_url
 from cepi_api.people import member_name
-from cepi_api.plan import (
-    MealChange,
-    NewMeal,
-    NotInHousehold,
-    PlanChanges,
-    PlanError,
-    change_plan,
-    read_plan,
-)
 from cepi_api.preferences import (
     PreferencesText,
     read_members_preferences,
@@ -95,29 +67,26 @@ from cepi_api.sections import Section
 
 # Claude Code cuts these off after 4,096 characters.
 _INSTRUCTIONS = """\
-CEPI keeps this person's recipes, preferences, food log and daily nutrition targets, and \
-their household's meal plan and groceries (what to buy and what is at home). Use it whenever they \
-talk about what to cook, buy or eat, a dish they have, or what they ate, bought or used up.
+CEPI keeps this person's recipes and preferences, and their household's groceries (what to buy \
+and what is at home). Use it whenever they talk about what to cook, buy or eat, a dish they have, \
+or what they bought or used up.
 
 - Create or change something only when the person asked for it or said yes; offering is fine. Do \
 it in one call, never from a guess, and say what changed, with the link of a recipe you saved.
-- Before suggesting meals, for one evening or a week, call get_overview and search_recipes. Mind \
-the preferences of everyone who eats (ask who when it isn't clear) and the person's targets, and \
-favour what is at home, first what won't keep. CEPI doesn't know how much there is, and fresh \
-food that nobody confirmed for a while may be gone: say what you count on.
+- Before suggesting meals, for one evening or several, call get_overview and search_recipes. Mind \
+the preferences of everyone who eats (ask who when it isn't clear), and favour what is at home, \
+first what won't keep. CEPI doesn't know how much there is, and fresh food that nobody confirmed \
+for a while may be gone: say what you count on.
 - The preferences are what you remember about the person: tastes, what they can't eat, who eats, \
-how they plan and cook. Don't ask what they answer, and follow them over the advice here. When \
-you learn something that lasts, not a wish for today, offer to remember it, best once the plan \
+how they shop and cook. Don't ask what they answer, and follow them over the advice here. When \
+you learn something that lasts, not a wish for today, offer to remember it, best once the meal \
 is settled (update_preferences after a yes). The household reads them: nothing private there.
-- To plan several days, ask in one go only what is still open: which days and meals, who eats, \
-how much time, what they feel like. Then propose all of it as a table (day, meal, time, why), \
-with links to saved recipes, and change it until they are happy. Use the same ingredients in \
-several meals so that there is less to buy, vary the meals, keep busy days quick, and cook once \
-to eat twice where it suits.
-- From plan to groceries: agree on the meals, save them (update_meal_plan; ask before replacing \
-meals that are there), see what the days need (get_planned_needs), ask whether what is at home is \
-enough, then add them (add_planned_days). Groceries don't follow later changes of the plan: \
-correct them with update_groceries. That also makes a list without a plan.
+- For several meals at once, ask in one go only what is still open: how many, who eats, how much \
+time, what they feel like. Propose them with links to saved recipes, and use the same ingredients \
+in several so that there is less to buy. CEPI keeps no meal plan: what lasts is the groceries.
+- From a recipe to groceries: read it (get_recipe), scale it to the servings they cook, leave out \
+what is at home and what is optional, ask whether what is at home is enough, then add the rest \
+with update_groceries after a yes. For several recipes, add up what they need first.
 - An item is either to buy or at home. Used up: to_buy. Bought: at_home. Not wanted any more: \
 remove. A filled cart isn't bought yet. CEPI has no products or prices; if the person has store \
 tools, find products there, fill the cart only after a yes, and never place an order.
@@ -128,13 +97,6 @@ the person can save a copy on its page. Likewise only the person's own preferenc
 the amounts and servings; estimate again when those change. To fill in saved recipes, use \
 search_recipes (missing), get_recipe and update_recipe with only `nutrition` or `meals`, and say \
 what you chose.
-- Log what the person ate (update_log) if they want that: a saved recipe and their own servings, \
-or a name and your estimate; say that it is one. Days are the person's own dates.
-- When they want targets, or to eat for a goal such as training, work the targets out with them. \
-Ask what you don't know, a few questions at a time: goal, weight, height, age, sex, training. \
-Propose calories, protein, carbs and fat with your reasoning, say it is an estimate and no \
-medical advice, and set_targets after a yes. Only the four values are saved: tell them that their \
-answers aren't, and don't write those or the targets into preferences, which the household reads.
 {photos}
 - Recipes can't be deleted or shared here, nor photos uploaded or removed; that is on the \
 recipe's page. Who is in the household is managed in CEPI's Settings.
@@ -572,10 +534,10 @@ def update_preferences(
     ],
 ) -> str:
     """Replace the person's own preferences, when they asked to remember, change or forget something
-    or said yes to your offer: what they like and can't eat, who usually eats, and how they plan,
+    or said yes to your offer: what they like and can't eat, who usually eats, and how they
     shop and cook. Write it short, in the person's sense, and correct what it replaces instead of
     adding a second line. Read them with get_overview first and keep what was not asked about. The
-    others' texts can't be changed and don't belong in this one. The household reads it, so targets,
+    others' texts can't be changed and don't belong in this one. The household reads it, so
     details about the person's body and other private things don't belong in it either; say who can
     read it when that could matter to them."""
     with new_session() as db:
@@ -587,275 +549,6 @@ def update_preferences(
                 "with get_overview and make your change on top of what they say now."
             ) from None
     return _json(SavedPreferences(version=saved.version))
-
-
-# --- the food log ---------------------------------------------------------------------------------
-
-# So that the days still fit in what Claude takes from a tool.
-MAX_LOG_DAYS = 14
-
-
-class LoggedEntry(BaseModel):
-    id: uuid.UUID
-    day: date | None = None
-    name: str
-    servings: float | None
-    nutrition: SomeNutrition
-    recipe_url: str | None
-
-
-class LoggedSum(SomeNutrition):
-    # Some entry doesn't say these, so there was more than the number here.
-    incomplete: list[str] | None
-
-
-class LogDay(BaseModel):
-    day: date
-    entries: list[LoggedEntry]
-    total: LoggedSum
-
-
-class LogDays(BaseModel):
-    targets: SomeNutrition
-    days: list[LogDay]
-    average_of_days_with_entries: LoggedSum | None
-
-
-class LogUpdate(BaseModel):
-    """What a change did; what it didn't do is left out."""
-
-    added: list[LoggedEntry] | None
-    # As they are now.
-    changed: list[LoggedEntry] | None
-    deleted: list[uuid.UUID] | None
-    not_found: list[uuid.UUID] | None
-
-
-def _logged(entry: log.Entry, *, with_day: bool = False) -> LoggedEntry:
-    origin = get_settings().public_origin
-    return LoggedEntry(
-        id=entry.id,
-        day=entry.day if with_day else None,
-        name=entry.name,
-        servings=entry.servings,
-        nutrition=entry.nutrition,
-        recipe_url=f"{origin}/recipes/{entry.recipe.address}" if entry.recipe else None,
-    )
-
-
-def _logged_sum(total: log.Sum) -> LoggedSum:
-    return LoggedSum(**total.nutrition.model_dump(), incomplete=list(total.incomplete) or None)
-
-
-def get_log(
-    day: Annotated[Day, Field(description="The last day to read, usually the person's today.")],
-    days: Annotated[
-        int, Field(description="How many days, up to that one.", ge=1, le=MAX_LOG_DAYS)
-    ] = 1,
-) -> str:
-    """Read what the person ate: each day's entries and total, their daily targets (a value that is
-    missing has none), and the average per day over the days that have entries. Calories are in
-    kcal, the rest in grams. A value missing from an entry is unknown; a total listed as
-    'incomplete' is at least that much."""
-    with new_session() as db:
-        user = _user(db)
-        read = log.read_days(db, user, day, days)
-        average = log.average(read)
-        return _json(
-            LogDays(
-                targets=log.read_targets(db, user.id),
-                days=[
-                    LogDay(
-                        day=one.day,
-                        entries=[_logged(entry) for entry in one.entries],
-                        total=_logged_sum(one.total),
-                    )
-                    for one in read
-                ],
-                average_of_days_with_entries=_logged_sum(average) if average else None,
-            )
-        )
-
-
-def update_log(
-    add: Annotated[
-        list[NewEntry],
-        Field(
-            description="What the person ate. For a saved recipe give recipe_id and the servings "
-            "eaten; the values follow from the recipe. For anything else give a short name and the "
-            "nutrition of all that was eaten, as you estimate it; leave out only what you can't "
-            "estimate.",
-            max_length=log.MAX_CHANGES,
-        ),
-    ] = [],  # noqa: B006 - never changed
-    change: Annotated[
-        list[NamedEntryChange],
-        Field(
-            description="Entries to correct, by their ids from get_log. Each keeps what you leave "
-            "out.",
-            max_length=log.MAX_CHANGES,
-        ),
-    ] = [],  # noqa: B006
-    delete: Annotated[
-        list[uuid.UUID],
-        Field(
-            description="The ids of entries to delete for good.",
-            max_length=log.MAX_CHANGES,
-        ),
-    ] = [],  # noqa: B006
-) -> str:
-    """Change the person's food log, when they asked for it: add what they ate, also a planned meal,
-    and correct or delete entries. All others stay as they are. Says what was added, changed and
-    deleted, and which ids were not found (`not_found`)."""
-    changes = _checked(LogChanges, add=add, change=change, delete=delete)
-    with new_session() as db:
-        user = _user(db)
-        try:
-            done = log.change_log(db, user, changes)
-        except RecipeNotFound:
-            raise ToolError(f"Nothing was changed. {_not_found()}") from None
-        except LogRefused as error:
-            raise ToolError(f"Nothing was changed. {error}") from None
-
-        def entries(saved: list[LogEntry]) -> list[LoggedEntry] | None:
-            return [
-                _logged(log.describe_entry(db, user, entry), with_day=True) for entry in saved
-            ] or None
-
-        return _json(
-            LogUpdate(
-                added=entries(done.added),
-                changed=entries(done.changed),
-                deleted=done.deleted or None,
-                not_found=done.not_found or None,
-            )
-        )
-
-
-def _target(description: str):
-    return Field(description=f"{description} Null for no target.", strict=True, ge=1, le=MAX_TARGET)
-
-
-def set_targets(
-    calories: Annotated[float | None, _target(CALORIES)],
-    protein: Annotated[float | None, _target(PROTEIN)],
-    carbs: Annotated[float | None, _target(CARBS)],
-    fat: Annotated[float | None, _target(FAT)],
-) -> str:
-    """Set what the person wants to eat a day, in kcal and grams, after they said yes to the four
-    values. If they don't have numbers yet, work them out together: ask what is missing (goal,
-    weight, height, age, sex, training), a few questions at a time, then propose the values with
-    your reasoning, as an estimate. CEPI keeps only these four values, not the answers, and only
-    the person sees them. This replaces all four, so read the current ones with get_overview first
-    and send back those that stay."""
-    with new_session() as db:
-        targets = NewTargets(calories=calories, protein=protein, carbs=carbs, fat=fat)
-        return _json(log.save_targets(db, _user_id(), targets))
-
-
-# --- the meal plan --------------------------------------------------------------------------------
-
-
-class PlannedMealEntry(BaseModel):
-    """What doesn't apply to the meal is left out."""
-
-    id: uuid.UUID
-    day: date | None = None
-    label: MealName | None
-    title: str
-    recipe_id: uuid.UUID | None
-    recipe_url: str | None
-    # Said only when it is so.
-    recipe_unavailable: Literal[True] | None
-    servings: int | None
-    leftovers: Literal[True] | None
-    nutrition_per_serving: Nutrition | None
-    nutrition_outdated: Literal[True] | None
-
-
-class PlanDay(BaseModel):
-    day: date
-    meals: list[PlannedMealEntry]
-
-
-class PlanUpdate(BaseModel):
-    """What a change did; what it didn't do is left out."""
-
-    added: list[PlannedMealEntry] | None
-    # As they are now.
-    changed: list[PlannedMealEntry] | None
-    # As they were, to add them again if that was wrong.
-    removed: list[PlannedMealEntry] | None
-    not_found: list[uuid.UUID] | None
-
-
-def _planned(meal: plan.Meal, *, with_day: bool = False) -> PlannedMealEntry:
-    recipe = meal.recipe
-    nutrition = recipe and recipe.nutrition
-    return PlannedMealEntry(
-        id=meal.id,
-        day=meal.day if with_day else None,
-        label=meal.label,
-        title=meal.title,
-        recipe_id=recipe and recipe.id,
-        recipe_url=recipe and f"{get_settings().public_origin}/recipes/{recipe.address}",
-        recipe_unavailable=True if meal.from_recipe and not recipe else None,
-        servings=meal.servings,
-        leftovers=meal.leftovers or None,
-        nutrition_per_serving=nutrition and Nutrition.model_validate(values_of(nutrition)),
-        nutrition_outdated=True if nutrition and nutrition.outdated else None,
-    )
-
-
-def update_meal_plan(
-    add: Annotated[
-        list[NewMeal],
-        Field(
-            description="Meals to add, next to what is already on their days.",
-            max_length=plan.MAX_CHANGES,
-        ),
-    ] = [],  # noqa: B006 - never changed
-    change: Annotated[
-        list[MealChange],
-        Field(
-            description="Meals to change or to move to another day, by their ids from "
-            "get_overview. Each keeps what you leave out.",
-            max_length=plan.MAX_CHANGES,
-        ),
-    ] = [],  # noqa: B006
-    remove: Annotated[
-        list[uuid.UUID],
-        Field(description="The ids of meals to take out of the plan.", max_length=plan.MAX_CHANGES),
-    ] = [],  # noqa: B006
-) -> str:
-    """Change the household's meal plan, when the person asked for it or agreed to what you
-    proposed. Read the days with get_overview first, and ask before you replace or remove meals
-    that are there. Do everything in one call and name only the meals it is about: all others stay
-    as they are. A dish that isn't a saved recipe is planned as a text, unless the person wants it
-    saved first (create_recipe). Says what was added, changed and removed, and which ids were not
-    found (`not_found`): someone may have removed those meals. The groceries stay as they are: add
-    what new meals need with add_planned_days."""
-    changes = _checked(PlanChanges, add=add, change=change, remove=remove)
-    with new_session() as db:
-        try:
-            done = change_plan(db, _user(db), changes)
-        except NotInHousehold as error:
-            ids = ", ".join(str(id) for id in error.recipe_ids)
-            raise ToolError(
-                f"Nothing was changed. The household has no recipe with these ids: {ids}. Find "
-                "recipes with search_recipes. One that the person has a public link of can be "
-                "planned after they save a copy of it on its page."
-            ) from None
-        except PlanError as error:
-            raise ToolError(str(error)) from None
-    return _json(
-        PlanUpdate(
-            added=[_planned(meal, with_day=True) for meal in done.added] or None,
-            changed=[_planned(meal, with_day=True) for meal in done.changed] or None,
-            removed=[_planned(meal, with_day=True) for meal in done.removed] or None,
-            not_found=done.not_found or None,
-        )
-    )
 
 
 # --- the groceries --------------------------------------------------------------------------------
@@ -892,41 +585,6 @@ class GroceryUpdate(BaseModel):
     not_found: list[str] | None
 
 
-class NeededEntry(GroceryEntry):
-    # Said only when it is so.
-    optional: Literal[True] | None
-
-
-class MealEntry(BaseModel):
-    day: date
-    title: str
-    # Said only when it is so.
-    recipe_unavailable: Literal[True] | None = None
-
-
-class PlannedNeeds(BaseModel):
-    """What there is none of is left out."""
-
-    meals: list[MealEntry] | None
-    needed: list[NeededEntry] | None
-    at_home: list[NeededEntry] | None
-    optional: list[NeededEntry] | None
-    already_added: list[MealEntry] | None
-    ingredients_unknown: list[MealEntry] | None
-
-
-class PlannedDaysAdded(BaseModel):
-    meals: list[MealEntry] | None
-    added: list[GroceryEntry] | None
-    left_out: list[GroceryEntry] | None
-    already_added: list[MealEntry] | None
-    ingredients_unknown: list[MealEntry] | None
-
-
-FirstDay = Annotated[Day, Field(description="The first day to buy for.")]
-LastDay = Annotated[Day, Field(description=f"The last one; at most {plan.MAX_DAYS} days.")]
-
-
 def _write_amounts(amounts: list[Amount]) -> str | None:
     return " + ".join(f"{each.amount:.10g} {each.unit}" for each in amounts) or None
 
@@ -938,32 +596,6 @@ def _grocery(item: Item) -> GroceryEntry:
         note=item.note or None,
         changed=None if item.to_buy else item.changed_at.date(),
     )
-
-
-def _amount_entries(items: list[grocery_needs.ItemAmounts]) -> list[GroceryEntry] | None:
-    return [
-        GroceryEntry(name=item.name, amount=_write_amounts(item.amounts)) for item in items
-    ] or None
-
-
-def _meal_entries(meals: list) -> list[MealEntry] | None:
-    return [
-        MealEntry(
-            day=meal.day,
-            title=meal.title,
-            recipe_unavailable=getattr(meal, "recipe_unavailable", False) or None,
-        )
-        for meal in meals
-    ] or None
-
-
-def _days(first: date, last: date) -> list[date]:
-    if last < first:
-        raise ToolError("The last day is before the first one.")
-    count = (last - first).days + 1
-    if count > plan.MAX_DAYS:
-        raise ToolError(f"At most {plan.MAX_DAYS} days in one call.")
-    return [first + timedelta(days=n) for n in range(count)]
 
 
 def update_groceries(
@@ -1002,9 +634,8 @@ def update_groceries(
 ) -> str:
     """Change the household's groceries, when the person said what changed or said yes to your
     offer. Do everything in one call and name only the items it is about, by the names they have in
-    get_overview: all others stay as they are. For planned meals use add_planned_days instead, so
-    that nothing is added twice. Says how the items are now, which ones are new (`added`), and which
-    to change or remove were not found (`not_found`)."""
+    get_overview: all others stay as they are. Says how the items are now, which ones are new
+    (`added`), and which to change or remove were not found (`not_found`)."""
     changes = _checked(GroceryChanges, to_buy=to_buy, at_home=at_home, change=change, remove=remove)
     with new_session() as db:
         user_id = _user_id()
@@ -1021,82 +652,6 @@ def update_groceries(
             at_home=[_grocery(item) for item in now if not item.to_buy] or None,
             removed=[item.name for item in done.removed] or None,
             not_found=done.not_found or None,
-        )
-    )
-
-
-def get_planned_needs(first: FirstDay, last: LastDay) -> str:
-    """See what the meals planned on some days need, scaled to what is cooked and added up, without
-    changing anything. `at_home` is what the household has, but not whether it is enough: ask the
-    person. Meals in `already_added` were added to the groceries before and aren't counted; if one
-    changed since, correct the groceries with update_groceries. Of those in `ingredients_unknown`, a
-    text or a recipe that is gone, ask what to buy."""
-    with new_session() as db:
-        found = grocery_needs.plan_needs(db, _user(db), _days(first, last))
-
-    def entries(which) -> list[NeededEntry] | None:
-        return [
-            NeededEntry(
-                name=need.name,
-                amount=_write_amounts(need.amounts),
-                optional=True if need.optional and need.at_home else None,
-            )
-            for need in found.needs
-            if which(need)
-        ] or None
-
-    return _json(
-        PlannedNeeds(
-            meals=_meal_entries(found.meals),
-            needed=entries(lambda need: not need.at_home and not need.optional),
-            at_home=entries(lambda need: need.at_home),
-            optional=entries(lambda need: need.optional and not need.at_home),
-            already_added=_meal_entries(found.already_added),
-            ingredients_unknown=_meal_entries(found.unknown),
-        )
-    )
-
-
-def add_planned_days(
-    first: FirstDay,
-    last: LastDay,
-    take: Annotated[
-        list[ItemName],
-        Field(
-            description="Names of items to buy although they are at home or optional.",
-            max_length=MAX_ITEMS,
-        ),
-    ] = [],  # noqa: B006 - never changed
-    leave: Annotated[
-        list[ItemName],
-        Field(
-            description="Names of needed items not to buy, because the person has enough.",
-            max_length=MAX_ITEMS,
-        ),
-    ] = [],  # noqa: B006
-) -> str:
-    """Add what the meals planned on some days need to what the household has to buy, when the
-    person asked for it or said yes. Look at it with get_planned_needs first. What is at home or
-    optional is left out unless you `take` it. Meals that were added before are skipped, so nothing
-    is added twice."""
-
-    def picks(names: list[str]) -> list[Pick]:
-        return [Pick(name=name, optional=optional) for name in names for optional in (False, True)]
-
-    with new_session() as db:
-        try:
-            done = grocery_needs.add_planned_days(
-                db, _user(db), _days(first, last), Picks(take=picks(take), leave=picks(leave))
-            )
-        except GroceriesError as error:
-            raise ToolError(str(error)) from None
-    return _json(
-        PlannedDaysAdded(
-            meals=_meal_entries(done.meals),
-            added=_amount_entries(done.added),
-            left_out=_amount_entries(done.left_out),
-            already_added=_meal_entries(done.already_added),
-            ingredients_unknown=_meal_entries(done.unknown),
         )
     )
 
@@ -1120,17 +675,14 @@ class PreferencesResult(BaseModel):
     others: list[MemberPreferences] | None
 
 
-Part = Literal["preferences", "targets", "groceries", "plan"]
+Part = Literal["preferences", "groceries"]
 
 
 class Overview(BaseModel):
     """The parts that were asked for."""
 
     preferences: PreferencesResult | None = None
-    # The person's own, never another member's.
-    targets: SomeNutrition | None = None
     groceries: GroceriesResult | None = None
-    plan: list[PlanDay] | None = None
     # What didn't fit in one answer.
     read_with_only: list[Part] | None = None
 
@@ -1152,25 +704,7 @@ def _read_groceries(db: Session, user_id: uuid.UUID) -> GroceriesResult:
     return result
 
 
-def _read_plan(db: Session, user: User, first: date, last: date) -> list[PlanDay]:
-    return [
-        PlanDay(day=one.day, meals=[_planned(meal) for meal in one.meals])
-        for one in read_plan(db, user, first, last)
-    ]
-
-
 def get_overview(
-    first: Annotated[
-        Day | None,
-        Field(description="The first day of the meal plan to read. Left out, no plan is read."),
-    ] = None,
-    last: Annotated[
-        Day | None,
-        Field(
-            description=f"The last day to read, at most {plan.MAX_DAYS} days in one call. Left "
-            "out, only the first is read."
-        ),
-    ] = None,
     only: Annotated[
         list[Part] | None,
         Field(description="Only these parts, when the rest isn't needed. Left out: everything."),
@@ -1178,19 +712,11 @@ def get_overview(
 ) -> str:
     """Read what you need before suggesting meals or changing anything here:
     - preferences: what to remember about the person: what they like, can't eat and need, and how
-      they plan and cook. One markdown text with its version; `others` has the texts of their
+      they shop and cook. One markdown text with its version; `others` has the texts of their
       household's other members.
-    - targets: what the person wants to eat a day, in kcal and grams; a missing value has none.
-      They are private: only this person sees them.
     - groceries: what the household has to buy and has at home, by shop section. For what is at home
       nobody noted how much, and `changed` is the day someone last changed or confirmed it.
-    - plan: what the household plans to eat on the days you ask for, each meal with its id.
-      `servings` is what is cooked for everyone together. Leftovers are eaten again from an earlier
-      meal: nothing is cooked or bought for them. With `recipe_unavailable`, its recipe was deleted
-      or this person can't read it any more.
     Parts named in `read_with_only` were too long: read each with its own call."""
-    if first is None and (last is not None or "plan" in (only or [])):
-        raise ToolError("Give the first day of the plan to read.")
 
     def wanted(part: Part) -> bool:
         return not only or part in only
@@ -1200,21 +726,13 @@ def get_overview(
         result = Overview()
         if wanted("preferences"):
             result.preferences = _read_preferences(db, user.id)
-        if wanted("targets"):
-            result.targets = log.read_targets(db, user.id)
         if wanted("groceries"):
             result.groceries = _read_groceries(db, user.id)
-        if first is not None and wanted("plan"):
-            try:
-                result.plan = _read_plan(db, user, first, last or first)
-            except PlanError as error:
-                raise ToolError(str(error)) from None
         text = _json(result)
-        for part in ("plan", "groceries"):
-            if len(text) > MAX_ANSWER and only != [part] and getattr(result, part) is not None:
-                setattr(result, part, None)
-                result.read_with_only = [part, *(result.read_with_only or [])]
-                text = _json(result)
+        if len(text) > MAX_ANSWER and only != ["groceries"] and result.groceries is not None:
+            result.groceries = None
+            result.read_with_only = ["groceries"]
+            text = _json(result)
         return text
 
 
@@ -1226,20 +744,14 @@ REPLACES = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_wor
 
 # Each one's description is its docstring.
 TOOLS = (
-    (get_overview, "Read preferences, targets, groceries and meal plan", READS),
+    (get_overview, "Read preferences and groceries", READS),
     (search_recipes, "Search recipes", READS),
     (get_recipe, "Get a recipe", READS),
     (create_recipe, "Save a new recipe", ADDS),
     (update_recipe, "Change a recipe", REPLACES),
     (generate_photo, "Generate a photo of a recipe", ADDS),
     (update_preferences, "Change the preferences", REPLACES),
-    (update_meal_plan, "Change the meal plan", REPLACES),
-    (get_planned_needs, "See what planned days need", READS),
-    (add_planned_days, "Add planned days to the groceries", ADDS),
     (update_groceries, "Change the groceries", REPLACES),
-    (get_log, "Read the food log", READS),
-    (update_log, "Change the food log", REPLACES),
-    (set_targets, "Set the daily targets", REPLACES),
 )
 
 # Everything the MCP answers on CEPI's address. `vite.config.ts` passes the same paths on.

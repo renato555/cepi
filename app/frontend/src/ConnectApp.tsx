@@ -78,10 +78,9 @@ export default function ConnectApp({ user, onSignedOut }: Props) {
           <p>It will be able to:</p>
           <ul>
             <li>read, add and change your recipes</li>
-            <li>read and change your preferences: what you like and how you plan</li>
-            <li>read and change your household's meal plan and groceries</li>
+            <li>read and change your preferences: what you like and how you cook</li>
+            <li>read and change your household's groceries</li>
             <li>read the recipes and preferences of everyone in your household</li>
-            <li>read, add, change and delete what is in your food log, and set your daily targets</li>
           </ul>
           <p>It can't delete recipes. You can disconnect it at any time in Settings.</p>
           <dl className="connect-facts">

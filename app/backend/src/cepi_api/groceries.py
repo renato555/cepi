@@ -2,8 +2,8 @@
 and change.
 
 An item goes by its name and is there once, either to buy or at home. The API's routes and the MCP's
-tools call the same functions, and every change goes through `Groceries`. What planned meals and
-recipes need is in `grocery_needs`. See docs/plans/simplify.md.
+tools call the same functions, and every change goes through `Groceries`. What recipes
+need is in `grocery_needs`. See docs/plans/simplify.md.
 """
 
 import math

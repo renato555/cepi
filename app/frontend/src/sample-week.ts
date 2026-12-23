@@ -19,12 +19,11 @@ export const SAMPLE_WEEK: SampleDay[] = [
   { day: 'Sunday', short: 'Sun', produce: 'pomegranate', dish: 'Roast cauliflower with pomegranate', time: '55 min', protein: 15 },
 ]
 
-/** `days`: which days of the sample week need it, Monday being 0. */
 export const SAMPLE_GROCERIES = [
-  { name: 'lemon', amount: '2 pieces', days: [0, 6] },
-  { name: 'feta', amount: '150 g', days: [1] },
-  { name: 'aubergine', amount: '2 pieces', days: [2] },
-  { name: 'prawns', amount: '300 g', days: [3] },
-  { name: 'salmon', amount: '300 g', days: [4] },
-  { name: 'dill', amount: '1 bunch', days: [0, 4] },
+  { name: 'lemon', amount: '2 pieces' },
+  { name: 'feta', amount: '150 g' },
+  { name: 'aubergine', amount: '2 pieces' },
+  { name: 'prawns', amount: '300 g' },
+  { name: 'salmon', amount: '300 g' },
+  { name: 'dill', amount: '1 bunch' },
 ]

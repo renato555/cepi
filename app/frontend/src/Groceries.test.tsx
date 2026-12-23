@@ -1,8 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
-import type { Grocery, Need, PlanNeeds, RecipeDetail, SuggestedItem, Tick, User } from './api'
-import { addDays, today } from './days'
+import type { Grocery, Need, RecipeDetail, SuggestedItem, Tick, User } from './api'
 
 const ben: User = { id: 'ben', email: 'ben@example.com', name: 'Ben', picture_url: null }
 
@@ -39,7 +38,6 @@ const need = (name: string, more: Partial<Need> = {}): Need => ({
   amounts: [{ amount: 100, unit: 'g' }],
   optional: false,
   at_home: false,
-  meals: ['Leek soup'],
   ...more,
 })
 
@@ -54,8 +52,6 @@ function fakeApi(start: Grocery[]) {
     offline: false,
     /** What every change and every tick is answered with, when it isn't 200. */
     status: 200,
-    planned: { meals: [], needs: [], already_added: [], unknown: [] } as PlanNeeds,
-    plan: [] as { day: string; meals: { id: string; title: string }[] }[],
     recipe: null as RecipeDetail | null,
     known: [{ name: 'leek', unit: 'piece' }, { name: 'oat', unit: 'g' }] as SuggestedItem[],
   }
@@ -68,7 +64,6 @@ function fakeApi(start: Grocery[]) {
       const body = init?.body ? JSON.parse(init.body as string) : undefined
       const list = () => Response.json({ items: api.items })
       if (path === '/api/me') return Response.json(ben)
-      if (path.startsWith('/api/plan')) return Response.json({ days: api.plan })
       if (path.startsWith('/api/recipes/') && api.recipe) return Response.json(api.recipe)
       if (!path.startsWith('/api/groceries')) return new Response(null, { status: 404 })
       const rest = path.slice('/api/groceries'.length)
@@ -76,7 +71,7 @@ function fakeApi(start: Grocery[]) {
         if (rest === '') return list()
         if (rest === '/suggestions') return Response.json(api.known)
         api.sent.push([`GET ${rest}?${query}`, undefined])
-        return Response.json(rest === '/planned' ? api.planned : NEEDS)
+        return Response.json(NEEDS)
       }
       api.sent.push([`${method} ${rest}`, body])
       if (api.status === 422) return Response.json({ detail: 'The groceries can have at most 300 items.' }, { status: 422 })
@@ -325,15 +320,15 @@ test('without a connection ticks show, survive closing the page, and are sent la
   expect(api.items[0].to_buy).toBe(true)
 
   // Leaving the page and coming back keeps it.
-  fireEvent.click(screen.getByRole('link', { name: 'Meal plan' }))
-  await waitFor(() => expect(window.location.pathname).toBe('/plan'))
+  fireEvent.click(screen.getByRole('link', { name: 'Recipes' }))
+  await waitFor(() => expect(window.location.pathname).toBe('/recipes'))
   fireEvent.click(screen.getByRole('link', { name: 'Groceries' }))
   expect(await screen.findByText('leek', { selector: 'li strong' })).toBeInTheDocument()
   expect(names('Just bought')).toEqual(['leek', 'milk'])
 
   cleanup()
   api.offline = false
-  window.history.replaceState(null, '', '/log')
+  window.history.replaceState(null, '', '/recipes')
   render(<App />)
   await waitFor(() => expect(api.items[0].to_buy).toBe(false))
   expect(api.items[1].to_buy).toBe(true)
@@ -391,52 +386,6 @@ test('the page picks up what the others changed', async () => {
   await waitFor(() => expect(names('Other')).toEqual(['oat']))
 })
 
-test('planned days show what they need before anything is added', async () => {
-  const [first, later] = [today(), addDays(today(), 8)]
-  const api = await open(FULL, (api) => {
-    api.plan = [
-      { day: first, meals: [{ id: 'a', title: 'Leek soup' }] },
-      { day: addDays(first, 1), meals: [] },
-      { day: later, meals: [{ id: 'b', title: 'Pizza night' }] },
-    ]
-    api.planned = {
-      meals: [{ day: first, title: 'Leek soup' }],
-      needs: NEEDS,
-      already_added: [{ day: first, title: 'Porridge' }],
-      unknown: [{ day: first, title: 'At grandma’s', recipe_unavailable: false }],
-    }
-  })
-  press('Add planned meals')
-  const dialog = within(await screen.findByRole('dialog', { name: 'Add planned meals' }))
-  expect(await dialog.findByRole('checkbox', { name: /Leek soup$/ })).toBeChecked()
-  expect(dialog.getByRole('checkbox', { name: /Pizza night/ })).not.toBeChecked()
-
-  expect(await dialog.findByRole('checkbox', { name: /^leek · 100 g/ })).toBeChecked()
-  const atHome = within(dialog.getByRole('group', { name: 'At home' })).getByRole('checkbox', { name: /rice/ })
-  expect(atHome).not.toBeChecked()
-  expect(within(dialog.getByRole('group', { name: 'Optional' })).getByRole('checkbox')).not.toBeChecked()
-  expect(dialog.getByText(/Added before: Porridge/)).toBeInTheDocument()
-  expect(dialog.getByText(/doesn't know what these need.*At grandma’s/)).toBeInTheDocument()
-
-  fireEvent.click(atHome)
-  fireEvent.click(dialog.getByRole('button', { name: 'Add to groceries' }))
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  expect(api.sent).toEqual([
-    [`GET /planned?day=${first}`, undefined],
-    [
-      'POST /planned',
-      {
-        days: [first],
-        take: [
-          { name: 'leek', optional: false },
-          { name: 'rice', optional: false },
-        ],
-        leave: [{ name: 'parsley', optional: true }],
-      },
-    ],
-  ])
-})
-
 test("a recipe's page adds its ingredients for the chosen servings", async () => {
   window.history.replaceState(null, '', '/recipes/leek-soup-abc')
   const api = fakeApi([])
@@ -483,27 +432,17 @@ const suggested = () => {
   return list ? within(list).getAllByRole('option').map((each) => each.textContent) : []
 }
 
-test('the field suggests at once what is missing: for the coming days first, then what is used most', async () => {
-  const day = addDays(today(), 1)
-  const later = addDays(today(), 3)
-  const weekday = (each: string) => new Date(each).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })
+test('the field suggests at once what is missing, what is used most first', async () => {
   await open(FULL, (api) => {
-    const recipe = { id: 'soup', address: 'soup-k3v9x2', nutrition: null }
-    const meals = [{ id: 'm', title: 'Leek soup', leftovers: false, recipe }]
-    api.plan = [day, later].map((each) => ({ day: each, meals }))
-    const lines = ['Thyme', 'leek', 'rice'].map((each) => ({ item: each, optional: false }))
-    api.recipe = { ingredients: [...lines, { item: 'parsley', optional: true }] } as RecipeDetail
     api.known = ['salt', 'rice', 'leek', 'oat', 'thyme'].map((name) => ({ name, unit: null }))
   })
   const field = screen.getByLabelText('Add an item')
   expect(suggested()).toEqual([])
   fireEvent.focus(field)
-  await waitFor(() =>
-    expect(suggested()).toEqual([`thyme Needed on ${weekday(day)}, ${weekday(later)}`, 'salt', 'oat']),
-  )
+  await waitFor(() => expect(suggested()).toEqual(['salt', 'oat', 'thyme']))
   // More of what is there can be needed.
   type('Add an item', 'e')
-  expect(suggested()).toEqual([expect.stringMatching(/^thyme Needed/), 'rice', 'leek'])
+  expect(suggested()).toEqual(['rice', 'leek', 'thyme'])
   type('Add an item', '')
   fireEvent.keyDown(field, { key: 'Escape' })
   expect(suggested()).toEqual([])

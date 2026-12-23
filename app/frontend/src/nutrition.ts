@@ -1,6 +1,6 @@
 // The four nutrition values: their names, how they are shown, and how typed ones are read.
 
-import type { Nutrient, Nutrition, SomeNutrition, Sum } from './api'
+import type { Nutrient, Nutrition, SomeNutrition } from './api'
 import { parseAmount } from './line'
 
 export const NUTRIENTS: { key: Nutrient; label: string; unit: 'kcal' | 'g' }[] = [
@@ -26,23 +26,6 @@ export function writeNutrition(nutrition: SomeNutrition, only = NUTRIENTS.map((n
       return key === 'calories' ? number : `${number} ${label.toLowerCase()}`
     })
     .join(' · ')
-}
-
-/** A value of a total: "64", "at least 64" when something in it is unknown, or "unknown". */
-export function writeSum({ nutrition, incomplete }: Sum, key: Nutrient, unit: 'kcal' | 'g'): string {
-  const value = nutrition[key]
-  if (value === null) return 'unknown'
-  return `${incomplete.includes(key) ? 'at least ' : ''}${writeNumber(value, unit)}`
-}
-
-/** The values multiplied, to one decimal, as the API does it. */
-export function scale(nutrition: SomeNutrition, factor: number): SomeNutrition {
-  const scaled = { ...nutrition }
-  for (const { key } of NUTRIENTS) {
-    const value = nutrition[key]
-    if (value !== null) scaled[key] = Math.round(value * factor * 10) / 10
-  }
-  return scaled
 }
 
 // --- typed values ---------------------------------------------------------------------------------
@@ -75,13 +58,4 @@ export function fromTyped(typed: TypedNutrition): Partial<Record<Nutrient, numbe
 export function saysTheSame(typed: TypedNutrition, nutrition: Nutrition | SomeNutrition | null): boolean {
   const values = fromTyped(typed)
   return NUTRIENTS.every(({ key }) => (values[key] ?? null) === (nutrition?.[key] ?? null))
-}
-
-/** The backend's limit for one entry. */
-export const MAX_SERVINGS_EATEN = 20
-
-/** The typed servings as a number; null when they can't be eaten or read. */
-export function readServings(text: string): number | null {
-  const value = typedNumber(text)
-  return typeof value === 'number' && value > 0 && value <= MAX_SERVINGS_EATEN ? value : null
 }
