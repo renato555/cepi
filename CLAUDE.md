@@ -215,9 +215,11 @@ cepi/
 │   ├── backend/                    # FastAPI + SQLAlchemy + Alembic (uv project, package cepi_api)
 │   └── frontend/                   # Vite + React + TypeScript (npm)
 ├── deploy/                         # Production: compose file, Caddyfile, README.md with the steps
-├── docs/plans/                     # Epic plans (specs + tasks), one file per epic
+├── docs/
+│   ├── development.md              # For people: CEPI on their own computer, to try or change it
+│   └── plans/                      # Epic plans (specs + tasks), one file per epic
 ├── store-mcps/                     # Store MCP servers (Konzum, Tommy)
-├── README.md                       # For people: what CEPI is, how to run and host it
+├── README.md                       # For people: what CEPI can do and how to start using it
 └── CLAUDE.md
 ```
 

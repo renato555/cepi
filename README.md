@@ -1,93 +1,77 @@
 # CEPI
 
-CEPI keeps your recipes, what you like to eat and what you usually buy, and gives them to your AI assistant. Tell it what
-you feel like, and the groceries for it are on your list.
+**Decide what to cook, and have the groceries on your list.**
+
+CEPI remembers your recipes, what you like to eat and what you usually buy, and gives all of it to your AI assistant. Tell
+your assistant what you feel like. It suggests something that suits you, and what you need for it goes on one list that you
+take to the shop.
 
 ![CEPI's home page: "Cook what you like", next to a pan of shakshuka](docs/images/home.webp)
 
-It is a web app and an [MCP](https://modelcontextprotocol.io) server, for AI apps that support MCP, such as Claude or
-ChatGPT. CEPI itself calls no language model: the thinking is your assistant's.
+**It's at [mycepi.com](https://mycepi.com)**, in English and Croatian, on a phone and on a computer. CEPI is by invitation:
+ask someone who uses it for a link.
 
-- **Recipes:** your assistant writes them down in one format, with calories and protein if you like. In the app you
-  search, filter, correct and share them.
-- **Groceries:** one list, sorted the way a shop is, that works without a signal. A recipe adds what you don't have, and
-  what you usually buy is one tap away.
-- **Preferences:** a text about what you like, can't eat and how you cook. Your assistant reads it before it suggests
-  something, and you can correct it.
-- **Household:** people who cook together see each other's recipes and share one list.
-- **English and Croatian**, on a phone and on a computer.
+## What you can say to your assistant
 
-There is no meal plan and no food log, on purpose.
+CEPI works with AI apps that support [MCP](https://modelcontextprotocol.io), such as Claude and ChatGPT. Connect it once,
+then just talk:
 
-## Try it on your computer
+- *"What can I cook tonight in 20 minutes, with a lot of protein?"*
+- *"Save this recipe to CEPI."*
+- *"Show me some public recipes with fish."*
+- *"We're making the curry on Friday. Put what we need on the list."*
+- *"Remember that I don't like olives."*
+- *"Let's go through the groceries before I order."*
 
-You need Linux or macOS, [Docker](https://docs.docker.com/get-started/get-docker/) (running),
-[uv](https://docs.astral.sh/uv/), [Node.js](https://nodejs.org) 24 and Python 3.
+In apps that can show it, recipes appear in the conversation as cards with photos, and the groceries as a checklist: untick
+what you have at home, tick what you're out of, save.
 
-1. **Get a Google client**, because people sign in with Google. In the
-   [Google Cloud Console](https://console.cloud.google.com/) → Google Auth Platform, create an External app, add yourself
-   as a test user, and create a client of the type **Web application** with this redirect URI:
-   `http://localhost:5200/api/auth/google/callback`
-2. **Put it in `.dev/secrets.env`**, in the root of the repository. Git ignores that file.
+<img src="docs/images/checklist.webp" width="560" alt="The grocery checklist in a conversation: what the recipes need, and what is usual">
 
-   ```
-   GOOGLE_CLIENT_ID=...
-   GOOGLE_CLIENT_SECRET=...
-   ALLOWED_EMAILS=you@gmail.com
-   ```
+## What CEPI does
 
-   With a `GEMINI_API_KEY` too, CEPI can generate photos of recipes. Google charges for each.
-3. **Start it.** This starts PostgreSQL in Docker, installs what is needed and runs the app:
+**Recipes.** Your assistant writes them all down the same way, so they are easy to find and to follow. Search them, or
+filter by meal, time, calories and protein. Change the number of servings and the amounts follow. Correct a recipe
+yourself, add a photo or have one generated, and share it with a link.
 
-   ```bash
-   python3 .claude/skills/dev-start/cepi_env.py start
-   ```
+**Public recipes.** More than 130 dishes to get ideas from. Save a copy of one and it's yours to change.
 
-   Then open <http://localhost:5200>. `stop` instead of `start` stops it.
+**Groceries.** One list, sorted by the sections of a shop, that you can tick off even without a signal. Add a recipe and
+untick what you have at home; CEPI remembers that for the next time. What you always want to have, such as milk or coffee,
+is one tap away.
 
-An AI app on the same computer, such as Claude Code, can already use it, at `http://localhost:5200/mcp`. For one on your
-phone or on the web, CEPI has to be on the internet.
+**Preferences.** A short text about what you like, what you can't eat and how you cook. Your assistant reads it before it
+suggests anything, and you can read and correct every word.
 
-## Host it yourself
+**Household.** People who cook together see each other's recipes and share one grocery list, and everyone's assistant knows
+what the others like.
 
-It runs on one small server, for you and whoever you invite. [deploy/README.md](deploy/README.md) has the steps.
+There is no meal plan and no food log, on purpose: you decide what to eat when you feel like it. Calories and protein are
+estimates, not measurements.
 
-## Connect your AI assistant
+## Get started
 
-Add `https://<your domain>/mcp` as a connector in your AI app, and sign in. The Settings page shows the address, with links
-to how ChatGPT, Claude and Claude Code do it.
+1. Open your invite link and sign in with Google.
+2. Click your name to open Settings. It shows CEPI's address for AI apps, with links to how ChatGPT, Claude and Claude Code
+   add it.
+3. Ask your assistant for something to cook.
 
-## Shops
+If something new doesn't show up in your AI app, disconnect CEPI there, connect it again and start a new chat.
 
-Two more MCP servers let your assistant search a Croatian supermarket and fill your cart. They never place an order. CEPI
-doesn't need them, and they work without CEPI.
+## Fill the cart too
+
+Two extra tools let your assistant look up what's on your list in a Croatian supermarket, compare prices and fill your cart.
+You always check and pay for the order yourself.
 
 - [Konzum](store-mcps/konzum/README.md)
 - [Tommy](store-mcps/tommy/README.md)
 
-You run them yourself, with your own account. They aren't affiliated with the shops and use interfaces that aren't
-documented, so they can stop working at any time. Read the shop's terms first.
+They are separate from CEPI, and you run them yourself with your own account. They aren't affiliated with the shops.
 
-## Work on it
+## Run your own
 
-| Folder | What it is |
-|---|---|
-| `app/backend` | Python, FastAPI, PostgreSQL; also the MCP server |
-| `app/frontend` | React, TypeScript, Vite |
-| `store-mcps` | The MCP servers for shops |
-| `deploy` | Running it on a server |
-| `docs/plans` | How the larger features were planned |
-
-[CLAUDE.md](CLAUDE.md) explains how everything works and why. It is written for Claude Code, which built most of CEPI, and is
-just as useful for people. Run the tests after CEPI has been started once:
-
-```bash
-cd app/backend && uv run pytest
-```
-
-```bash
-cd app/frontend && npm test
-```
+CEPI is open source, so you can also run it yourself: [on a server](deploy/README.md), or
+[on your computer](docs/development.md) to try it or change it.
 
 ## License
 
