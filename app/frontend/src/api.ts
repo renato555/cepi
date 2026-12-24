@@ -342,7 +342,7 @@ export async function copyPublicRecipe(address: string): Promise<RecipeDetail> {
 /** The user's household; someone alone is its only member. */
 export type Household = {
   /** The user comes first. `name` is the email address when CEPI has no name. */
-  members: { id: string; name: string; me: boolean }[]
+  members: { id: string; name: string; me: boolean; picture_url: string | null }[]
   /** Not answered yet. */
   invitations: { id: string; email: string; invited_by: string }[]
 }

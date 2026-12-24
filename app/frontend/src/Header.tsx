@@ -1,5 +1,6 @@
 import { Link, NavLink } from 'react-router'
 import type { User } from './api'
+import Avatar from './Avatar'
 import Brand from './Brand'
 import Icon, { type IconName } from './Icon'
 import Menu from './Menu'
@@ -35,14 +36,7 @@ export default function Header({ user, onSignOut }: Props) {
         ]}
         heading={user.name && <p className="menu-heading">{user.email}</p>}
       >
-        {user.picture_url ? (
-          // Google's avatar URLs refuse some requests that send a Referer.
-          <img className="avatar" src={user.picture_url} alt="" referrerPolicy="no-referrer" />
-        ) : (
-          <span className="avatar avatar-initial" aria-hidden="true">
-            {displayName.charAt(0).toUpperCase()}
-          </span>
-        )}
+        <Avatar name={displayName} picture={user.picture_url} />
         <span className="account-name">{displayName}</span>
         <Icon name="open" />
       </Menu>

@@ -106,6 +106,19 @@ export class GroceriesStore {
     return this.syncing
   }
 
+  /** The user is in another household now: its groceries, and none of the ticks for those from before. */
+  startOver(): Promise<void> {
+    // After what is on its way, which can still bring the ones from before.
+    void this.inTurn(async () => {
+      this.items = null
+      this.setWaiting({})
+      this.set({ usual: [], problem: null })
+    })
+    // One that waits already comes before that.
+    this.syncing = null
+    return this.sync()
+  }
+
   /** Makes a change that needs a connection, and shows the groceries that it answers with. */
   async change<T extends AllGroceries>(request: () => Promise<T>): Promise<T> {
     return this.inTurn(async () => {

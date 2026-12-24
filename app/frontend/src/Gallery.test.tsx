@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import { afterEach, expect, test, vi } from 'vitest'
 import Gallery from './Gallery'
 import type { MealLabel, RecipeCard } from './api'
+import { GroceriesContext, GroceriesStore } from './groceries-store'
 
 let nextId = 1
 
@@ -68,7 +69,9 @@ function renderGallery({ onSignedOut = () => {}, url = '/' }: { onSignedOut?: ()
           path="/"
           element={
             <>
-              <Gallery onSignedOut={onSignedOut} />
+              <GroceriesContext value={new GroceriesStore('ben')}>
+                <Gallery onSignedOut={onSignedOut} />
+              </GroceriesContext>
               <LocationProbe />
             </>
           }

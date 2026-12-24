@@ -37,8 +37,8 @@ people in the `RECIPE_PUBLISHERS` setting publish, their own recipes, in the **S
 never says whose it is, and a change to it shows at once. The landing page and an empty Recipes page show the
 newest few.
 
-People who cook together form a **household**: one invites the other's email address in Settings, and they accept
-in the app. Its members read all of each other's recipes, in one list with a switch to just one's own, and their Claudes
+People who cook together form a **household**: one invites the other's email address on the Groceries page or in
+Settings, and they accept in the app. Its members read all of each other's recipes, in one list with a switch to just one's own, and their Claudes
 read each other's preferences; changing stays with the owner. Everyone is always in exactly one household, alone at
 first (`users.household_id`), and the groceries belong to it. Whoever joins uses the household's: their own
 groceries are deleted, and the app says so before they accept; only what is usual for them, and the shop sections

@@ -92,10 +92,20 @@ def check_homes() -> None:
 
 def test_someone_alone_is_their_own_household(ana: User) -> None:
     assert signed_in_client(ana).get("/api/household").json() == {
-        "members": [{"id": str(ana.id), "name": "ana", "me": True}],
+        "members": [{"id": str(ana.id), "name": "ana", "me": True, "picture_url": None}],
         "invitations": [],
     }
     assert received(ana) == []
+
+
+def test_members_see_each_others_picture(ana: User, ben: User) -> None:
+    picture = "https://pictures.example/ben"
+    with db.new_session() as s:
+        s.execute(update(User).where(User.id == ben.id).values(picture_url=picture))
+        s.commit()
+    live_together(ana, ben)
+    members = signed_in_client(ana).get("/api/household").json()["members"]
+    assert [member["picture_url"] for member in members] == [None, picture]
 
 
 def test_an_invitation_gives_nothing_until_it_is_accepted(

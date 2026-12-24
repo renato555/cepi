@@ -2,12 +2,13 @@ import { useId, useState } from 'react'
 import {
   inviteToHousehold,
   removeMember,
-  SignedOutError,
   withdrawInvitation,
   type Household as HouseholdData,
   type Invitation,
 } from './api'
 import ConfirmDialog from './ConfirmDialog'
+import { useGroceries } from './groceries-store'
+import { SIGNED_OUT, useHouseholdChanges, type HouseholdChanges } from './household-changes'
 import { Invitations, WhatMembersSee } from './Invitations'
 
 type Member = HouseholdData['members'][number]
@@ -23,55 +24,18 @@ type Props = {
 export default function Household({ household, onChange, invitations }: Props) {
   const emailId = useId()
   const [email, setEmail] = useState('')
-  const [asking, setAsking] = useState<Member | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [problem, setProblem] = useState<string | null>(null)
-  const alone = household.members.length === 1
-
   // Stays on the page even when signed out: the preferences may have unsaved changes.
-  const signedOut = () => setProblem('You have been signed out. Sign in again and try once more.')
-
-  /** Makes one change and shows the household after it. Returns whether it worked. */
-  async function run(change: () => Promise<HouseholdData>): Promise<boolean> {
-    setBusy(true)
-    setProblem(null)
-    try {
-      onChange(await change())
-      return true
-    } catch (error) {
-      if (error instanceof SignedOutError) signedOut()
-      else setProblem(error instanceof Error ? error.message : String(error))
-      return false
-    } finally {
-      setBusy(false)
-      setAsking(null)
-    }
-  }
+  const [signedOut, setSignedOut] = useState(false)
+  const changes = useHouseholdChanges(onChange)
+  const { busy, run } = changes
+  const problem = changes.problem ?? (signedOut ? SIGNED_OUT : null)
+  const alone = household.members.length === 1
 
   return (
     <section aria-labelledby="household-heading">
       <h2 id="household-heading">Household</h2>
-      <Invitations invitations={invitations} onJoined={onChange} onSignedOut={signedOut} />
-      {!alone && (
-        <ul className="apps" aria-label="Members">
-          {household.members.map((member) => (
-            <li key={member.id}>
-              <div>
-                <strong>{member.name}</strong>
-                {member.me && ' (you)'}
-              </div>
-              <button
-                type="button"
-                aria-label={member.me ? 'Leave the household' : `Remove ${member.name}`}
-                disabled={busy}
-                onClick={() => setAsking(member)}
-              >
-                {member.me ? 'Leave' : 'Remove'}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <Invitations invitations={invitations} onJoined={onChange} onSignedOut={() => setSignedOut(true)} />
+      {!alone && <MemberList household={household} changes={changes} />}
       <p>{alone ? 'Do you cook with someone? Invite them to your household.' : 'Invite someone else:'}</p>
       <details>
         <summary>What a household shares</summary>
@@ -104,39 +68,57 @@ export default function Household({ household, onChange, invitations }: Props) {
           {problem}
         </p>
       )}
-      {household.invitations.length > 0 && (
-        <>
-          <ul className="apps" aria-label="Open invitations">
-            {household.invitations.map((invitation) => (
-              <li key={invitation.id}>
-                <div>
-                  {invitation.email}
-                  <p className="hint">Invited by {invitation.invited_by}, not answered yet</p>
-                </div>
-                <button
-                  type="button"
-                  aria-label={`Withdraw the invitation for ${invitation.email}`}
-                  disabled={busy}
-                  onClick={() => void run(() => withdrawInvitation(invitation.id))}
-                >
-                  Withdraw
-                </button>
-              </li>
-            ))}
-          </ul>
-          <p className="hint">
-            They see the invitation when they sign in to CEPI with this Google address. CEPI doesn't write to them, so
-            tell them yourself.
-          </p>
-        </>
-      )}
+      <OpenInvitations household={household} changes={changes} />
+    </section>
+  )
+}
+
+type ListProps = { household: HouseholdData; changes: HouseholdChanges }
+
+/** Everyone in the household, with a button to leave or to remove them, which asks first. */
+export function MemberList({ household, changes, onLeft }: ListProps & { onLeft?: () => void }) {
+  const { busy, run } = changes
+  const [groceries] = useGroceries()
+  const [asking, setAsking] = useState<Member | null>(null)
+  const alone = household.members.length === 1
+
+  async function remove(member: Member) {
+    const worked = await run(() => removeMember(member.id))
+    setAsking(null)
+    if (!worked || !member.me) return
+    void groceries.startOver()
+    onLeft?.()
+  }
+
+  return (
+    <>
+      <ul className="apps" aria-label="Members">
+        {household.members.map((member) => (
+          <li key={member.id}>
+            <div>
+              <strong>{member.name}</strong>
+              {member.me && ' (you)'}
+            </div>
+            {!alone && (
+              <button
+                type="button"
+                aria-label={member.me ? 'Leave the household' : `Remove ${member.name}`}
+                disabled={busy}
+                onClick={() => setAsking(member)}
+              >
+                {member.me ? 'Leave' : 'Remove'}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
       {asking && (
         <ConfirmDialog
           title={asking.me ? 'Leave the household?' : `Remove ${asking.name} from the household?`}
           confirm={asking.me ? 'Leave' : 'Remove'}
           cancel="Cancel"
           busy={busy}
-          onConfirm={() => void run(() => removeMember(asking.id))}
+          onConfirm={() => void remove(asking)}
           onCancel={() => setAsking(null)}
         >
           {asking.me ? (
@@ -154,6 +136,37 @@ export default function Household({ household, onChange, invitations }: Props) {
           )}
         </ConfirmDialog>
       )}
-    </section>
+    </>
+  )
+}
+
+/** Those the household has sent, and taking them back. */
+export function OpenInvitations({ household, changes: { busy, run } }: ListProps) {
+  if (household.invitations.length === 0) return null
+  return (
+    <>
+      <ul className="apps" aria-label="Open invitations">
+        {household.invitations.map((invitation) => (
+          <li key={invitation.id}>
+            <div>
+              {invitation.email}
+              <p className="hint">Invited by {invitation.invited_by}, not answered yet</p>
+            </div>
+            <button
+              type="button"
+              aria-label={`Withdraw the invitation for ${invitation.email}`}
+              disabled={busy}
+              onClick={() => void run(() => withdrawInvitation(invitation.id))}
+            >
+              Withdraw
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p className="hint">
+        They see the invitation when they sign in to CEPI with this Google address. CEPI doesn't write to them, so
+        tell them yourself.
+      </p>
+    </>
   )
 }

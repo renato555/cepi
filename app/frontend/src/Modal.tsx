@@ -37,6 +37,8 @@ export default function Modal({ title, className = '', busy = false, onClose, ch
       className={`modal ${className}`.trim()}
       aria-labelledby={titleId}
       onCancel={(event) => {
+        // One from a dialog that this one opened comes by here too.
+        if (event.target !== event.currentTarget) return
         event.preventDefault()
         if (!busy) onClose()
       }}

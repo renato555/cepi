@@ -74,6 +74,7 @@ class Member(BaseModel):
     id: uuid.UUID
     name: str = Field(description="Their email address when CEPI has no name.")
     me: bool
+    picture_url: str | None = Field(description="Their Google picture, if there is one.")
 
 
 class OpenInvitation(BaseModel):
@@ -95,7 +96,12 @@ class NewInvitation(BaseModel):
 
 def _household(db: Session, user: User) -> HouseholdInfo:
     members = [
-        Member(id=member.id, name=member_name(member), me=member.id == user.id)
+        Member(
+            id=member.id,
+            name=member_name(member),
+            me=member.id == user.id,
+            picture_url=member.picture_url,
+        )
         for member in _members(db, user.household_id)
     ]
     invitations = db.scalars(

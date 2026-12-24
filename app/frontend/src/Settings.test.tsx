@@ -3,6 +3,7 @@ import { createMemoryRouter, Link } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { ConnectedApp } from './api'
+import { GroceriesContext, GroceriesStore } from './groceries-store'
 import Settings from './Settings'
 
 const MCP_URL = 'https://cepi.example/mcp'
@@ -44,7 +45,11 @@ function renderSettings(onSignedOut = () => {}) {
     ],
     { initialEntries: ['/settings'] },
   )
-  return render(<RouterProvider router={router} />)
+  return render(
+    <GroceriesContext value={new GroceriesStore('ben')}>
+      <RouterProvider router={router} />
+    </GroceriesContext>,
+  )
 }
 
 const preferences = () => screen.findByRole('textbox', { name: 'Preferences' })

@@ -20,7 +20,10 @@ import {
 } from './api'
 import Combobox from './Combobox'
 import { useGroceries } from './groceries-store'
+import { useHousehold } from './household-changes'
+import HouseholdPanel from './HouseholdPanel'
 import Icon from './Icon'
+import { InvitationNotice } from './Invitations'
 import { formatAmount, parseAmount, UNITS, writeAmounts } from './line'
 import { asName } from './names'
 import { SECTION_ICONS, SECTION_NAMES } from './section-names'
@@ -46,6 +49,8 @@ type Props = {
  */
 export default function Groceries({ onSignedOut }: Props) {
   const [store, { items, usual, offline, problem: syncProblem }] = useGroceries()
+  // Without it, for example offline in the shop, only who shares the groceries is left out.
+  const { household, refresh: refreshHousehold, change: changeHousehold } = useHousehold()
   const [params, setParams] = useSearchParams()
   const part: Part = params.has('usual') ? 'usual' : 'buy'
   const [suggestions, setSuggestions] = useState<SuggestedItem[]>([])
@@ -54,6 +59,8 @@ export default function Groceries({ onSignedOut }: Props) {
   const [editing, setEditing] = useState<string | null>(null)
   // What was just added: if CEPI doesn't know where the shop has it, it asks.
   const [added, setAdded] = useState<string | null>(null)
+  // One more to load the suggestions again.
+  const [round, setRound] = useState(0)
 
   useEffect(() => {
     document.title = 'Groceries · CEPI'
@@ -65,7 +72,9 @@ export default function Groceries({ onSignedOut }: Props) {
   // Again and again while the page is open: the others change them too.
   useEffect(() => {
     const refresh = () => {
-      if (document.visibilityState === 'visible') void store.sync()
+      if (document.visibilityState !== 'visible') return
+      void store.sync()
+      void refreshHousehold()
     }
     refresh()
     const timer = setInterval(refresh, REFRESH_MS)
@@ -76,14 +85,23 @@ export default function Groceries({ onSignedOut }: Props) {
       document.removeEventListener('visibilitychange', refresh)
       window.removeEventListener('online', refresh)
     }
-  }, [store])
+  }, [store, refreshHousehold])
 
   useEffect(() => {
     // Without them, the field just suggests nothing.
     fetchGrocerySuggestions()
       .then(setSuggestions)
       .catch(() => {})
-  }, [])
+  }, [round])
+
+  /** The user is in another household: what was going on here was about the groceries from before. */
+  function forget() {
+    setProblem(null)
+    setDone(null)
+    setEditing(null)
+    setAdded(null)
+    setRound((n) => n + 1)
+  }
 
   /** Makes a change that needs a connection; returns whether it worked. */
   async function run(request: () => Promise<AllGroceries & { not_found?: string[] }>): Promise<boolean> {
@@ -160,6 +178,13 @@ export default function Groceries({ onSignedOut }: Props) {
 
   return (
     <main className="page groceries">
+      <InvitationNotice
+        onJoined={(joined) => {
+          changeHousehold(joined)
+          forget()
+        }}
+        onSignedOut={onSignedOut}
+      />
       <header className="grocery-head tinted">
         <h1>Groceries</h1>
         {items !== null && (
@@ -174,6 +199,14 @@ export default function Groceries({ onSignedOut }: Props) {
               }
             </span>
           </p>
+        )}
+        {household && (
+          <HouseholdPanel
+            household={household}
+            onChange={changeHousehold}
+            onLeft={forget}
+            onSignedOut={onSignedOut}
+          />
         )}
         <img src="/art/bag.webp" alt="" />
       </header>

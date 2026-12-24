@@ -740,6 +740,42 @@ button:disabled {
   margin-top: 0;
 }
 
+.add-member h3 {
+  margin: 0 0 0.6rem;
+  font-size: 1.2rem;
+}
+
+.tell-them {
+  display: grid;
+  gap: 1rem;
+}
+
+.tell-them h3 {
+  margin: 0;
+  outline: none;
+}
+
+.tell-them p {
+  overflow-wrap: anywhere;
+}
+
+/* A text to read, with the button below it. */
+.tell-them .copyable {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 1.1rem;
+  border-radius: 1.4rem;
+}
+
+.tell-them .copyable code {
+  font-family: inherit;
+  font-size: 1rem;
+}
+
+.tell-them .copyable button {
+  align-self: start;
+}
+
 .entry-dialog .nutrition-fields {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -1107,6 +1143,11 @@ section.empty::before {
   border-radius: var(--round);
 }
 
+.groceries > .invitation {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
 .grocery-head h1 {
   font-size: 2rem;
 }
@@ -1134,11 +1175,99 @@ section.empty::before {
   z-index: 1;
 }
 
-.grocery-head img {
+/* Who shares the list: always pale, so what is on it is always dark. */
+.household-panel {
+  --main: var(--deep);
+  --on-main: var(--pale);
+  --panel: color-mix(in oklab, var(--tint) 22%, #fff);
+  position: relative;
+  z-index: 1;
+  align-self: stretch;
+  margin-inline: -0.75rem;
+  padding: 0.9rem 1rem 1.05rem;
+  border-radius: 1.75rem;
+  background: var(--panel);
+  color: var(--deep);
+}
+
+.household-panel > p {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.household-panel > .household-title {
+  margin: 0.7rem 0 0.15rem;
+  font-size: 1.05rem;
+  font-weight: 750;
+}
+
+.household-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.household-row .button {
+  flex: none;
+  min-height: 2.75rem;
+  padding-inline: 0.9rem 1.1rem;
+  gap: 0.35rem;
+}
+
+.circles,
+.circles:hover {
+  gap: 0;
+  min-height: 2.75rem;
+  padding: 0;
+  background: none;
+}
+
+.circles .avatar {
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 2px solid var(--panel);
+  background-color: var(--main);
+  font-size: 1rem;
+}
+
+.circles .avatar + .avatar {
+  margin-left: -0.7rem;
+}
+
+.circles .avatar-more {
+  background: color-mix(in oklab, var(--deep) 18%, var(--panel));
+  color: var(--deep);
+  font-size: 0.85rem;
+}
+
+.circles .avatar-invited {
+  border: 2px dashed var(--deep);
+  background: var(--panel);
+  box-shadow: 0 0 0 2px var(--panel);
+  color: var(--deep);
+}
+
+.grocery-head img:not(.avatar) {
   position: absolute;
   right: -1rem;
   bottom: -4.5rem;
   width: 15rem;
+}
+
+/* Next to the number then, so that the panel covers only the bag's lower part. */
+.grocery-head:has(.household-panel) {
+  min-height: 0;
+}
+
+.grocery-head:has(.household-panel) img:not(.avatar) {
+  top: 5rem;
+  bottom: auto;
+  width: 11.5rem;
 }
 
 .grocery-add {
@@ -1387,9 +1516,14 @@ section.empty::before {
     margin-top: 0.4rem;
   }
 
-  .grocery-head img {
+  .grocery-head img:not(.avatar) {
     right: -0.5rem;
     bottom: -3.5rem;
+    width: 10.5rem;
+  }
+
+  .grocery-head:has(.household-panel) img:not(.avatar) {
+    top: 3.25rem;
     width: 10.5rem;
   }
 
@@ -1408,6 +1542,26 @@ section.empty::before {
     flex: 1 1 auto;
     padding-inline: 0.4rem;
     font-size: 0.95rem;
+  }
+
+  /* Four circles and the button fit next to each other. */
+  .household-panel {
+    padding-inline: 0.85rem;
+  }
+
+  .household-row .button {
+    gap: 0.3rem;
+    padding-inline: 0.75rem 0.9rem;
+    font-size: 0.95rem;
+  }
+
+  .circles .avatar {
+    width: 2.2rem;
+    height: 2.2rem;
+  }
+
+  .circles .avatar + .avatar {
+    margin-left: -0.8rem;
   }
 
   .grocery-add {

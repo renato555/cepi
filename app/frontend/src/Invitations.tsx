@@ -9,12 +9,9 @@ import {
   type Household,
   type Invitation,
 } from './api'
+import { useGroceries } from './groceries-store'
 import Modal from './Modal'
-
-const LIST = new Intl.ListFormat('en-GB', { type: 'conjunction' })
-
-/** "Ana", "Ana and Ben", "Ana, Ben and Cleo" */
-const listOf = (names: string[]) => LIST.format(names)
+import { listOf } from './names'
 
 /** What being in a household means: whoever invites and whoever is invited read the same. */
 export function WhatMembersSee() {
@@ -33,12 +30,12 @@ export function WhatMembersSee() {
 }
 
 type NoticeProps = {
-  /** Called when the user is in another household now. */
-  onJoined: () => void
+  /** Called with the household the user is in now. */
+  onJoined: (household: Household) => void
   onSignedOut: () => void
 }
 
-/** Above the recipes: who invites the user to their household. */
+/** Above the recipes and the groceries: who invites the user to their household. */
 export function InvitationNotice({ onJoined, onSignedOut }: NoticeProps) {
   const [invitations, setInvitations] = useState<Invitation[]>([])
   const [joined, setJoined] = useState<Household | null>(null)
@@ -47,7 +44,7 @@ export function InvitationNotice({ onJoined, onSignedOut }: NoticeProps) {
     let active = true
     fetchInvitations()
       .then((loaded) => active && setInvitations(loaded))
-      // The recipes are what this page is for; the list says when something is wrong.
+      // The page is for something else, and says itself when something is wrong.
       .catch(() => {})
     return () => {
       active = false
@@ -68,7 +65,7 @@ export function InvitationNotice({ onJoined, onSignedOut }: NoticeProps) {
         invitations={invitations}
         onJoined={(household) => {
           setJoined(household)
-          onJoined()
+          onJoined(household)
         }}
         onSignedOut={onSignedOut}
       />
@@ -85,6 +82,7 @@ type InvitationsProps = {
 
 /** Each invitation with a button that opens it. */
 export function Invitations({ invitations, onJoined, onSignedOut }: InvitationsProps) {
+  const [groceries] = useGroceries()
   const [answered, setAnswered] = useState<string[]>([])
   const [open, setOpen] = useState<Invitation | null>(null)
   const waiting = invitations.filter((invitation) => !answered.includes(invitation.id))
@@ -92,7 +90,9 @@ export function Invitations({ invitations, onJoined, onSignedOut }: InvitationsP
   function handleAnswered(invitation: Invitation, household: Household | null) {
     setAnswered((ids) => [...ids, invitation.id])
     setOpen(null)
-    if (household) onJoined(household)
+    if (!household) return
+    void groceries.startOver()
+    onJoined(household)
   }
 
   return (

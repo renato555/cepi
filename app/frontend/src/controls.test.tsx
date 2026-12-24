@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, expect, test, vi } from 'vitest'
 import Combobox from './Combobox'
 import Gallery from './Gallery'
+import { GroceriesContext, GroceriesStore } from './groceries-store'
 import Landing from './Landing'
 import Menu from './Menu'
 import { openMenu } from './test-menu'
@@ -89,7 +90,9 @@ test('the recipes can be searched', async () => {
   )
   render(
     <MemoryRouter>
-      <Gallery onSignedOut={() => {}} />
+      <GroceriesContext value={new GroceriesStore('ben')}>
+        <Gallery onSignedOut={() => {}} />
+      </GroceriesContext>
     </MemoryRouter>,
   )
   const search = await screen.findByLabelText('Find a recipe')
