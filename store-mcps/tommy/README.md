@@ -52,45 +52,68 @@ uv run pytest             # offline, never touches the shop
 
 ## Use it from your phone
 
-Your phone can't reach a server on your computer, so you run your own copy on Cloudflare. This needs the
-**Workers Paid plan ($5 a month)**. Normal use should stay within what it includes: about 50 hours awake
-a month, and the server sleeps after 10 idle minutes.
+Your phone can't reach a server on your computer, so you run your own copy on the internet. First put your
+Tommy token in `.env`, as above, and create your secret key. It's the password Claude sends with every
+request. If `.env` has an empty `TOMMY_MCP_KEY=` line, remove it first. In this folder:
 
-You need a Cloudflare account, [Node.js](https://nodejs.org), [Docker](https://docs.docker.com/get-started/get-docker/)
-(running), and `TOMMY_REFRESH_TOKEN` in `.env` from above. In this folder:
+```bash
+echo "TOMMY_MCP_KEY=$(openssl rand -hex 32)" >> .env
+```
 
-1. Create your secret key. It's the password Claude sends with every request:
+Then choose where it runs: on your own server or on Cloudflare.
 
-   ```bash
-   echo "TOMMY_MCP_KEY=$(openssl rand -hex 32)" >> .env
-   ```
+### On your own server
 
-2. Subscribe to Workers Paid in the Cloudflare dashboard, then install and log in:
+Any server with Docker will do. In this folder there:
+
+```bash
+docker build -t tommy-mcp .
+```
+
+```bash
+docker run -d --name tommy-mcp --restart unless-stopped --env-file .env -p 127.0.0.1:8080:8080 tommy-mcp
+```
+
+Only the server itself can reach it now. Put something in front that adds HTTPS, such as
+[Caddy](https://caddyserver.com/docs/quick-starts/reverse-proxy), and passes requests on to port 8080. Your
+address is then `https://<domain>/mcp`. If CEPI runs there too, its web server can do that: see
+[deploy/README.md](../../deploy/README.md#the-konzum-mcp).
+
+### On Cloudflare
+
+This needs the **Workers Paid plan ($5 a month)**. Normal use should stay within what it includes: about 50
+hours awake a month, and the server sleeps after 10 idle minutes.
+
+You need a Cloudflare account, [Node.js](https://nodejs.org) and
+[Docker](https://docs.docker.com/get-started/get-docker/) (running). In this folder:
+
+1. Subscribe to Workers Paid in the Cloudflare dashboard, then install and log in:
 
    ```bash
    npm install
    npx wrangler login
    ```
 
-3. Deploy. This uploads the server, with the values from `.env` stored as encrypted secrets:
+2. Deploy. This uploads the server, with the values from `.env` stored as encrypted secrets:
 
    ```bash
    npm run deploy
    ```
 
-   It prints your address, like `https://tommy-mcp.<you>.workers.dev`. The first time, give it a few
-   minutes to come up.
+   It prints your address, like `https://tommy-mcp.<you>.workers.dev`; connect it with `/mcp` at the end. The
+   first time, give it a few minutes to come up.
 
-4. On claude.ai, open the connectors page and choose **+ Add → Add custom connector**:
-   - **URL:** your address with `/mcp` at the end
-   - **Sign-in method:** API key, and paste the part of `.env` after `TOMMY_MCP_KEY=`
-   - **Send as:** `Authorization: Bearer`
+The first request after a break takes a few seconds longer while the server wakes up. After a change in `.env`,
+run `npm run deploy` again. `npx wrangler delete` removes the server.
 
-The connector then works in the Claude phone app too. The first request after a break takes a few seconds
-longer while the server wakes up.
+### Connect it to Claude
 
-**New token, store or key?** Change `.env` and run `npm run deploy` again. For a new key, also remove the
-connector in Claude and add it again. **Done with it?** `npx wrangler delete` removes the server.
+On claude.ai, open the connectors page and choose **+ Add → Add custom connector**:
+- **URL:** your address, with `/mcp` at the end
+- **Sign-in method:** API key, and paste the part of `.env` after `TOMMY_MCP_KEY=`
+- **Send as:** `Authorization: Bearer`
+
+The connector then works in the Claude phone app too. For a new key, remove the connector and add it again.
 
 ## Please keep it personal
 

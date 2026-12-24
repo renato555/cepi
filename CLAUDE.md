@@ -197,6 +197,7 @@ cepi/
 ├── deploy/                         # Production: compose file, Caddyfile, README.md with the steps
 ├── docs/plans/                     # Epic plans (specs + tasks), one file per epic
 ├── store-mcps/                     # Store MCP servers (Konzum, Tommy)
+├── README.md                       # For people: what CEPI is, how to run and host it
 └── CLAUDE.md
 ```
 

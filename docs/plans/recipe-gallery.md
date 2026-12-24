@@ -373,7 +373,7 @@ main checkout. Automated tests never need it.
     3 notes. The throwaway user and its recipes were deleted again (the database is empty).
   - **Left for the user:** after your first Google sign-in in this environment, import your recipes
     (from the worktree root; use the email you sign in with):
-    `cd app/backend && uv run cepi import-recipes /home/rjurisic/Desktop/github/cepi/recipes --owner <your Gmail address>`
+    `cd app/backend && uv run cepi import-recipes <main checkout>/recipes --owner <your Gmail address>`
 
 ### T3 — Gallery page
 
