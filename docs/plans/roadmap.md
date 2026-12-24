@@ -11,7 +11,7 @@ them. Brainstormed 2026-12-19.
 | 3 | recipe-editor | Edit and delete recipes in a form, structured ingredient fields included; photo upload; the recipe API, creating included, that the MCP reuses (done) | 2 |
 | 4 | cepi-mcp | MCP behind Google sign-in: search, get, create (the only way to add one), update recipes; preferences text; a Settings page; used from Claude Code (done) | 3 |
 | 5 | recipe-sharing | Share a recipe with a person or by a public link, read-only; save a copy; a unique ID in every recipe's address (done) | 4 |
-| 6 | hosting | Last, after 17 and 18. CEPI on a public HTTPS address, and with it the MCP in the claude.ai and phone apps, and share links that open anywhere | 4 |
+| 6 | hosting | Last, after 17 to 19. CEPI on a public HTTPS address, and with it the MCP in the claude.ai and phone apps, and share links that open anywhere | 4 |
 | 7 | recipe-photos | "Generate photo" for recipes without one, in the app and as an MCP tool (Gemini, 30 a month per person; done) | 3 |
 | 8 | households | Invite by email address; members read each other's recipes in one list, and their Claudes each other's preferences; pantry, plans and shopping list belong to the household (done) | 5 |
 | 9 | pantry | Items the household has at home: in stock, low or out, in the fridge, freezer or cupboard; a page in the app, and Claude reads and updates it (done) | 8 |
@@ -23,7 +23,8 @@ them. Brainstormed 2026-12-19.
 | 15 | recipe-filters | The meals a recipe suits; filters on the Recipes page (meal, quick, light, high protein) and in Claude's search; recipes for the chosen meal when planning (done) | 10, 12 |
 | 16 | form-suggestions | Fields that suggest as soon as someone is in them: the food log (planned meals, earlier entries, recipes, with photos), items to buy (what the coming days need) and their unit (done) | 11, 12, 15 |
 | 17 | restock | Usual items; a weekly order with Claude: which of them are out, a few meals without days, deals, the cart; what was left out of a recipe is remembered; the MCP's instructions and the visitors' page lead with this. Its first step removed the meal plan, the food log and the targets, its last one what is at home (all built 2026-12-24; what a real weekly order shows can still change it) | 13, 14 |
-| 18 | video | A new video for the visitors' page, once the app is finished; the first one was removed on 2026-12-23 | 17 |
+| 18 | explore | Public recipes on the Recipes page that anyone can read and save a copy of, published by who runs CEPI; a landing page about cooking what you like and the groceries for it, instead of a planned week (built 2026-12-24) | 5, 17 |
+| 19 | video | A new video for the visitors' page, once the app is finished; the first one was removed on 2026-12-23 | 18 |
 
 Photos (7) can go anywhere after 3. Households (8) came right before pantry and meal plans, so those
 are household-owned from the start. Simplify (13) replaces parts of 5, 8, 9, 10 and 11: their plans say what was
@@ -52,6 +53,8 @@ built then, the decisions below what holds now.
 - **A recipe belongs to one person, always** (2026-12-22). Its owner's household reads it, and anyone
   with its public link; they keep a copy of their own to change. A household doesn't take recipes over. There is
   no sharing by email address (simplify).
+- **Only who runs CEPI publishes recipes** (2026-12-24, explore). Anyone else publishing would need someone to look at
+  what they put there. The public ones have no page of their own: they are a choice on the Recipes page. Accounts aren't filled with recipes either; people save copies.
 - **Households own the groceries.** They belong to a household and
   everyone in it edits them; its members read each other's recipes and save copies. A person's
   preferences text stays personal: only they change it, and the household's Claudes

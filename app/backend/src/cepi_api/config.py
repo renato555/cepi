@@ -15,6 +15,10 @@ WORKTREE_ROOT = Path(__file__).resolve().parents[4]
 DEV_ENV_FILE = WORKTREE_ROOT / ".dev" / "env"
 
 
+def _emails(listed: str) -> frozenset[str]:
+    return frozenset(e.strip().lower() for e in listed.split(",") if e.strip())
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=DEV_ENV_FILE, extra="ignore")
 
@@ -32,6 +36,8 @@ class Settings(BaseSettings):
     google_client_secret: str = ""
     # Comma-separated emails that may sign in, case-insensitive. Empty means nobody.
     allowed_emails: str = ""
+    # Comma-separated emails of who may publish recipes (`public`). Empty means nobody.
+    recipe_publishers: str = ""
     # Signs the short-lived OAuth `state` cookie.
     session_secret: str = ""
 
@@ -44,7 +50,10 @@ class Settings(BaseSettings):
 
     @property
     def allowed_email_set(self) -> frozenset[str]:
-        return frozenset(e.strip().lower() for e in self.allowed_emails.split(",") if e.strip())
+        return _emails(self.allowed_emails)
+
+    def may_publish(self, email: str) -> bool:
+        return email.lower() in _emails(self.recipe_publishers)
 
     @property
     def google_configured(self) -> bool:

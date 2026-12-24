@@ -229,6 +229,8 @@ class Recipe(NutritionColumns, Base):
     meals: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list, server_default=text("'{}'"))
     # The ingredient lines or the servings changed after the nutrition was last set or confirmed.
     nutrition_outdated: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Since when it is public, for anyone to read (`public`); empty when it isn't.
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # One more with every save of the content; the photo isn't part of it.
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -164,7 +164,7 @@ function OwnerActions({ recipe, onSignedOut }: { recipe: Recipe } & Props) {
 }
 
 type RecipeViewProps = {
-  recipe: RecipeInFull
+  recipe: Omit<RecipeInFull, 'owner_name'>
   /** Whose it is, when it is someone else's and CEPI has their name. */
   ownerLine: string | null
   /** Whether the reader can change it. */

@@ -101,10 +101,14 @@ test('the recipes can be searched', async () => {
   expect(screen.getByText(/No recipe has “cake”/)).toBeInTheDocument()
 })
 
-test('the landing page shows the dish of each day', () => {
-  render(<Landing error={null} />)
-  expect(screen.getByRole('status')).toHaveTextContent('Tuesday: Shakshuka with feta 25 min')
-  fireEvent.click(screen.getByRole('button', { name: /^Friday/ }))
-  expect(screen.getByRole('button', { name: /^Friday/ })).toHaveAttribute('aria-pressed', 'true')
-  expect(screen.getByRole('status')).toHaveTextContent('Friday: Salmon with orange and fennel')
+test('the landing page shows the dish someone feels like', () => {
+  render(
+    <MemoryRouter>
+      <Landing error={null} />
+    </MemoryRouter>,
+  )
+  expect(screen.getByRole('status')).toHaveTextContent('Shakshuka with feta 25 min')
+  fireEvent.click(screen.getByRole('button', { name: /^Orange/ }))
+  expect(screen.getByRole('button', { name: /^Orange/ })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('status')).toHaveTextContent('Salmon with orange and fennel')
 })

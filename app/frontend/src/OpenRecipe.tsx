@@ -1,30 +1,39 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { useParams } from 'react-router'
-import { copyPublicRecipe, fetchPublicRecipe, NotFoundError, type RecipeInFull } from './api'
+import { NotFoundError, type MealLabel, type RecipeInFull } from './api'
 import { RecipeView } from './RecipeDetail'
-import SaveCopy from './SaveCopy'
+
+type Readable = Omit<RecipeInFull, 'owner_name'> & { owner_name?: string | null; meals?: MealLabel[] }
 
 type Load =
   | { kind: 'loading' }
   | { kind: 'not-found' }
   | { kind: 'error'; message: string }
-  | { kind: 'loaded'; recipe: RecipeInFull }
+  | { kind: 'loaded'; recipe: Readable }
 
 type Props = {
-  token: string
+  /** What `fetchIt` finds it by. */
+  which: string
+  /** Always the same function: the recipe is loaded again when it changes. */
+  fetchIt: (which: string) => Promise<Readable>
+  ownerLine: (recipe: Readable) => string | null
+  /** Why there may be nothing. */
+  notFound: string
   /** Something to say above the recipe, such as why signing in didn't work. */
   notice?: string | null
+  /** Above everything. */
+  top?: ReactNode
   /** What the reader can do with it. */
   children: ReactNode
 }
 
-/** `/shared/:token`: a recipe behind its public link, for anyone. Works outside the router too. */
-export default function PublicRecipe({ token, notice, children }: Props) {
+/** The page of a recipe that anyone can read. */
+export default function OpenRecipe({ which, fetchIt, ownerLine, notFound, notice, top, children }: Props) {
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
 
   useEffect(() => {
+    window.scrollTo(0, 0)
     let active = true
-    fetchPublicRecipe(token)
+    fetchIt(which)
       .then((recipe) => active && setLoad({ kind: 'loaded', recipe }))
       .catch((error: unknown) => {
         if (!active) return
@@ -34,7 +43,7 @@ export default function PublicRecipe({ token, notice, children }: Props) {
     return () => {
       active = false
     }
-  }, [token])
+  }, [which, fetchIt])
 
   const title = load.kind === 'loaded' ? load.recipe.title : null
   useEffect(() => {
@@ -47,7 +56,7 @@ export default function PublicRecipe({ token, notice, children }: Props) {
 
   return (
     <main className="page">
-      <meta name="robots" content="noindex" />
+      {top}
       {notice && (
         <p role="alert" className="notice">
           {notice}
@@ -58,24 +67,14 @@ export default function PublicRecipe({ token, notice, children }: Props) {
       {load.kind === 'not-found' && (
         <section className="empty">
           <h2>Recipe not found</h2>
-          <p>This link doesn't work, or it has been turned off.</p>
+          <p>{notFound}</p>
         </section>
       )}
       {load.kind === 'loaded' && (
-        <RecipeView recipe={load.recipe} ownerLine={load.recipe.owner_name && `Shared by ${load.recipe.owner_name}`}>
+        <RecipeView recipe={load.recipe} ownerLine={ownerLine(load.recipe)} meals={load.recipe.meals}>
           {children}
         </RecipeView>
       )}
     </main>
-  )
-}
-
-/** The same page for someone who is signed in: they can save a copy at once. */
-export function PublicRecipePage({ onSignedOut }: { onSignedOut: () => void }) {
-  const { token = '' } = useParams()
-  return (
-    <PublicRecipe key={token} token={token}>
-      <SaveCopy save={() => copyPublicRecipe(token)} onSignedOut={onSignedOut} />
-    </PublicRecipe>
   )
 }

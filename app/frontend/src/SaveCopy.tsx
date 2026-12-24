@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { NotFoundError, recipePage, SignedOutError, type RecipeDetail } from './api'
+import { NotFoundError, recipePage, SignedOutError, signInUrl, type RecipeDetail } from './api'
 
 type Props = {
   save: () => Promise<RecipeDetail>
@@ -33,5 +33,14 @@ export default function SaveCopy({ save, onSignedOut }: Props) {
       </button>
       {error && <p role="alert">Not saved: {error}</p>}
     </>
+  )
+}
+
+/** For someone who isn't signed in: it comes back to the recipe. */
+export function SignInToSave() {
+  return (
+    <a className="button-quiet" href={signInUrl()}>
+      Sign in to save a copy
+    </a>
   )
 }

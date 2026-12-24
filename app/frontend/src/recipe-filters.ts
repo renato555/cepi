@@ -1,6 +1,6 @@
 // The filters on the Recipes page: what each asks of a recipe, and how they are written in the address.
 
-import { MEAL_LABELS, type MealLabel, type RecipeCard } from './api'
+import { MEAL_LABELS, type PublicCard, type MealLabel } from './api'
 
 /** What a recipe may lack, so that a filter can't say whether it fits. */
 type Lacking = 'meals' | 'nutrition'
@@ -11,7 +11,7 @@ type NumberFilter = {
   name: string
   limit: string
   /** Null when the recipe doesn't say. */
-  fits: (recipe: RecipeCard) => boolean | null
+  fits: (recipe: PublicCard) => boolean | null
 }
 
 /** They follow from a recipe's numbers; the limits are the same for everyone. */
@@ -68,18 +68,18 @@ export function withoutFilters(params: URLSearchParams): URLSearchParams {
   return changed
 }
 
-export type Filtered = {
-  shown: RecipeCard[]
+export type Filtered<Card> = {
+  shown: Card[]
   /** Those that may fit, but lack what a filter asks about. */
-  unknown: RecipeCard[]
+  unknown: Card[]
   /** What they lack. */
   lacking: Lacking[]
 }
 
 /** A recipe has to match every filter. One that fails any of them is out, whatever else it lacks. */
-export function applyFilters(recipes: RecipeCard[], { meal, numbers }: Filters): Filtered {
-  const shown: RecipeCard[] = []
-  const unknown: RecipeCard[] = []
+export function applyFilters<Card extends PublicCard>(recipes: Card[], { meal, numbers }: Filters): Filtered<Card> {
+  const shown: Card[] = []
+  const unknown: Card[] = []
   const lacking = new Set<Lacking>()
   for (const recipe of recipes) {
     const mealFits = meal === null || (recipe.meals.length === 0 ? null : recipe.meals.includes(meal))

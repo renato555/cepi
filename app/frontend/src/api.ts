@@ -36,9 +36,8 @@ export type RecipeNutrition = Nutrition & {
   outdated: boolean
 }
 
-/** One recipe as the gallery shows it. Times read like "1 hr 15 min". */
-export type RecipeCard = {
-  id: string
+/** What every card of a recipe says. Times read like "1 hr 15 min". */
+export type PublicCard = {
   /** The last part of its page's address (`recipePage`). */
   address: string
   title: string
@@ -56,6 +55,11 @@ export type RecipeCard = {
   image_url: string | null
   /** Null when the recipe has none. */
   nutrition: RecipeNutrition | null
+}
+
+/** One recipe as the gallery shows it. */
+export type RecipeCard = PublicCard & {
+  id: string
   mine: boolean
   /** Whose recipe it is; their email address when CEPI has no name. */
   owner_name: string
@@ -285,6 +289,8 @@ export async function fetchIngredientItems(): Promise<string[]> {
 export type Sharing = {
   /** The public link; null while it is off. */
   link: string | null
+  /** Whether it is a public recipe; null for who can't publish. */
+  public: boolean | null
 }
 
 const sharing = async (method: string, id: string, path = ''): Promise<Sharing> =>
@@ -293,20 +299,42 @@ const sharing = async (method: string, id: string, path = ''): Promise<Sharing> 
 export const fetchSharing = (id: string) => sharing('GET', id)
 export const turnLinkOn = (id: string) => sharing('POST', id, '/link')
 export const turnLinkOff = (id: string) => sharing('DELETE', id, '/link')
+export const publish = (id: string) => sharing('PUT', id, '/public')
+export const unpublish = (id: string) => sharing('DELETE', id, '/public')
 
 /** Saves a recipe of someone else that the user can read as their own; returns the copy. */
 export async function copyRecipe(id: string): Promise<RecipeDetail> {
   return (await send('POST', `/api/recipes/${id}/copy`)).json()
 }
 
-const publicUrl = (token: string) => `/api/shared/${encodeURIComponent(token)}`
+const sharedUrl = (token: string) => `/api/shared/${encodeURIComponent(token)}`
 
 /** The recipe behind a public link; nobody needs to be signed in. */
-export const fetchPublicRecipe = (token: string) => load<RecipeInFull>(publicUrl(token))
+export const fetchSharedRecipe = (token: string) => load<RecipeInFull>(sharedUrl(token))
 
 /** Saves the recipe behind a public link as the signed-in user's own; returns the copy. */
-export async function copyPublicRecipe(token: string): Promise<RecipeDetail> {
-  return (await send('POST', `${publicUrl(token)}/copy`)).json()
+export async function copySharedRecipe(token: string): Promise<RecipeDetail> {
+  return (await send('POST', `${sharedUrl(token)}/copy`)).json()
+}
+
+// --- public recipes, for anyone -------------------------------------------------------------------
+
+/** What it says doesn't include whose it is. */
+export type PublicRecipe = Omit<RecipeInFull, 'owner_name'> & { address: string; meals: MealLabel[] }
+
+export const publicPage = (address: string) => `/recipes/public/${encodeURIComponent(address)}`
+const publicUrl = (address: string) => `/api/public/${encodeURIComponent(address)}`
+
+/** The list of them on the Recipes page. */
+export const PUBLIC_LIST = '/recipes?public'
+
+/** The newest published first. */
+export const fetchPublic = () => load<PublicCard[]>('/api/public')
+export const fetchPublicRecipe = (address: string) => load<PublicRecipe>(publicUrl(address))
+
+/** Saves it as the signed-in user's own; returns the copy. */
+export async function copyPublicRecipe(address: string): Promise<RecipeDetail> {
+  return (await send('POST', `${publicUrl(address)}/copy`)).json()
 }
 
 // --- household ------------------------------------------------------------------------------------

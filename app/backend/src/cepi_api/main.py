@@ -16,6 +16,7 @@ from cepi_api import (
     households,
     mcp_server,
     preferences,
+    public,
     recipes,
     sharing,
 )
@@ -41,6 +42,7 @@ app = FastAPI(title="CEPI API", lifespan=lifespan)
 app.include_router(auth.router)
 app.include_router(recipes.router)
 app.include_router(sharing.router)
+app.include_router(public.router)
 app.include_router(households.router)
 app.include_router(groceries.router)
 app.include_router(grocery_needs.router)

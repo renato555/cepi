@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react'
 import {
   fetchSharing,
   NotFoundError,
+  publish,
   SignedOutError,
   turnLinkOff,
   turnLinkOn,
+  unpublish,
   type RecipeDetail,
   type Sharing,
 } from './api'
@@ -85,6 +87,20 @@ export default function ShareDialog({ recipe, onClose, onSignedOut }: Props) {
             Create a link
           </button>
         </>
+      )}
+      {sharing && sharing.public !== null && (
+        <label className="check share-public">
+          <input
+            type="checkbox"
+            checked={sharing.public}
+            disabled={busy}
+            onChange={({ target }) => void run(() => (target.checked ? publish : unpublish)(recipe.id))}
+          />
+          <span>
+            Make it public
+            <span className="hint"> Anyone finds it under Public on the Recipes page, notes included, without your name.</span>
+          </span>
+        </label>
       )}
       <div className="dialog-actions">
         <button type="button" onClick={onClose}>

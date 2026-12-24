@@ -25,12 +25,20 @@ detail page) and is where they are corrected, shared and deleted: **Edit**, **Sh
 recipe's page. It has no way to add one; that is what the CEPI MCP is for.
 
 A recipe belongs to one person, and only they change it. Their household reads it, and with **Share** anyone
-can, by a public link that can be turned off. A reader who is signed in can **save a copy**, which is their own
-recipe from then on. Every way to read a recipe or its photo goes through `can_read` in `cepi_api/recipes.py` or
-a link's token in `cepi_api/sharing.py`.
+can, by a public link that can be turned off. A reader who is signed in can **save a copy**, which is their
+own recipe from then on. Every way to read a recipe or its photo goes through `can_read` in
+`cepi_api/recipes.py`, a link's token in `cepi_api/sharing.py`, or being public.
+
+**Public recipes** (`cepi_api/public.py`) are those that anyone can read, signed in or not, and save a copy
+of. They are how people see what is possible; new accounts start empty, because Claude takes what is in them
+as their taste. They are on the same Recipes page: a switch shows the household's, just one's own (the same
+for someone who lives alone) or the public ones (`/recipes?public`, which visitors can open too). Only the
+people in the `RECIPE_PUBLISHERS` setting publish, their own recipes, in the **Share** dialog. A public recipe
+never says whose it is, and a change to it shows at once. The landing page and an empty Recipes page show the
+newest few.
 
 People who cook together form a **household**: one invites the other's email address in Settings, and they accept
-in the app. Its members read all of each other's recipes, in one list with a "just mine" filter, and their Claudes
+in the app. Its members read all of each other's recipes, in one list with a switch to just one's own, and their Claudes
 read each other's preferences; changing stays with the owner. Everyone is always in exactly one household, alone at
 first (`users.household_id`), and the groceries belong to it. Whoever joins uses the household's: their own
 groceries are deleted, and the app says so before they accept; only what is usual for them, and the shop sections
@@ -189,7 +197,7 @@ one per epic on branch `epic/<slug>`. The `/dev-start` skill runs and manages th
 does the work and keeps a git-ignored registry in `.dev/environments.json`.
 
 - `/dev-start` starts the stack in the current worktree (also applies new dependencies and migrations).
-- Secrets (Google OAuth client, `ALLOWED_EMAILS`, `GEMINI_API_KEY`) go in the git-ignored
+- Secrets (Google OAuth client, `ALLOWED_EMAILS`, `RECIPE_PUBLISHERS`, `GEMINI_API_KEY`) go in the git-ignored
   `.dev/secrets.env` of the main checkout; `/dev-start` copies them into each environment's `.dev/env`.
   Never commit them. Tests fake Google and Gemini and don't need them.
 - `/dev-start create|list|start|stop|logs|delete <name>` manages environments, usually from one

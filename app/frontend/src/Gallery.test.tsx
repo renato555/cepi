@@ -94,7 +94,7 @@ test('shows a card per recipe with photo, title, description and total time', as
   expect(screen.getByText('4 recipes')).toBeInTheDocument()
   // Someone alone sees nothing of households.
   expect(screen.queryByText(/^From/)).not.toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Just mine' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Household' })).not.toBeInTheDocument()
 
   const card = screen.getByRole('heading', { name: 'Creamy Garlic Prawn Linguine' }).closest('article')!
   expect(card.querySelector('img')).toHaveAttribute('src', RECIPES[0].image_url)
@@ -213,9 +213,9 @@ test('filters combine with each other, the search and Just mine; one meal at a t
   await openDishes()
   toggle('Breakfast', /^High protein/)
   expect(shownTitles()).toEqual(['Omelette', 'Skyr'])
-  toggle('Just mine')
+  toggle('Mine')
   expect(shownTitles()).toEqual(['Skyr'])
-  toggle("Everyone's")
+  toggle('Household')
   toggle('Dinner')
   expect(filter('Breakfast')).toHaveAttribute('aria-pressed', 'false')
   expect(shownTitles()).toEqual(['Curry', 'Omelette'])
@@ -229,12 +229,12 @@ test('filters combine with each other, the search and Just mine; one meal at a t
 
 test('the filters are still on after opening a recipe and going back', async () => {
   await openDishes()
-  toggle('Breakfast', /^Light/, 'Just mine')
+  toggle('Breakfast', /^Light/, 'Mine')
   fireEvent.click(screen.getByRole('link', { name: 'Skyr' }))
   expect(currentUrl()).toBe('/recipes/skyr')
   fireEvent.click(screen.getByRole('button', { name: 'Back' }))
   expect(await screen.findAllByRole('article')).toHaveLength(2)
-  for (const name of ['Breakfast', /^Light/, 'Just mine']) expect(filter(name)).toHaveAttribute('aria-pressed', 'true')
+  for (const name of ['Breakfast', /^Light/, 'Mine']) expect(filter(name)).toHaveAttribute('aria-pressed', 'true')
 })
 
 test('an address can carry the filters; a meal it makes up is none', async () => {
@@ -276,7 +276,7 @@ test('outdated nutrition counts with the values it has', async () => {
 
 test('when nothing matches, the page says so and clears the filters, but not Just mine', async () => {
   await openDishes()
-  toggle('Just mine', 'Lunch', /^Quick/)
+  toggle('Mine', 'Lunch', /^Quick/)
   expect(screen.getByRole('heading', { name: 'No recipe matches' })).toBeInTheDocument()
   expect(screen.getByText('0 recipes')).toBeInTheDocument()
   toggle('Clear filters')

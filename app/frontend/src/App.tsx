@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { createBrowserRouter, Link, Navigate, Outlet } from 'react-router'
+import { createBrowserRouter, Link, Navigate, Outlet, useLocation, useSearchParams } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
-import { authErrorMessage, fetchMe, signInUrl, signOut, type User } from './api'
+import { authErrorMessage, fetchMe, PUBLIC_LIST, signInUrl, signOut, type User } from './api'
 import Brand from './Brand'
 import ConnectApp from './ConnectApp'
 import Gallery from './Gallery'
@@ -11,10 +11,11 @@ import Header from './Header'
 import Landing from './Landing'
 import { UnsavedChanges } from './leave-warning'
 import LeaveQuestion from './LeaveQuestion'
-import PublicRecipe, { PublicRecipePage } from './PublicRecipe'
+import PublicRecipes, { PublicRecipe } from './PublicRecipes'
 import RecipeDetail from './RecipeDetail'
 import { EditRecipe } from './RecipeForm'
 import Settings from './Settings'
+import SharedRecipe from './SharedRecipe'
 
 type State =
   | { kind: 'loading' }
@@ -63,10 +64,8 @@ export default function App() {
   switch (state.kind) {
     case 'loading':
       return null
-    case 'signed-out': {
-      const token = publicToken()
-      return token === null ? <Landing error={authError} /> : <SignedOutReader token={token} authError={authError} />
-    }
+    case 'signed-out':
+      return <Visitor authError={authError} />
     case 'signed-in':
       return <SignedIn user={state.user} onSignOut={handleSignOut} onSignedOut={handleSignedOut} />
     case 'error':
@@ -79,24 +78,61 @@ export default function App() {
   }
 }
 
-/** The token when the page that is open is a recipe's public link, which needs no signing in. */
-function publicToken(): string | null {
-  return /^\/shared\/([\w-]+)\/?$/.exec(window.location.pathname)?.[1] ?? null
+/** The pages for someone who isn't signed in. Any other address shows what CEPI is, and signing in leads there. */
+function Visitor({ authError }: { authError: string | null }) {
+  const [router] = useState(() =>
+    createBrowserRouter([
+      {
+        element: <VisitorLayout />,
+        children: [
+          { path: '/recipes', element: <VisitorRecipes authError={authError} /> },
+          { path: '/recipes/public/:address', element: <PublicRecipe notice={authError} /> },
+          { path: '/shared/:token', element: <SharedRecipe notice={authError} /> },
+          { path: '*', element: <Landing error={authError} /> },
+        ],
+      },
+    ]),
+  )
+  return <RouterProvider router={router} />
 }
 
-function SignedOutReader({ token, authError }: { token: string; authError: string | null }) {
+/** The public recipes, at the address they also have when signed in. */
+function VisitorRecipes({ authError }: { authError: string | null }) {
+  const [params] = useSearchParams()
+  if (!params.has('public')) return <Landing error={authError} />
+  return (
+    <main className="page gallery">
+      {authError && (
+        <p role="alert" className="notice">
+          {authError}
+        </p>
+      )}
+      <h1>Recipes</h1>
+      <PublicRecipes />
+    </main>
+  )
+}
+
+function VisitorLayout() {
+  // Read on every page, also so that signing in comes back to the one that is open.
+  const { pathname, search } = useLocation()
+  const onList = pathname === '/recipes' && new URLSearchParams(search).has('public')
   return (
     <>
       <header className="site-header visitor">
-        <a className="brand" href="/">
+        <Link className="brand" to="/">
           <Brand />
+        </Link>
+        <nav className="visitor-nav" aria-label="Pages">
+          <Link to={PUBLIC_LIST} aria-current={onList || pathname.startsWith('/recipes/public/') ? 'page' : undefined}>
+            Recipes
+          </Link>
+        </nav>
+        <a className="button" href={signInUrl()}>
+          Sign in
         </a>
       </header>
-      <PublicRecipe token={token} notice={authError}>
-        <a className="button-quiet" href={signInUrl()}>
-          Sign in to save a copy
-        </a>
-      </PublicRecipe>
+      <Outlet />
     </>
   )
 }
@@ -120,7 +156,8 @@ function SignedIn({ user, onSignOut, onSignedOut }: SignedInProps) {
           { path: '/recipes', element: <Gallery onSignedOut={onSignedOut} /> },
           { path: '/recipes/:address', element: <RecipeDetail onSignedOut={onSignedOut} /> },
           { path: '/recipes/:address/edit', element: <EditRecipe onSignedOut={onSignedOut} /> },
-          { path: '/shared/:token', element: <PublicRecipePage onSignedOut={onSignedOut} /> },
+          { path: '/shared/:token', element: <SharedRecipe onSignedOut={onSignedOut} /> },
+          { path: '/recipes/public/:address', element: <PublicRecipe onSignedOut={onSignedOut} /> },
           { path: '/groceries', element: <Groceries onSignedOut={onSignedOut} /> },
           { path: '/settings', element: <Settings onSignedOut={onSignedOut} /> },
           { path: '/connect', element: <ConnectApp user={user} onSignedOut={onSignedOut} /> },

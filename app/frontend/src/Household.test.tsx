@@ -75,9 +75,9 @@ test("the list has the household's recipes with the others' names, and can show 
   expect(await screen.findAllByRole('article')).toHaveLength(2)
   expect(within(screen.getByRole('link', { name: 'Curry' }).closest('article')!).getByText('From Ana')).toBeInTheDocument()
   expect(screen.queryByText('From Ben')).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: "Everyone's" })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('button', { name: "Household" })).toHaveAttribute('aria-pressed', 'true')
 
-  fireEvent.click(screen.getByRole('button', { name: 'Just mine' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Mine' }))
   expect(titles()).toEqual(['Soup'])
   expect(screen.getByText('1 recipe')).toBeInTheDocument()
 
@@ -86,14 +86,14 @@ test("the list has the household's recipes with the others' names, and can show 
   fireEvent.click(await screen.findByRole('link', { name: 'Back' }))
   await waitFor(() => expect(titles()).toEqual(['Soup']))
 
-  fireEvent.click(screen.getByRole('button', { name: "Everyone's" }))
+  fireEvent.click(screen.getByRole('button', { name: "Household" }))
   expect(titles()).toEqual(['Curry', 'Soup'])
 })
 
 test('just mine without any own recipe says so', async () => {
   fakeApi({ 'GET /api/recipes': [CURRY] })
   open('/recipes')
-  fireEvent.click(await screen.findByRole('button', { name: 'Just mine' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Mine' }))
   expect(screen.getByRole('heading', { name: 'No recipes of your own yet' })).toBeInTheDocument()
   expect(screen.queryByRole('article')).not.toBeInTheDocument()
 })

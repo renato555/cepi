@@ -1,25 +1,19 @@
 import { useState } from 'react'
-import { signInUrl } from './api'
-import Brand from './Brand'
-import { SAMPLE_GROCERIES, SAMPLE_WEEK } from './sample-week'
+import { Link } from 'react-router'
+import { PUBLIC_LIST, signInUrl } from './api'
+import PublicSample from './PublicSample'
+import { SAMPLE_DISHES, SAMPLE_GROCERIES } from './sample-dishes'
 import { useAppTint, useTint, weekdayTint } from './tint'
 
-const dishPhoto = (index: number) => `/art/dish-${SAMPLE_WEEK[index].produce}.webp`
+const dishPhoto = (index: number) => `/art/dish-${SAMPLE_DISHES[index].photo}.webp`
 
 /** What a signed-out visitor sees. A plain link: the backend redirects on to Google. */
 export default function Landing({ error }: { error: string | null }) {
-  // Tomorrow's dinner is what people wonder about; any day would do.
   const [chosen, setChosen] = useState(1)
-  const { day, dish, time, protein } = SAMPLE_WEEK[chosen]
+  const { dish, time, protein } = SAMPLE_DISHES[chosen]
   useAppTint(useTint(dishPhoto(chosen), weekdayTint(chosen)))
   return (
     <div className="landing">
-      <header className="site-header visitor">
-        <Brand />
-        <a className="button" href={signInUrl()}>
-          Sign in
-        </a>
-      </header>
       <main>
         <section className="landing-hero tinted">
           <img key={chosen} className="landing-photo" src={dishPhoto(chosen)} alt="" />
@@ -29,31 +23,35 @@ export default function Landing({ error }: { error: string | null }) {
                 {error}
               </p>
             )}
-            <h1>Every day has a dinner</h1>
+            <h1>Cook what you like</h1>
             <p className="landing-lead">
-              CEPI remembers the recipes you like and what you always buy. Stock up once a week with Claude, then decide
-              each day what to cook.
+              CEPI keeps your recipes and what you always buy. Tell Claude what you feel like, and the groceries for it
+              are on your list in a few minutes.
             </p>
-            <a className="button" href={signInUrl()}>
-              Sign in with Google
-            </a>
+            <div className="landing-actions">
+              <a className="button" href={signInUrl()}>
+                Sign in with Google
+              </a>
+              <Link className="button-quiet" to={PUBLIC_LIST}>
+                Browse recipes
+              </Link>
+            </div>
           </div>
-          <div className="landing-days" role="group" aria-label="A sample week">
-            {SAMPLE_WEEK.map((each, index) => (
+          <div className="landing-dishes" role="group" aria-label="What do you feel like?">
+            {SAMPLE_DISHES.map((each, index) => (
               <button
                 type="button"
-                key={each.day}
-                aria-label={`${each.day}: ${each.dish}`}
+                key={each.name}
+                aria-label={`${each.name}: ${each.dish}`}
                 aria-pressed={index === chosen}
                 onClick={() => setChosen(index)}
               >
-                {each.short}
+                {each.name}
                 <span>{each.dish}</span>
               </button>
             ))}
           </div>
           <p className="landing-dish" role="status">
-            <span className="visually-hidden">{day}: </span>
             <strong>{dish}</strong> {time}, {protein} g protein
           </p>
         </section>
@@ -73,7 +71,7 @@ export default function Landing({ error }: { error: string | null }) {
               need any?
             </p>
             <p className="said">We have orzo. Add milk and coffee.</p>
-            <p className="answered">Done. Chicken, lemon, dill, milk and coffee are on your list.</p>
+            <p className="answered">Done: chicken, lemon, dill, milk and coffee are on your list. Shall I find them in your shop?</p>
           </div>
         </section>
 
@@ -90,6 +88,11 @@ export default function Landing({ error }: { error: string | null }) {
             </p>
           </div>
         </section>
+
+        <PublicSample
+          title="Start with a good one"
+          lead="Browse recipes without signing in, and save the ones you like as your own."
+        />
 
         <section className="landing-more" aria-label="More">
           <div>
