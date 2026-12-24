@@ -604,7 +604,7 @@ export const en = {
         lines: [
           'From Google, when you sign in: your name, email address, profile picture and Google’s ID for your account. CEPI never gets your password.',
           'What you and your AI assistant save: recipes and photos, preferences, groceries and what was bought.',
-          'Who is in your household, invitations you sent, and which apps you connected and when they were last used.',
+          'Who is in your household, invitations you sent, who invited you to CEPI, and which apps you connected and when they were last used.',
           'It is there to run CEPI for you, for as long as you have an account.',
         ],
       },

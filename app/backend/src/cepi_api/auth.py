@@ -356,6 +356,7 @@ def google_callback(
         user = _upsert_user(db, identity, saved.get("language", DEFAULT_LANGUAGE))
         if used is not None:
             user.let_in_at = _now()
+            user.invited_by_id = used.made_by_id
             db.flush()
             next_page = invite_links.page_after(invite_links.invite(db, used, user))
         elif invite:

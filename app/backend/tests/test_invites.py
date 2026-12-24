@@ -22,7 +22,7 @@ from helpers import (
 )
 from sqlalchemy import func, select, update
 
-from cepi_api import db
+from cepi_api import db, guests
 from cepi_api.auth import SESSION_COOKIE, STATE_COOKIE
 from cepi_api.config import get_settings
 from cepi_api.google import GoogleError, GoogleIdentity
@@ -170,6 +170,42 @@ def test_the_link_belongs_to_the_browser_that_opened_it(google, ana: User) -> No
     assert not is_in(other)
     cookie = next(c for c in opened.cookies.jar if c.name == STATE_COOKIE)
     assert "HttpOnly" in cookie._rest
+
+
+def test_who_let_whom_in_can_be_traced_back(google, ana: User, ben: User) -> None:
+    eve, _ = come_in(google, app_link(ana), EVE)
+    # Ben has access already, so nobody let him in.
+    ben_used = GoogleIdentity(ben.google_sub, ben.email, True, "Ben", None)
+    come_in(google, household_link(ana), ben_used)
+    made = eve.post("/api/invite-links").json()["link"]
+    fay, _ = come_in(google, token_of(made), FAY)
+    # A later sign-in changes nothing.
+    sign_in(google, FAY)
+    assert "invited" not in fay.get("/api/me").text
+
+    def lines() -> list[str]:
+        with db.new_session() as s:
+            return [line.split(",")[0] for line in guests.tree(s, get_settings())]
+
+    assert [line for line in lines() if "Ben" not in line and ben.email not in line] == [
+        f"{ana.name} <{ana.email}>" if ana.name else ana.email,
+        "    Eve <Eve@Example.com>",
+        "        Fay <fay@example.com>",
+    ]
+    assert sum(ben.email in line and not line.startswith(" ") for line in lines()) == 1
+
+    # Whoever deletes their account is forgotten here too; those they let in stay in.
+    assert eve.delete("/api/me").status_code == 204
+    assert "Fay <fay@example.com>" in lines()
+    assert fay.get("/api/me").status_code == 200
+
+
+def test_two_who_let_each_other_in_are_both_listed_once(ana: User, ben: User) -> None:
+    with db.new_session() as s:
+        for one, other in ((ana, ben), (ben, ana)):
+            s.execute(update(User).where(User.id == one.id).values(invited_by_id=other.id))
+        s.commit()
+        assert len(guests.tree(s, get_settings())) == 2
 
 
 def test_two_people_at_once_get_in_only_once(google, ana: User) -> None:

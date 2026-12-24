@@ -581,7 +581,7 @@ export const hr: Texts = {
         lines: [
           'Od Googlea, kad se prijaviš: tvoje ime, e-adresu, profilnu sliku i Googleovu oznaku tvog računa. CEPI nikad ne dobiva tvoju lozinku.',
           'Ono što spremite ti i tvoj AI asistent: recepte i fotografije, preferencije, namirnice i što je kupljeno.',
-          'Tko je u tvom kućanstvu, pozivnice koje šalješ te koje aplikacije povežeš i kad su zadnji put korištene.',
+          'Tko je u tvom kućanstvu, pozivnice koje šalješ, tko te pozvao u CEPI te koje aplikacije povežeš i kad su zadnji put korištene.',
           'Sve to služi samo tome da CEPI radi za tebe, dok imaš račun.',
         ],
       },

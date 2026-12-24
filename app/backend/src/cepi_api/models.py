@@ -57,6 +57,11 @@ class User(Base):
     # When they used an invite link: they may use CEPI from then on (`access`). Empty for who came
     # in by ALLOWED_EMAILS, which counts only while they are in it.
     let_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Who made that link, for whoever runs CEPI (`guests`). Empty also when they deleted their
+    # account, and for who came in before this was kept.
+    invited_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
 
     # Who lives together. Changes only in `households`, under its lock.
     household_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("households.id"), index=True)

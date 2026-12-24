@@ -65,7 +65,8 @@ enough. Anyone who uses CEPI makes invite links, as many as they like, each for 
 invites to the household. Nobody joins a household without accepting there. Only a completed sign-in uses a link, or
 someone who is signed in already and asks for the household's invitation; opening it doesn't. The token is after the `#` of
 `/invite#…`, so that it is never sent in an address, and goes on in request bodies; only its hash is stored, so a link
-can't be shown again. Whether a link was used, cancelled, too old or never there is not told.
+can't be shown again. Whose link let someone in is kept with their account (`users.invited_by_id`), only for who runs
+CEPI: `python -m cepi_api.guests` lists it. Whether a link was used, cancelled, too old or never there is not told.
 
 **Deleting an account** (`cepi_api/account.py`, in Settings) deletes the person and all that is theirs, at once. The
 household's groceries stay while someone else is in it. The privacy page (`Privacy.tsx`, its texts under `privacy`) says

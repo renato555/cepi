@@ -73,6 +73,8 @@ development, look at them, and bring them over with `export-photos` and `import-
 
 - Logs: `docker --context cepi compose -f deploy/compose.yaml logs -f api`. There is no log of requests. A warning that
   visitors "may be counted as one" means that their addresses don't arrive.
+- Who let whom in by an invite link: `docker --context cepi compose -f deploy/compose.yaml exec -T api python -m cepi_api.guests`.
+  It has names and email addresses.
 - `down` stops CEPI and keeps the data. `down -v` deletes the database: never use it.
 - There are no backups. The database is the volume `cepi_db-data`; the provider's snapshots would cover it.
 - New versions of Caddy, PostgreSQL 17 and Python come with
