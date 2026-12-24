@@ -1,6 +1,6 @@
 // Informal "ti". Names and other things that are filled in stay in the nominative, and nothing says whether someone is
 // a man or a woman: hence "Dijeli: Ana" and "Uklonjeno: „mlijeko”". One word per thing: namirnice, recept, kućanstvo,
-// preferencije, uobičajeno, porcije, odjel.
+// preferencije, uobičajeno, porcije, odjel, AI asistent.
 
 import type { Language } from '../language'
 import type { Texts } from './en'
@@ -188,7 +188,7 @@ export const hr: Texts = {
 
   landing: {
     title: 'Kuhaj što voliš',
-    lead: 'CEPI čuva tvoje recepte i pamti što uvijek kupuješ. Reci Claudeu što ti se jede i za nekoliko minuta sve što ti treba bit će na popisu.',
+    lead: 'CEPI čuva tvoje recepte i pamti što uvijek kupuješ. Reci svom AI asistentu što ti se jede i za nekoliko minuta sve što ti treba bit će na popisu.',
     signIn: 'Prijavi se putem Googlea',
     feelLike: 'Što ti se jede?',
     dishes: {
@@ -199,8 +199,8 @@ export const hr: Texts = {
       pepper: { name: 'Paprika', dish: 'Punjene paprike s pireom' },
     },
     talk: {
-      title: 'Jednom tjedno naruči uz Claudea',
-      text: 'Reci što želiš kuhati. Claude zna tvoje recepte i ono što uvijek kupuješ, pita te što već imaš, a ostalo stavi na popis.',
+      title: 'Jednom tjedno naruči u razgovoru',
+      text: 'Reci što želiš kuhati. AI asistent zna tvoje recepte i ono što uvijek kupuješ, pita te što već imaš, a ostalo stavi na popis.',
       ask: 'Idemo naručiti namirnice. Želim napraviti piletinu s limunom.',
       answer: 'Za to trebaju piletina, limun, orzo i kopar. Što od toga već imaš? Inače kupuješ i mlijeko, jaja i kavu: treba li ti nešto od toga?',
       reply: 'Orzo imamo. Dodaj mlijeko i kavu.',
@@ -209,7 +209,7 @@ export const hr: Texts = {
     list: {
       title: 'Sve kupi odjednom',
       text: 'Jedan popis za sve ukućane, složen redom kojim ideš kroz trgovinu. Stavljaj kvačice usput, čak i kad nema signala.',
-      online: 'Radije naručuješ online? Poveži svoju trgovinu, Claude će pronaći proizvode i napuniti košaricu, a ti dovrši narudžbu.',
+      online: 'Radije naručuješ online? Poveži svoju trgovinu, AI asistent će pronaći proizvode i napuniti košaricu, a ti dovrši narudžbu.',
       label: 'Primjer popisa',
       items: { lemon: 'limun', dill: 'kopar', chicken: 'pileći zabatak', milk: 'mlijeko', coffee: 'kava' },
     },
@@ -220,7 +220,7 @@ export const hr: Texts = {
     },
     food: {
       title: 'Hrana po mjeri tvog dana',
-      text: 'Claude procjenjuje kalorije i proteine u receptima koje sprema. Brze, lagane i proteinske recepte pronađi jednim dodirom.',
+      text: 'AI asistent procjenjuje kalorije i proteine u receptima koje sprema. Brze, lagane i proteinske recepte pronađi jednim dodirom.',
     },
     tonight: 'Što je večeras za večeru?',
     start: 'Započni',
@@ -233,14 +233,7 @@ export const hr: Texts = {
     mine: 'Moji',
     public: 'Javni',
     noneOfYourOwn: 'Još nemaš svojih recepata',
-    noneOfYourOwnText: 'Ovdje se pojavljuju recepti koje spremiš uz Claudea i tvoje kopije drugih recepata.',
-    none: 'Još nema recepata',
-    noneText: (connect) => (
-      <>
-        Recepti stižu preko Claudea. {connect('Poveži Claudea')}, dogovorite jelo i reci „spremi”: recept će se pojaviti
-        ovdje.
-      </>
-    ),
+    noneOfYourOwnText: 'Ovdje se pojavljuju recepti koje spremiš uz AI asistenta i tvoje kopije drugih recepata.',
     sample: 'Ili kreni od nekog od ovih',
     find: 'Pronađi recept',
     count: (n) => `${n} ${croatianForm(n, 'recept', 'recepta', 'recepata')}`,
@@ -255,8 +248,8 @@ export const hr: Texts = {
       const what = lacking.map((each) => ({ meals: 'obrok', nutrition: 'nutritivne vrijednosti' })[each])
       return `${n} ${count} jer nedostaju podaci: ${LIST.format(what)}.`
     },
-    askClaude: 'Zamoli Claudea da ih dopuni.',
-    askOwners: 'Za svoje recepte svatko može zamoliti Claudea da dopuni podatke.',
+    askAssistant: 'Zamoli AI asistenta da ih dopuni.',
+    askOwners: 'Za svoje recepte svatko može zamoliti AI asistenta da dopuni podatke.',
     noMatch: 'Nijedan recept ne odgovara',
     noMatchFor: (words) => `Nijedan recept s „${words}” ne odgovara ovim filtrima.`,
     noMatchAll: 'Nijedan ne odgovara svim odabranim filtrima.',
@@ -295,11 +288,11 @@ export const hr: Texts = {
     deleteFailed: (why) => `Brisanje nije uspjelo. ${why}`,
     noPhoto: 'Nema fotografije',
     photoBeingMade: 'Fotografija se izrađuje',
-    noNutrition: 'Još nema nutritivnih vrijednosti. Zamoli Claudea da ih procijeni ili ih upiši pod Uredi.',
+    noNutrition: 'Još nema nutritivnih vrijednosti. Zamoli AI asistenta da ih procijeni ili ih upiši pod Uredi.',
     perServing: 'Po porciji',
     estimate: '(procjena)',
     outdated: 'Sastojci ili porcije promijenjeni su nakon ove procjene pa možda više nije točna.',
-    outdatedFix: 'Ispravi je ili potvrdi pod Uredi, ili zamoli Claudea za novu procjenu.',
+    outdatedFix: 'Ispravi je ili potvrdi pod Uredi, ili zamoli AI asistenta za novu procjenu.',
     saveCopy: 'Spremi kopiju',
     notSaved: (why) => `Nije spremljeno. ${why}`,
     signInToSave: 'Prijavi se i spremi kopiju',
@@ -398,7 +391,7 @@ export const hr: Texts = {
     leave: 'Napusti',
     leaveTitle: 'Napustiti kućanstvo?',
     leaveText:
-      'Ti i ostali više nećete vidjeti recepte i preferencije jedni drugih. Tvoji recepti i kopije koje imaš ostaju tvoji. Namirnice ostaju ostalima, a ti i tvoj Claude krećete s praznim popisom.',
+      'Ti i ostali više nećete vidjeti recepte i preferencije jedni drugih. Tvoji recepti i kopije koje imaš ostaju tvoji. Namirnice ostaju ostalima, a ti i tvoj AI asistent krećete s praznim popisom.',
     removeLabel: (name) => `Ukloni iz kućanstva: ${name}`,
     removeTitle: (name) => `Ukloniti iz kućanstva: ${name}?`,
     removeText: (name) =>
@@ -419,8 +412,8 @@ export const hr: Texts = {
     whatIsShared: 'Što dijele članovi kućanstva',
     whatMembersSee: [
       'Svi u kućanstvu vide recepte svih ostalih, i one nove, i mogu spremiti njihove kopije.',
-      'Svačiji Claude može čitati preferencije svih u kućanstvu: što vole i kako kuhaju.',
-      'Namirnice su zajedničke: svi ih mogu mijenjati, i sami i preko Claudea. Tko se pridruži, koristi zajednički popis, a dotadašnji vlastiti se briše. Tko ode, kreće s praznim.',
+      'Svačiji AI asistent može čitati preferencije svih u kućanstvu: što vole i kako kuhaju.',
+      'Namirnice su zajedničke: svi ih mogu mijenjati, i sami i preko AI asistenta. Tko se pridruži, koristi zajednički popis, a dotadašnji vlastiti se briše. Tko ode, kreće s praznim.',
       'Recepti i preferencije ostaju osobni: ostali ih čitaju, ali ih ne mogu mijenjati.',
       'Samo ti možeš mijenjati svoje recepte i preferencije, a kućanstvo možeš napustiti kad god želiš.',
     ],
@@ -433,7 +426,7 @@ export const hr: Texts = {
     shared: [
       { what: 'Jedan popis namirnica:', text: 'svi dodaju i stavljaju kvačice.' },
       { what: 'Tvoje recepte:', text: 'ostali ih čitaju i kopiraju, a mijenjaš ih samo ti.' },
-      { what: 'Tvoje preferencije:', text: 'čita ih i njihov Claude, da predloži jela za sve.' },
+      { what: 'Tvoje preferencije:', text: 'čita ih i njihov AI asistent, da predloži jela za sve.' },
     ],
     replaces: 'Tko se pridruži, umjesto vlastitog popisa koristi tvoj.',
     send: 'Pošalji ovu poveznicu',
@@ -470,7 +463,7 @@ export const hr: Texts = {
     toCepi: (name) => `${name} te poziva u CEPI`,
     toHousehold: (name) => `${name} te poziva u svoje kućanstvo u CEPI-ju`,
     toTheirHousehold: (name) => `${name} te poziva u svoje kućanstvo`,
-    whatIsCepi: 'CEPI čuva tvoje recepte i pamti što uvijek kupuješ, a uz Claudea ti pomaže odlučiti što kuhati.',
+    whatIsCepi: 'CEPI čuva tvoje recepte i pamti što uvijek kupuješ, a uz AI asistenta ti pomaže odlučiti što kuhati.',
     whatIsAHousehold:
       'U kućanstvu dijelite jedan popis namirnica i vidite recepte jedni drugih. Prije pridruživanja pitat ćemo te slažeš li se.',
     seeFirst: 'Pogledaj što to znači, a zatim prihvati ili odbij.',
@@ -501,24 +494,17 @@ export const hr: Texts = {
     loading: 'Učitavanje postavki…',
     couldntLoad: (why) => `Postavke se ne mogu učitati. ${why}`,
     language: 'Language / Jezik',
-    languageHint: 'Na ovom je jeziku aplikacija, a Claude na njemu piše tvoje nove recepte. Postojeći recepti ostaju kakvi jesu.',
+    languageHint: 'Na ovom je jeziku aplikacija, a AI asistent na njemu piše tvoje nove recepte. Postojeći recepti ostaju kakvi jesu.',
     preferences: 'Preferencije',
     preferencesHint:
-      'Što Claude pamti o tebi: što voliš i što ne jedeš, za koga kuhaš, kako kupuješ. Pročita to prije svakog prijedloga i dopuni kad to tražiš ili odobriš.',
-    preferencesOthers: 'Čita ih i Claude svih ostalih u kućanstvu, zato ovdje ne piši ništa privatno.',
+      'Što AI asistent pamti o tebi: što voliš i što ne jedeš, za koga kuhaš, kako kupuješ. Pročita to prije svakog prijedloga i dopuni kad to tražiš ili odobriš.',
+    preferencesOthers: 'Čitaju ih i AI asistenti ostalih u kućanstvu, zato ovdje ne piši ništa privatno.',
     preferencesExample:
       '- Bez korijandera\n- Radnim danom večera za manje od 30 minuta\n- Nedjeljom kuhamo dvostruko, a ponedjeljkom jedemo ostatke',
     saved: 'Spremljeno',
-    connect: 'Poveži Claudea',
+    connect: 'Poveži AI asistenta',
     connectText:
-      'Kad je CEPI povezan, Claude može spremati recepte koje dogovorite, pronalaziti ih i mijenjati, uzeti u obzir tvoje preferencije te čitati i mijenjati namirnice tvog kućanstva.',
-    address: 'Ovo je adresa CEPI-ja za Claudea:',
-    command: 'U Claude Codeu dodaj je ovom naredbom u terminalu:',
-    then: (code, strong) => (
-      <>
-        Zatim u Claude Codeu upiši {code('/mcp')}, odaberi {strong('cepi')} i prijavi se.
-      </>
-    ),
+      'Kad je CEPI povezan, AI asistent može spremati recepte koje dogovorite, pronalaziti ih i mijenjati, uzeti u obzir tvoje preferencije te čitati i mijenjati namirnice tvog kućanstva.',
     apps: 'Povezane aplikacije',
     noApps: 'Nijedna aplikacija nije povezana.',
     connectedOn: (connected, used) =>
@@ -529,6 +515,34 @@ export const hr: Texts = {
     disconnectText: 'Aplikacija više neće moći koristiti tvoje recepte, preferencije i namirnice dok je ponovno ne povežeš.',
     stillConnected: (app, why) => `${app} još uvijek ima pristup. ${why}`,
     appsHint: 'Odjava iz CEPI-ja ne prekida vezu s njima.',
+  },
+
+  start: {
+    title: 'Još nema recepata',
+    text: 'CEPI koristiš u razgovoru s AI asistentom. Recepti i namirnice koje dogovorite pojavljuju se ovdje.',
+    connect: 'Poveži AI asistenta',
+    isConnected: 'AI aplikacija je povezana.',
+    inSettings: (link) => <>Upute su u {link('postavkama')}.</>,
+    ask: 'Zatraži prve recepte',
+    askText: 'Započni razgovor s AI asistentom i pošalji mu ovo, ili reci na svoj način:',
+    message: 'Pitaj me što volim jesti, a onda predloži pet recepata i spremi u CEPI one koje odaberem.',
+  },
+
+  connecting: {
+    add: 'U AI aplikaciji koju koristiš dodaj MCP poslužitelj s ovom adresom. Neke ga aplikacije zovu konektor ili dodatak.',
+    signIn: 'Zatim se prijavi u CEPI kad aplikacija to zatraži.',
+    help: (chatgpt, claude) => (
+      <>
+        Radi sa svakom aplikacijom koja podržava MCP, ali ne uvijek u svakom paketu. Upute: {chatgpt('ChatGPT')} i{' '}
+        {claude('Claude')}.
+      </>
+    ),
+    command: 'Za Claude Code dodaj je ovom naredbom u terminalu:',
+    then: (code, strong) => (
+      <>
+        Zatim u njemu upiši {code('/mcp')}, odaberi {strong('cepi')} i prijavi se.
+      </>
+    ),
   },
 
   connect: {

@@ -151,7 +151,7 @@ export function mayNotMatch(
 }
 
 /** What saving does to the nutrition. Says nothing when the user did nothing about it, so a value that
- * Claude saved in the meantime stays. */
+ * the AI assistant saved in the meantime stays. */
 export function toNutritionChange(
   form: Form,
   savedContent: RecipeContent,

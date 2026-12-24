@@ -130,7 +130,7 @@ test('an invitation shows above the recipes, says what it means, and accepting b
   const dialog = within(screen.getByRole('dialog', { name: 'Join Ana in a household?' }))
   expect(dialog.getByText('Also in it: Cleo and someone without a name.')).toBeInTheDocument()
   expect(dialog.getByText(/sees all recipes of everyone in it/)).toBeInTheDocument()
-  expect(dialog.getByText(/Claude can read the preferences of everyone/)).toBeInTheDocument()
+  expect(dialog.getByText(/AI assistant can read the preferences of everyone/)).toBeInTheDocument()
   const warning = dialog.getByText(/your own groceries are deleted/)
   expect(warning).toHaveTextContent("Your usual items are added to the household's.")
   expect(warning).toHaveTextContent('Your recipes and preferences stay.')
@@ -176,7 +176,7 @@ test('an invitation that was withdrawn, or that has to wait, says so', async () 
 test('Settings only says that the household reads the preferences', async () => {
   fakeApi({ 'GET /api/household': TOGETHER, 'GET /api/invitations': [FROM_ANA] })
   open('/settings')
-  expect(await screen.findByText(/Claude of everyone in your household reads it too/)).toBeInTheDocument()
+  expect(await screen.findByText(/AI assistant of everyone in your household reads it too/)).toBeInTheDocument()
   expect(screen.queryByRole('heading', { name: 'Household' })).not.toBeInTheDocument()
   expect(screen.queryByText(/invites you/)).not.toBeInTheDocument()
   cleanup()
@@ -184,7 +184,7 @@ test('Settings only says that the household reads the preferences', async () => 
   fakeApi({})
   open('/settings')
   expect(await screen.findByRole('textbox', { name: 'Preferences' })).toBeInTheDocument()
-  expect(screen.queryByText(/Claude of everyone in your household/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/AI assistant of everyone in your household/)).not.toBeInTheDocument()
 })
 
 // --- on the groceries -----------------------------------------------------------------------------
@@ -422,7 +422,7 @@ test('someone alone reads what a household shares, and has nothing to leave', as
   expect(dialog.queryByRole('button', { name: /Leave/ })).not.toBeInTheDocument()
   expect(dialog.getByText('What a household shares')).toBeInTheDocument()
   expect(dialog.getByText(/sees all recipes of everyone in it/)).toBeInTheDocument()
-  expect(dialog.getByText(/Claude can read the preferences of everyone/)).toBeInTheDocument()
+  expect(dialog.getByText(/AI assistant can read the preferences of everyone/)).toBeInTheDocument()
   expect(dialog.getByText(/shares the groceries/)).toBeInTheDocument()
 })
 

@@ -587,7 +587,7 @@ export const fetchGrocerySuggestions = () => load<SuggestedItem[]>('/api/groceri
 /** What `text` in the preferences may have at most (the backend's `PreferencesText`). */
 export const MAX_PREFERENCES = 20_000
 
-/** The app's for this account, and what Claude writes recipes in. */
+/** The app's for this account, and what the AI assistant writes recipes in. */
 export async function saveLanguage(language: Language): Promise<void> {
   await send('PUT', '/api/me/language', { json: { language } })
 }
@@ -601,10 +601,10 @@ export async function savePreferences(text: string): Promise<void> {
   await send('PUT', '/api/preferences', { json: { text } })
 }
 
-/** An app, such as Claude, that can use the user's recipes, preferences and groceries. */
+/** An app, such as Claude or ChatGPT, that can use the user's recipes, preferences and groceries. */
 export type ConnectedApp = { id: string; name: string; connected_at: string; last_used_at: string }
 
-/** `mcp_url` is the address to give to Claude. */
+/** `mcp_url` is the address to give to the AI app. */
 export type ConnectedApps = { mcp_url: string; apps: ConnectedApp[] }
 
 export async function fetchConnectedApps(): Promise<ConnectedApps> {

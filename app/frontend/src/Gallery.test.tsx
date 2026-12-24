@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { afterEach, expect, test, vi } from 'vitest'
 import Gallery from './Gallery'
-import type { MealLabel, RecipeCard } from './api'
+import type { ConnectedApp, MealLabel, RecipeCard } from './api'
 import { GroceriesContext, GroceriesStore } from './groceries-store'
 
 let nextId = 1
@@ -33,9 +33,13 @@ const RECIPES = [
   recipe('hot-sauce-board', 'Volim Ljuto Hot Sauce Tasting Board', false),
 ]
 
-/** Answers with the recipes, or a failure; nobody invites the user. */
-function serve(recipes: RecipeCard[] | number) {
+const MCP_URL = 'https://cepi.example/mcp'
+
+/** Answers with the recipes, or a failure; nobody invites the user. `apps` are the connected ones, or a failure. */
+function serve(recipes: RecipeCard[] | number, apps: ConnectedApp[] | number = []) {
   const fetchMock = vi.fn(async (url: string) => {
+    if (url === '/api/connected-apps')
+      return typeof apps === 'number' ? new Response(null, { status: apps }) : Response.json({ mcp_url: MCP_URL, apps })
     if (typeof recipes === 'number') return new Response(null, { status: recipes })
     return Response.json(url === '/api/invitations' ? [] : recipes)
   })
@@ -114,12 +118,30 @@ test('a recipe without a photo gets the placeholder', async () => {
   expect(screen.getAllByRole('img', { name: 'No photo' })).toHaveLength(1)
 })
 
-test('no recipes: says so, and how to connect Claude, where they come from', async () => {
+test('no recipes: says that an AI assistant is the way in, how to connect it and what to ask', async () => {
   serve([])
   renderGallery()
   expect(await screen.findByRole('heading', { name: 'No recipes yet' })).toBeInTheDocument()
-  expect(screen.getByText(/through Claude/)).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Connect Claude' })).toHaveAttribute('href', '/settings')
+  expect(screen.getByText(/by talking to your AI assistant/)).toBeInTheDocument()
+  expect(await screen.findByText(MCP_URL)).toBeInTheDocument()
+  for (const name of ['ChatGPT', 'Claude']) expect(screen.getByRole('link', { name })).toHaveAttribute('target', '_blank')
+  expect(screen.queryByText(/claude mcp add/)).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Copy the message' })).toBeInTheDocument()
+})
+
+test('no recipes, but an app is connected: only what to ask is left', async () => {
+  const at = '2026-12-01T12:00:00Z'
+  serve([], [{ id: 'a', name: 'Claude', connected_at: at, last_used_at: at }])
+  renderGallery()
+  expect(await screen.findByText('An AI app is connected.')).toBeInTheDocument()
+  expect(screen.queryByText(MCP_URL)).not.toBeInTheDocument()
+  expect(screen.getByText(/suggest five recipes/)).toBeInTheDocument()
+})
+
+test("no recipes, and the address can't be loaded: leads to the settings", async () => {
+  serve([], 500)
+  renderGallery()
+  expect(await screen.findByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings')
 })
 
 test('a recipe without a description has no empty line', async () => {
@@ -253,9 +275,9 @@ test('a line counts what is left out for lack of meals or nutrition, and only th
   toggle(/^Quick/) // every recipe has a time
   expect(leftOut()).toBe('')
   toggle('Breakfast') // not Slow, which isn't quick anyway
-  expect(leftOut()).toBe('2 recipes are left out because they have no meals yet. Ask Claude to fill that in.')
+  expect(leftOut()).toBe('2 recipes are left out because they have no meals yet. Ask your AI assistant to fill that in.')
   toggle(/^High protein/) // Fed has too little
-  expect(leftOut()).toBe('1 recipe is left out because it has no meals or nutrition yet. Ask Claude to fill that in.')
+  expect(leftOut()).toBe('1 recipe is left out because it has no meals or nutrition yet. Ask your AI assistant to fill that in.')
   toggle('Breakfast')
   expect(leftOut()).toMatch(/^1 recipe is left out because it has no nutrition yet/)
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'skyr' } })
@@ -265,7 +287,7 @@ test('a line counts what is left out for lack of meals or nutrition, and only th
 test("the line says who can fill in another member's recipe", async () => {
   await openDishes([...DISHES, dish('Theirs', { mine: false })])
   toggle('Lunch')
-  expect(leftOut()).toMatch(/Each recipe's owner can ask Claude to fill that in\.$/)
+  expect(leftOut()).toMatch(/Each recipe's owner can ask their AI assistant to fill that in\.$/)
 })
 
 test('outdated nutrition counts with the values it has', async () => {

@@ -417,7 +417,7 @@ test('the meals are ticked, sent in the order of a day, and only when they were 
   type(screen.getByLabelText('Title'), 'Smoky Stew')
   save()
   await screen.findByTestId('recipe')
-  // Claude may have changed them in the meantime.
+  // The AI assistant may have changed them in the meantime.
   expect(sent[0].body).not.toHaveProperty('meals')
   cleanup()
 

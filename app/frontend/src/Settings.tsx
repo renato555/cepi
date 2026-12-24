@@ -15,7 +15,7 @@ import {
   type OpenLink,
 } from './api'
 import ConfirmDialog from './ConfirmDialog'
-import Copyable from './Copyable'
+import ConnectAssistant from './ConnectAssistant'
 import InviteSomeone from './InviteSomeone'
 import { LANGUAGE_NAMES, LANGUAGES, setLanguage, useLanguage, type Language } from './language'
 import { useLeaveWarning } from './leave-warning'
@@ -31,7 +31,7 @@ type Load =
       kind: 'loaded'
       preferences: string
       connected: ConnectedApps
-      /** Whether there is anyone else in the household: their Claudes read the preferences too. */
+      /** Whether there is anyone else in the household: their AI assistants read the preferences too. */
       othersRead: boolean
       inviteLinks: OpenLink[]
     }
@@ -75,7 +75,11 @@ export default function Settings({ onSignedOut }: { onSignedOut: () => void }) {
         <>
           <Preferences initial={load.preferences} othersRead={load.othersRead} onDirty={setPreferencesDirty} />
           <InviteSomeone initial={load.inviteLinks} />
-          <ConnectClaude url={load.connected.mcp_url} />
+          <section aria-labelledby="connect-heading">
+            <h2 id="connect-heading">{t.settings.connect}</h2>
+            <p>{t.settings.connectText}</p>
+            <ConnectAssistant url={load.connected.mcp_url} command />
+          </section>
           <Apps initial={load.connected.apps} />
         </>
       )}
@@ -210,26 +214,6 @@ function Preferences({ initial, othersRead, onDirty }: PreferencesProps) {
           <span role="status">{state.kind === 'saved' && settings.saved}</span>
         </div>
       </form>
-    </section>
-  )
-}
-
-function ConnectClaude({ url }: { url: string }) {
-  const { settings } = useTexts()
-  return (
-    <section aria-labelledby="connect-heading">
-      <h2 id="connect-heading">{settings.connect}</h2>
-      <p>{settings.connectText}</p>
-      <p>{settings.address}</p>
-      <Copyable text={url} what="address" />
-      <p>{settings.command}</p>
-      <Copyable text={`claude mcp add --transport http --scope user cepi ${url}`} what="command" />
-      <p>
-        {settings.then(
-          (text) => <code>{text}</code>,
-          (text) => <strong>{text}</strong>,
-        )}
-      </p>
     </section>
   )
 }

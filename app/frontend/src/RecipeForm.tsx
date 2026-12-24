@@ -201,7 +201,7 @@ function RecipeForm({ recipe }: { recipe: RecipeDetail }) {
     }
 
     const content = toContent(form)
-    // Like the nutrition: when the user left them alone, ones that Claude saved in the meantime stay.
+    // Like the nutrition: when the user left them alone, ones that the AI assistant saved in the meantime stay.
     const meals = String(content.meals) === String(saved.meals) ? undefined : content.meals
     try {
       setSavedNutrition((await updateRecipe(recipe.id, { ...content, meals, ...nutritionChange })).nutrition)

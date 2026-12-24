@@ -7,14 +7,19 @@ a web app and an MCP, so that Claude can do the same in a conversation. How Clau
 instructions, so that every Claude app does it; there are no skills for it. Store MCPs in `store-mcps/` let Claude
 search a grocery shop and fill its cart; nothing here needs one.
 
+The MCP is a standard one, for any AI app that supports MCP, such as Claude or ChatGPT. Where this file says Claude, it
+means whichever the person uses. What people read in the app says "your AI assistant" and names a product only to
+explain how to connect it; the MCP's instructions name none.
+
 Core goals:
 - Make **what to eat now** easy to decide, from recipes and preferences
 - **Minimize time in the market** with one list of what is needed
 - Keep recipes in a consistent, searchable format in the app's database
 
-The CEPI web app and the CEPI MCP, which gives Claude the person's recipes, preferences and
-groceries, live in `app/` (see **App** below). Hosting and more come as epics
-(`docs/plans/roadmap.md`).
+The CEPI web app and the CEPI MCP, which gives Claude the person's recipes, preferences and groceries, live in
+`app/` (see **App** below). CEPI itself calls no language model: the thinking is Claude's, through the MCP,
+and generated photos are the only paid AI in it. It has no meal plan and no food log on purpose: people decide
+on the go what to eat and shop about once a week.
 
 ---
 
@@ -34,7 +39,7 @@ visitors can't. They are how people see what is possible; new accounts start emp
 them as their taste. They are on the same Recipes page: a switch shows the household's, just one's own (the same for
 someone who lives alone) or the public ones (`/recipes?public`). Only the people in the `RECIPE_PUBLISHERS` setting
 publish, their own recipes, in the **Share** dialog. A public recipe never says whose it is, and a change to it shows
-at once. An empty Recipes page shows the newest few.
+at once. An empty Recipes page says how to start with an AI assistant (`StartGuide.tsx`) and shows the newest few.
 
 **Visitors**, who aren't signed in, see only the home page, at every address, and signing in leads to that address.
 Only what someone sent them opens too: an invite link, and a recipe behind its link. Nothing leads them to a page they

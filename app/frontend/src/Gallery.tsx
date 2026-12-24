@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 import { fetchRecipes, recipePage, SignedOutError, type RecipeCard } from './api'
 import { InvitationNotice } from './Invitations'
 import PublicRecipes from './PublicRecipes'
@@ -7,6 +7,7 @@ import PublicSample from './PublicSample'
 import { describeProblem } from './problems'
 import { withSwitch } from './recipe-filters'
 import RecipeGrid from './RecipeGrid'
+import StartGuide from './StartGuide'
 import { useTexts } from './texts'
 
 type Load =
@@ -72,10 +73,7 @@ export default function Gallery({ onSignedOut }: Props) {
     }
     return (
       <>
-        <section className="empty">
-          <h2>{t.gallery.none}</h2>
-          <p>{t.gallery.noneText((text) => <Link to="/settings">{text}</Link>)}</p>
-        </section>
+        <StartGuide onSignedOut={onSignedOut} />
         <PublicSample title={t.gallery.sample} />
       </>
     )

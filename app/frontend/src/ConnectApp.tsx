@@ -14,7 +14,7 @@ type State =
 
 type Props = { user: User; onSignedOut: () => void }
 
-/** `/connect?request=…`: an app such as Claude asks to use what the user keeps in CEPI. */
+/** `/connect?request=…`: an app such as Claude or ChatGPT asks to use what the user keeps in CEPI. */
 export default function ConnectApp({ user, onSignedOut }: Props) {
   const t = useTexts()
   const { connect } = t

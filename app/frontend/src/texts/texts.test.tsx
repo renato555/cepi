@@ -56,6 +56,6 @@ test('lists, numbers, times and dates follow the language', () => {
 })
 
 test('texts with links around some words have them', () => {
-  for (const { gallery } of [en, hr])
-    expect(renderToStaticMarkup(gallery.noneText((text) => <a href="/settings">{text}</a>))).toMatch(/<a href="\/settings">.+<\/a>/)
+  for (const { start } of [en, hr])
+    expect(renderToStaticMarkup(start.inSettings((text) => <a href="/settings">{text}</a>))).toMatch(/<a href="\/settings">.+<\/a>/)
 })

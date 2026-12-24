@@ -90,7 +90,7 @@ test('preferences: leaving with unsaved changes asks first', async () => {
   expect(await screen.findByText('The gallery')).toBeInTheDocument()
 })
 
-test('shows the address for Claude and the command, and copies them', async () => {
+test('shows the address for AI apps and the command for Claude Code, and copies them', async () => {
   const writeText = vi.fn(async () => {})
   vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
   fakeApi()

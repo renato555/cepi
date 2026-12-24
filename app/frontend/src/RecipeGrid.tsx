@@ -148,7 +148,7 @@ function writeLeftOut(t: Texts, { unknown, lacking }: Omit<Filtered<Listed>, 'sh
   // Nobody can do anything about it on a public one.
   if (unknown.some((recipe) => recipe.mine === undefined)) return why
   // Only the owner of a recipe can have it filled in.
-  return `${why} ${unknown.every((recipe) => recipe.mine) ? t.gallery.askClaude : t.gallery.askOwners}`
+  return `${why} ${unknown.every((recipe) => recipe.mine) ? t.gallery.askAssistant : t.gallery.askOwners}`
 }
 
 type CardProps = {

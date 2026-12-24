@@ -189,7 +189,7 @@ export const en = {
 
   landing: {
     title: 'Cook what you like',
-    lead: 'CEPI keeps your recipes and what you always buy. Tell Claude what you feel like, and the groceries for it are on your list in a few minutes.',
+    lead: 'CEPI keeps your recipes and what you always buy. Tell your AI assistant what you feel like, and the groceries for it are on your list in a few minutes.',
     signIn: 'Sign in with Google',
     feelLike: 'What do you feel like?',
     /** By the photo's name. */
@@ -201,8 +201,8 @@ export const en = {
       pepper: { name: 'Pepper', dish: 'Stuffed peppers with mash' },
     },
     talk: {
-      title: 'Order once a week with Claude',
-      text: 'Say what you’d like to cook. Claude knows your recipes and what you always buy, asks what you have, and puts the rest on your list.',
+      title: 'Order once a week in a chat',
+      text: 'Say what you’d like to cook. Your AI assistant knows your recipes and what you always buy, asks what you have, and puts the rest on your list.',
       ask: 'Let’s order groceries. I want to make the lemon chicken.',
       answer: 'That takes chicken, lemon, orzo and dill. Which do you have? And you usually buy milk, eggs and coffee: do you need any?',
       reply: 'We have orzo. Add milk and coffee.',
@@ -211,7 +211,7 @@ export const en = {
     list: {
       title: 'Buy it all in one trip',
       text: 'One list for everyone at home, sorted the way the shop is. Tick things off as you go, even without a signal.',
-      online: 'Rather order online? Connect your shop, let Claude find the products and fill the cart, and check out yourself.',
+      online: 'Rather order online? Connect your shop, let your AI assistant find the products and fill the cart, and check out yourself.',
       label: 'A sample list',
       items: { lemon: 'lemon', dill: 'dill', chicken: 'chicken thigh', milk: 'milk', coffee: 'coffee' },
     },
@@ -222,7 +222,7 @@ export const en = {
     },
     food: {
       title: 'Food that fits your day',
-      text: 'Claude estimates calories and protein for the recipes it saves. Find the quick, light and high-protein ones with one tap.',
+      text: 'Your AI assistant estimates calories and protein for the recipes it saves. Find the quick, light and high-protein ones with one tap.',
     },
     tonight: 'What’s for dinner tonight?',
     start: 'Get started',
@@ -235,14 +235,7 @@ export const en = {
     mine: 'Mine',
     public: 'Public',
     noneOfYourOwn: 'No recipes of your own yet',
-    noneOfYourOwnText: 'Recipes you save with Claude show up here, and so do your copies of other recipes.',
-    none: 'No recipes yet',
-    noneText: (connect: Wrap): ReactNode => (
-      <>
-        Recipes come in through Claude. {connect('Connect Claude')}, agree on a dish with it and say “save it”: the
-        recipe shows up here.
-      </>
-    ),
+    noneOfYourOwnText: 'Recipes you save with your AI assistant show up here, and so do your copies of other recipes.',
     sample: 'Or start with one of these',
     find: 'Find a recipe',
     count: (n: number) => `${n} ${n === 1 ? 'recipe' : 'recipes'}`,
@@ -258,8 +251,8 @@ export const en = {
       return `${count} left out because ${they} no ${lacking.map((each) => lacks[each]).join(' or ')} yet.`
     },
     /** When all of those are the user's own. */
-    askClaude: 'Ask Claude to fill that in.',
-    askOwners: "Each recipe's owner can ask Claude to fill that in.",
+    askAssistant: 'Ask your AI assistant to fill that in.',
+    askOwners: "Each recipe's owner can ask their AI assistant to fill that in.",
     noMatch: 'No recipe matches',
     noMatchFor: (words: string) => `None that has “${words}” fits these filters.`,
     noMatchAll: 'None fits all of these filters.',
@@ -298,11 +291,11 @@ export const en = {
     deleteFailed: (why: string) => `That didn't work. ${why}`,
     noPhoto: 'No photo',
     photoBeingMade: 'Photo being made',
-    noNutrition: 'No nutrition yet. Ask Claude to estimate it, or fill it in under Edit.',
+    noNutrition: 'No nutrition yet. Ask your AI assistant to estimate it, or fill it in under Edit.',
     perServing: 'Per serving',
     estimate: '(estimate)',
     outdated: 'The ingredients or servings changed after this was estimated, so it may no longer match.',
-    outdatedFix: 'Correct or confirm it under Edit, or ask Claude to estimate it again.',
+    outdatedFix: 'Correct or confirm it under Edit, or ask your AI assistant to estimate it again.',
     saveCopy: 'Save a copy',
     notSaved: (why: string) => `Not saved: ${why}`,
     signInToSave: 'Sign in to save a copy',
@@ -403,7 +396,7 @@ export const en = {
     leave: 'Leave',
     leaveTitle: 'Leave the household?',
     leaveText:
-      "You and the others won't see each other's recipes and preferences any more. Your own recipes and the copies you saved stay yours. The groceries stay with the others: you and your Claude start with empty ones.",
+      "You and the others won't see each other's recipes and preferences any more. Your own recipes and the copies you saved stay yours. The groceries stay with the others: you and your AI assistant start with empty ones.",
     removeLabel: (name: string) => `Remove ${name}`,
     removeTitle: (name: string) => `Remove ${name} from the household?`,
     removeText: (name: string) =>
@@ -425,8 +418,8 @@ export const en = {
     whatIsShared: 'What a household shares',
     whatMembersSee: [
       'Everyone in a household sees all recipes of everyone in it, new ones too, and can save copies.',
-      "Everyone's Claude can read the preferences of everyone in it: what they like and how they cook.",
-      "Everyone in a household shares the groceries, and they and their Claudes can change them. Whoever joins uses the household's, and their own are deleted. Whoever leaves starts with empty ones.",
+      "Everyone's AI assistant can read the preferences of everyone in it: what they like and how they cook.",
+      "Everyone in a household shares the groceries, and they and their AI assistants can change them. Whoever joins uses the household's, and their own are deleted. Whoever leaves starts with empty ones.",
       "Everyone's recipes and preferences stay their own: the others read them, but can't change them.",
       'Only you can change your recipes and your preferences, and you can leave at any time.',
     ],
@@ -439,7 +432,7 @@ export const en = {
     shared: [
       { what: 'One grocery list:', text: 'everyone adds to it and ticks it off.' },
       { what: 'Your recipes:', text: 'others read and copy them, only you change yours.' },
-      { what: 'Your preferences:', text: 'their Claude reads them, to suggest meals for everyone.' },
+      { what: 'Your preferences:', text: 'their AI assistant reads them, to suggest meals for everyone.' },
     ],
     replaces: 'When they join, your list replaces their own.',
     send: 'Send this link',
@@ -477,7 +470,7 @@ export const en = {
     toCepi: (name: string) => `${name} invites you to CEPI`,
     toHousehold: (name: string) => `${name} invites you to their household on CEPI`,
     toTheirHousehold: (name: string) => `${name} invites you to their household`,
-    whatIsCepi: 'CEPI keeps your recipes and what you always buy, and helps you decide what to cook with Claude.',
+    whatIsCepi: 'CEPI keeps your recipes and what you always buy, and helps you decide what to cook with your AI assistant.',
     whatIsAHousehold:
       "In a household you share one grocery list and see each other's recipes. You are asked before you join.",
     seeFirst: 'See what it means, then accept or decline.',
@@ -518,24 +511,17 @@ export const en = {
     couldntLoad: (why: string) => `Couldn't load your settings. ${why}`,
     /** In both languages: someone may be looking for it in the wrong one. */
     language: 'Language / Jezik',
-    languageHint: 'The app is in this language, and Claude writes your new recipes in it. Recipes you have stay as they are.',
+    languageHint: 'The app is in this language, and your AI assistant writes your new recipes in it. Recipes you have stay as they are.',
     preferences: 'Preferences',
     preferencesHint:
-      "What Claude remembers about you: what you like and don't eat, who you cook for, how you shop. It reads this before it suggests anything, and adds to it when you ask or say yes.",
-    preferencesOthers: 'The Claude of everyone in your household reads it too, so keep private things out.',
+      "What your AI assistant remembers about you: what you like and don't eat, who you cook for, how you shop. It reads this before it suggests anything, and adds to it when you ask or say yes.",
+    preferencesOthers: 'The AI assistant of everyone in your household reads it too, so keep private things out.',
     preferencesExample:
       '- No coriander\n- Dinner on weekdays in under 30 minutes\n- We cook double on Sundays and eat leftovers on Mondays',
     saved: 'Saved',
-    connect: 'Connect Claude',
+    connect: 'Connect your AI assistant',
     connectText:
-      "With CEPI connected, Claude can save the recipes you agree on, find and change them, use your preferences, and read and update your household's groceries.",
-    address: "This is CEPI's address for Claude:",
-    command: 'In Claude Code, add it with this command in a terminal:',
-    then: (code: Wrap, strong: Wrap): ReactNode => (
-      <>
-        Then type {code('/mcp')} in Claude Code, choose {strong('cepi')} and sign in.
-      </>
-    ),
+      "With CEPI connected, your AI assistant can save the recipes you agree on, find and change them, use your preferences, and read and update your household's groceries.",
     apps: 'Connected apps',
     noApps: 'No app is connected.',
     connectedOn: (connected: string, used: string) =>
@@ -546,6 +532,36 @@ export const en = {
     disconnectText: "It can't use your recipes, preferences and groceries any more, until you connect it again.",
     stillConnected: (app: string, why: string) => `${app} is still connected. ${why}`,
     appsHint: "Signing out of CEPI doesn't disconnect them.",
+  },
+
+  /** The empty Recipes page. */
+  start: {
+    title: 'No recipes yet',
+    text: 'You use CEPI by talking to your AI assistant. The recipes and groceries you agree on show up here.',
+    connect: 'Connect your AI assistant',
+    isConnected: 'An AI app is connected.',
+    inSettings: (link: Wrap): ReactNode => <>How to do it is in {link('Settings')}.</>,
+    ask: 'Ask for your first recipes',
+    askText: 'Start a chat in your AI assistant and send it this, or say it your way:',
+    message: 'Ask me what I like to eat, then suggest five recipes and save the ones I pick to CEPI.',
+  },
+
+  /** How to connect an AI app: on the empty Recipes page and in Settings. */
+  connecting: {
+    add: 'In the AI app you use, add an MCP server with this address. Some apps call it a connector or a plugin.',
+    signIn: 'Then sign in to CEPI when the app asks.',
+    help: (chatgpt: Wrap, claude: Wrap): ReactNode => (
+      <>
+        It works with any app that supports MCP, though not always on every plan. See how in {chatgpt('ChatGPT')} and in{' '}
+        {claude('Claude')}.
+      </>
+    ),
+    command: 'In Claude Code, add it with this command in a terminal:',
+    then: (code: Wrap, strong: Wrap): ReactNode => (
+      <>
+        Then type {code('/mcp')} in Claude Code, choose {strong('cepi')} and sign in.
+      </>
+    ),
   },
 
   connect: {

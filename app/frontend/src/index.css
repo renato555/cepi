@@ -2088,6 +2088,45 @@ img.detail-photo {
   line-height: 0.95;
 }
 
+/* The first steps on the empty Recipes page. */
+.start-steps {
+  margin: -1.5rem auto 4rem;
+}
+
+.start-steps li {
+  font-size: 1.05rem;
+}
+
+.start-steps h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.4rem;
+}
+
+.start-steps p {
+  margin: 0 0 0.75rem;
+}
+
+.connecting .copyable {
+  margin: 0 0 1.25rem;
+}
+
+/* Next to the step's number there is no room for both the text and its button. */
+@media (max-width: 30rem) {
+  .start-steps li {
+    grid-template-columns: 2.25rem minmax(0, 1fr);
+  }
+
+  .start-steps .copyable {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    padding: 1rem;
+  }
+
+  .start-steps .copyable code {
+    flex-basis: 100%;
+  }
+}
+
 .detail-notes {
   padding: 1.75rem 2rem;
   border-radius: 2rem;
