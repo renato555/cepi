@@ -36,6 +36,16 @@ class PhotosBusy(Refusal):
     status = 503
 
 
+class TooManyUploads(Refusal):
+    """The person sent very many photos in a short time (`limits.PHOTO_UPLOADS`)."""
+
+    status = 429
+
+    def __init__(self, code: str, message: str, retry_after: int) -> None:
+        super().__init__(code, message)
+        self.retry_after = retry_after
+
+
 def _to_srgb(image: Image.Image) -> Image.Image:
     """Colours as the file's own profile means them, since the profile isn't kept."""
     profile = image.info.get("icc_profile")

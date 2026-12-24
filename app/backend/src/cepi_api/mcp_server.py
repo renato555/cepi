@@ -22,10 +22,12 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 from starlette.applications import Starlette
+from starlette.requests import HTTPConnection
+from starlette.responses import JSONResponse
 from starlette.routing import Route
 from starlette.types import Receive, Scope, Send
 
-from cepi_api import generation, saving
+from cepi_api import generation, limits, saving
 from cepi_api.config import Settings, get_settings
 from cepi_api.db import new_session
 from cepi_api.generation import GenerationRefused, Wish
@@ -863,4 +865,20 @@ class McpEndpoint:
     """Hands a request to the MCP app that this start of the backend made (`main.lifespan`)."""
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["path"] == "/register" and scope["method"] == "POST":
+            if wait := limits.APP_REGISTRATIONS.hit(limits.visitor(HTTPConnection(scope))):
+                await _too_many_registrations(wait)(scope, receive, send)
+                return
         await scope["app"].state.mcp(scope, receive, send)
+
+
+def _too_many_registrations(wait: int) -> JSONResponse:
+    return JSONResponse(
+        {
+            "error": "temporarily_unavailable",
+            "error_description": "Too many registrations from this address. Try again later.",
+        },
+        429,
+        # The SDK's own answers can be read by apps that run in a browser, so this one too.
+        {"Retry-After": str(wait), "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*"},
+    )

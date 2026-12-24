@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import ColumnElement, and_, func, select
 from sqlalchemy.orm import Session
 
-from cepi_api import generation, saving
+from cepi_api import generation, limits, saving
 from cepi_api.addresses import code_in
 from cepi_api.auth import CurrentUser
 from cepi_api.db import get_session
@@ -28,7 +28,7 @@ from cepi_api.meals import MealName
 from cepi_api.models import Recipe, RecipeImage, RecipeIngredient, User
 from cepi_api.nutrition import Nutrition, values_of
 from cepi_api.people import household_of, member_name
-from cepi_api.photos import MAX_UPLOAD_BYTES
+from cepi_api.photos import MAX_UPLOAD_BYTES, TooManyUploads
 from cepi_api.saving import RecipeChange, RecipeContent, RecipeNotFound
 
 router = APIRouter(prefix="/api")
@@ -308,8 +308,16 @@ def delete_recipe(recipe_id: RecipeId, user: CurrentUser, db: DbSession) -> None
 _IN_MEMORY_BYTES = 2 * 1024 * 1024
 
 
-async def _uploaded_photo(request: Request, _user: CurrentUser) -> AsyncIterator[IO[bytes]]:
+async def _uploaded_photo(request: Request, user: CurrentUser) -> AsyncIterator[IO[bytes]]:
     """The request's body, read only for signed-in users and only up to the size limit."""
+    if wait := limits.PHOTO_UPLOADS.hit(str(user.id)):
+        # Read but not kept: an answer in the middle of an upload gets lost on its way.
+        size = 0
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > MAX_UPLOAD_BYTES:
+                break
+        raise TooManyUploads("too_many_uploads", "Too many photos at once. Try later.", wait)
     with SpooledTemporaryFile(max_size=_IN_MEMORY_BYTES) as body:
         async for chunk in request.stream():
             body.write(chunk)

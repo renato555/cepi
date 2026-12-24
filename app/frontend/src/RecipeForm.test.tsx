@@ -502,6 +502,23 @@ test('when only the photo fails, the form says so and a retry sends it again', a
   expect((sent[3].body as File).name).toBe('good.jpg')
 })
 
+test('after too many uploads, the form keeps the photo and what was typed', async () => {
+  const detail = { code: 'too_many_uploads', values: {} }
+  const sent = serve(ok({ image_url: null }), Response.json({ detail }, { status: 429 }), ok(), done())
+  await renderEdit(TOAST)
+  fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Better toast' } })
+  choosePhoto('Add photo', photoFile('toast.jpg'))
+  save()
+
+  expect(await screen.findByRole('alert')).toHaveTextContent("The recipe is saved, but the change to its photo isn't.")
+  expect(screen.getByLabelText('Replace photo')).toHaveAccessibleDescription(TEXTS.en.refusals.too_many_uploads())
+  expect(screen.getByLabelText('Title')).toHaveValue('Better toast')
+  save()
+
+  expect(await screen.findByTestId('recipe')).toBeInTheDocument()
+  expect((sent[3].body as File).name).toBe('toast.jpg')
+})
+
 test('removing the photo removes it on save', async () => {
   const sent = serve(ok(), done())
   await renderEdit()

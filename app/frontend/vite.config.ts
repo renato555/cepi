@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, type ProxyOptions } from 'vite'
 
 // Ports come from the worktree's environment file, written by .claude/skills/dev-start/cepi_env.py.
 // Real environment variables win, so the script (or you) can override them.
@@ -24,6 +24,13 @@ const apiPort = Number(env.CEPI_API_PORT ?? 8100)
 // The API, and the MCP with the sign-in for it (`PATHS` in the backend's mcp_server.py).
 const BACKEND_PATHS = ['/api', '^/(mcp|authorize|token|register|revoke)(\\?|$)', '/.well-known/']
 
+// The backend counts requests by it (`limits.py`). In place of what the visitor sent, so that nobody can make one up.
+const tellVisitorsAddress: ProxyOptions['configure'] = (proxy) => {
+  proxy.on('proxyReq', (toBackend, request) => {
+    toBackend.setHeader('X-Forwarded-For', request.socket.remoteAddress ?? '')
+  })
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
@@ -32,7 +39,10 @@ export default defineConfig({
     strictPort: true,
     // `changeOrigin: false` keeps the browser's Host header: the MCP answers only on CEPI's address.
     proxy: Object.fromEntries(
-      BACKEND_PATHS.map((path) => [path, { target: `http://127.0.0.1:${apiPort}`, changeOrigin: false }]),
+      BACKEND_PATHS.map((path) => [
+        path,
+        { target: `http://127.0.0.1:${apiPort}`, changeOrigin: false, configure: tellVisitorsAddress },
+      ]),
     ),
   },
   test: {

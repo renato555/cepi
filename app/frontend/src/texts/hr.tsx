@@ -136,6 +136,7 @@ export const hr: Texts = {
     photo_unreadable: () => 'Fotografija se ne može otvoriti; datoteka je možda oštećena.',
     photos_off: () => 'Izrada fotografija nije uključena u ovom CEPI-ju.',
     photos_busy: () => 'CEPI upravo obrađuje druge fotografije. Pokušaj ponovno za koji trenutak.',
+    too_many_uploads: () => 'Previše fotografija u kratkom vremenu. Pokušaj ponovno kasnije.',
     has_photo: () => 'Ovaj recept već ima fotografiju. Prvo je ukloni pod Uredi.',
     photo_being_made: () => 'Fotografija za ovaj recept već se izrađuje.',
     photos_used_up: ({ per_month, new_on }) =>
@@ -154,6 +155,7 @@ export const hr: Texts = {
     cancelled: 'Prijava je otkazana.',
     google: 'Prijava putem Googlea nije uspjela. Pokušaj ponovno.',
     not_configured: 'Prijava putem Googlea ovdje još nije postavljena.',
+    too_many_sign_ins: 'Previše prijava s tvoje mreže u kratkom vremenu. Pokušaj ponovno kasnije.',
     conflict: 'Ova e-mail adresa već pripada drugom CEPI računu.',
     other: 'Prijava nije uspjela. Pokušaj ponovno.',
   },

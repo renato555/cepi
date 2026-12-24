@@ -58,7 +58,9 @@ def not_found(_request: Request, _error: Exception) -> JSONResponse:
 
 @app.exception_handler(Refusal)
 def refused(_request: Request, error: Refusal) -> JSONResponse:
-    return JSONResponse({"detail": {"code": error.code, "values": error.values}}, error.status)
+    headers = {"Retry-After": str(error.retry_after)} if error.retry_after else None
+    detail = {"code": error.code, "values": error.values}
+    return JSONResponse({"detail": detail}, error.status, headers)
 
 
 @app.get("/api/health")

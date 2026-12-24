@@ -30,7 +30,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from cepi_api import invite_links
+from cepi_api import invite_links, limits
 from cepi_api.access import has_access, hash_token, may_enter
 from cepi_api.config import Settings, get_settings
 from cepi_api.db import get_session
@@ -236,32 +236,37 @@ class Me(BaseModel):
 
 @router.get("/auth/google/login")
 def google_login(
+    request: Request,
     settings: AppSettings,
     google: Google,
     next_page: Annotated[str, Query(alias="next")] = "/",
     language: Annotated[str, Query(description="The one the page is in.")] = DEFAULT_LANGUAGE,
 ) -> RedirectResponse:
-    return _to_google(settings, google, language, _own_page(next_page))
+    return _to_google(request, settings, google, language, _own_page(next_page))
 
 
 @router.post("/auth/google/login")
 def google_login_with_invite(
+    request: Request,
     settings: AppSettings,
     google: Google,
     invite: Annotated[str, Form(max_length=100)],
     language: Annotated[str, Form(description="The one the page is in.")] = DEFAULT_LANGUAGE,
 ) -> RedirectResponse:
     """From an invite link's page. A form, because the token must not be in an address."""
-    return _to_google(settings, google, language, invite_links.PAGE, invite)
+    return _to_google(request, settings, google, language, invite_links.PAGE, invite)
 
 
 def _to_google(
+    request: Request,
     settings: Settings,
     google: GoogleClient,
     language: str,
     next_page: str,
     invite: str | None = None,
 ) -> RedirectResponse:
+    if limits.SIGN_IN_STARTS.hit(limits.visitor(request)):
+        return _refuse("too_many_sign_ins", settings, next_page, invite)
     if not settings.google_configured:
         return _refuse("not_configured", settings, next_page, invite)
     state = secrets.token_urlsafe(32)
@@ -308,6 +313,8 @@ def google_callback(
     saved = unsign(request.cookies.get(STATE_COOKIE, ""), settings.session_secret, STATE_MAX_AGE)
     next_page = str((saved or {}).get("next", "/"))
     invite = (saved or {}).get("invite")
+    if limits.SIGN_IN_RETURNS.hit(limits.visitor(request)):
+        return _refuse("too_many_sign_ins", settings, next_page, invite)
     if error:
         log.info("Google sign-in returned error=%s", error)
         reason = "cancelled" if error == "access_denied" else "google"

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
 import type { RecipeCard, RecipeDetail, User } from './api'
+import { setLanguage } from './language'
 import { choose, openMenu } from './test-menu'
 
 const ana: User = {
@@ -80,7 +81,10 @@ function fakeApi(me: User | null, recipes: RecipeDetail[] = []) {
 }
 
 beforeEach(() => window.history.replaceState(null, '', '/'))
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  setLanguage('en')
+})
 
 test('signed out: shows the landing page with Sign in with Google', async () => {
   fakeApi(null)
@@ -109,6 +113,17 @@ test('signed out on another page: signing in comes back to it', async () => {
     'href',
     '/api/auth/google/login?next=%2Fconnect%3Frequest%3Dabc.def',
   )
+})
+
+test.each([
+  ['en', 'too many sign-ins'],
+  ['hr', 'Previše prijava'],
+] as const)('after too many sign-ins, the page says to try again later (%s)', async (language, text) => {
+  setLanguage(language)
+  window.history.replaceState(null, '', '/?auth_error=too_many_sign_ins')
+  fakeApi(null)
+  render(<App />)
+  expect(await screen.findByRole('alert')).toHaveTextContent(text)
 })
 
 test('an unknown sign-in error code still gets a message', async () => {

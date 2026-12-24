@@ -135,6 +135,7 @@ export const en = {
     photo_unreadable: () => "The photo can't be read; the file may be damaged.",
     photos_off: () => "Generating photos isn't set up in this CEPI.",
     photos_busy: () => 'CEPI is busy with other photos. Try again in a moment.',
+    too_many_uploads: () => 'You have uploaded a lot of photos in a short time. Try again later.',
     has_photo: () => "This recipe already has a photo. Remove it on the recipe's edit page first.",
     photo_being_made: () => 'A photo is already being made for this recipe.',
     photos_used_up: ({ per_month, new_on }: Values) =>
@@ -155,6 +156,7 @@ export const en = {
     cancelled: 'Sign-in was cancelled.',
     google: "Signing in with Google didn't work. Please try again.",
     not_configured: "Google sign-in isn't set up in this environment yet.",
+    too_many_sign_ins: 'There have been too many sign-ins from your network in a short time. Try again later.',
     conflict: 'This email address already belongs to another CEPI account.',
     other: 'Sign-in failed. Please try again.',
   },

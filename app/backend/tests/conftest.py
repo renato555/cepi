@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from helpers import FakeGoogle, FakeImageModel, make_user
 from sqlalchemy import text
 
-from cepi_api import config, db, gemini, generation
+from cepi_api import config, db, gemini, generation, limits
 from cepi_api.google import get_google
 from cepi_api.main import app
 from cepi_api.models import User
@@ -72,6 +72,14 @@ def clean_tables() -> Iterator[None]:
     yield
     with db.get_engine().begin() as connection:
         connection.execute(text("TRUNCATE households, users, recipes, oauth_clients CASCADE"))
+
+
+@pytest.fixture(autouse=True)
+def fresh_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nobody has done anything yet, and nobody was warned."""
+    for limit in limits.ALL:
+        limit.reset()
+    monkeypatch.setattr(limits, "_warned", False)
 
 
 @pytest.fixture

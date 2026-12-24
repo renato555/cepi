@@ -13,6 +13,8 @@ class Refusal(ValueError):
     """
 
     status = status.HTTP_422_UNPROCESSABLE_CONTENT
+    # Seconds until it is worth trying again, if that is known.
+    retry_after: int | None = None
 
     def __init__(self, code: str, message: str, **values: Any) -> None:
         super().__init__(message)

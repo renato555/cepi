@@ -212,6 +212,12 @@ cepi/
   in the background; `cepi_api/gemini.py` is the only code that talks to Google's image model. Without
   `GEMINI_API_KEY` the app doesn't offer them. The model (`GEMINI_IMAGE_MODEL`) and the quota
   (`PHOTOS_PER_MONTH`) are settings. Tests use a fake model and never call Google.
+- Request limits (`cepi_api/limits.py`), counted in memory per process: registering apps and signing in by address,
+  photo uploads by person. The address is uvicorn's: it believes `X-Forwarded-For` only from the proxies in
+  `FORWARDED_ALLOW_IPS` (by default this computer), and Vite sets it in development. In production every proxy in front
+  must be named there, never `*`, which lets visitors make an address up; the outermost must replace the header or add
+  the address it sees at the end. If visitors' addresses don't arrive, all would count as one; the backend logs a
+  warning.
 - Settings come from environment variables; in development from the generated `.dev/env`.
 - Models go in (or are imported from) `cepi_api/models.py`. Schema changes are Alembic migrations in
   `app/backend/migrations/versions/` (`uv run alembic revision --autogenerate -m "..."`).
