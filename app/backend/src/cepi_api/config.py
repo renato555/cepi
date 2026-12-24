@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     # Google OAuth client ("Web application") from the Google Cloud Console.
     google_client_id: str = ""
     google_client_secret: str = ""
-    # Comma-separated emails that may sign in, case-insensitive. Empty means nobody.
+    # Comma-separated emails that may sign in without an invite link, case-insensitive.
     allowed_emails: str = ""
     # Comma-separated emails of who may publish recipes (`public`). Empty means nobody.
     recipe_publishers: str = ""

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useLocation } from 'react-router'
+import { Link, useLocation, useSearchParams } from 'react-router'
 import {
   acceptInvitation,
   declineInvitation,
@@ -38,6 +38,8 @@ type NoticeProps = {
 /** Above the recipes and the groceries: who invites the user to their household. */
 export function InvitationNotice({ onJoined, onSignedOut }: NoticeProps) {
   const { pathname } = useLocation()
+  // Whoever comes from an invite link wants to answer this one.
+  const asked = useSearchParams()[0].get('invitation')
   const [invitations, setInvitations] = useState<Invitation[]>([])
   const [joined, setJoined] = useState<Household | null>(null)
 
@@ -72,6 +74,7 @@ export function InvitationNotice({ onJoined, onSignedOut }: NoticeProps) {
       )}
       <Invitations
         invitations={invitations}
+        asked={asked}
         onJoined={(household) => {
           setJoined(household)
           onJoined(household)
@@ -85,20 +88,29 @@ export function InvitationNotice({ onJoined, onSignedOut }: NoticeProps) {
 type InvitationsProps = {
   /** As they were loaded; the ones the user answers go away here. */
   invitations: Invitation[]
+  /** The id of the one that is open at first. */
+  asked: string | null
   onJoined: (household: Household) => void
   onSignedOut: () => void
 }
 
 /** Each invitation with a button that opens it. */
-function Invitations({ invitations, onJoined, onSignedOut }: InvitationsProps) {
+function Invitations({ invitations, asked, onJoined, onSignedOut }: InvitationsProps) {
   const [groceries] = useGroceries()
   const [answered, setAnswered] = useState<string[]>([])
-  const [open, setOpen] = useState<Invitation | null>(null)
+  const [chosen, setChosen] = useState<Invitation | null>(null)
+  const [seen, setSeen] = useState(false)
   const waiting = invitations.filter((invitation) => !answered.includes(invitation.id))
+  const open = chosen ?? (seen ? undefined : waiting.find(({ id }) => id === asked))
+
+  function close() {
+    setChosen(null)
+    setSeen(true)
+  }
 
   function handleAnswered(invitation: Invitation, household: Household | null) {
     setAnswered((ids) => [...ids, invitation.id])
-    setOpen(null)
+    close()
     if (!household) return
     void groceries.startOver()
     onJoined(household)
@@ -111,7 +123,7 @@ function Invitations({ invitations, onJoined, onSignedOut }: InvitationsProps) {
           <span>
             <strong>{invitation.invited_by}</strong> invites you to a household.
           </span>
-          <button type="button" className="button" onClick={() => setOpen(invitation)}>
+          <button type="button" className="button" onClick={() => setChosen(invitation)}>
             See the invitation
           </button>
         </div>
@@ -120,7 +132,7 @@ function Invitations({ invitations, onJoined, onSignedOut }: InvitationsProps) {
         <InvitationDialog
           invitation={open}
           onAnswered={(household) => handleAnswered(open, household)}
-          onClose={() => setOpen(null)}
+          onClose={close}
           onSignedOut={onSignedOut}
         />
       )}

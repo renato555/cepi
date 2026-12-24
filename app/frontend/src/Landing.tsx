@@ -117,7 +117,7 @@ export default function Landing({ error }: { error: string | null }) {
         <a className="button" href={signInUrl()}>
           Get started
         </a>
-        <p>CEPI is by invitation for now.</p>
+        <p>CEPI is by invitation. Ask someone who uses it for a link.</p>
         <img src="/art/bag.webp" alt="" loading="lazy" />
       </footer>
     </div>

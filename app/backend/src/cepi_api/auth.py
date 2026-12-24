@@ -3,7 +3,9 @@
 Flow (see docs/plans/recipe-gallery.md, Solution → Sign-in):
 `/api/auth/google/login` keeps a random `state` and PKCE verifier in a short-lived signed cookie and
 redirects to Google; Google redirects back to `/api/auth/google/callback`, which checks `state`,
-gets the verified identity, applies the allowlist, finds or creates the user, and starts a session.
+gets the verified identity, checks who may come in (`access`), finds or creates the user, and starts
+a session. Someone who comes from an invite link brings its token along in that cookie; it is used
+only here, and only when they couldn't come in without it.
 Then the browser goes back to the page in `next`, by default `/`. Any failure redirects there too,
 with `?auth_error=<code>`, and creates nothing.
 """
@@ -21,13 +23,15 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from cepi_api import invite_links
+from cepi_api.access import has_access, hash_token, may_enter
 from cepi_api.config import Settings, get_settings
 from cepi_api.db import get_session
 from cepi_api.google import GoogleClient, GoogleError, GoogleIdentity, get_google
@@ -87,11 +91,6 @@ def unsign(value: str, secret: str, max_age: int) -> dict[str, Any] | None:
     return payload
 
 
-def hash_token(token: str) -> str:
-    """Sessions are stored under the SHA-256 of the cookie token: a leaked row isn't a cookie."""
-    return hashlib.sha256(token.encode()).hexdigest()
-
-
 def redirect_uri(settings: Settings) -> str:
     return settings.public_origin + CALLBACK_PATH
 
@@ -125,10 +124,16 @@ def _own_page(next_page: str) -> str:
     return next_page if own else "/"
 
 
-def _refuse(reason: str, settings: Settings, next_page: str = "/") -> RedirectResponse:
+def _refuse(
+    reason: str, settings: Settings, next_page: str = "/", invite: str | None = None
+) -> RedirectResponse:
     """Back to the page, signed out, with an error code the frontend turns into a message."""
+    # The link's page finds its token after the #.
+    next_page, _, token = (invite_links.page_of(invite) if invite else next_page).partition("#")
     separator = "&" if "?" in next_page else "?"
     url = f"{next_page}{separator}{urlencode({'auth_error': reason})}"
+    if token:
+        url += f"#{token}"
     response = RedirectResponse(url, status.HTTP_303_SEE_OTHER)
     _clear_state_cookie(response, settings)
     return response
@@ -181,6 +186,8 @@ def current_session(
         db.delete(session)
         db.commit()
         raise not_signed_in
+    if not has_access(session.user, settings):
+        raise not_signed_in
     if now - session.last_seen_at >= SESSION_REFRESH_AFTER:
         session.last_seen_at = now
         session.expires_at = now + SESSION_LIFETIME
@@ -194,6 +201,19 @@ def current_user(session: Annotated[UserSession, Depends(current_session)]) -> U
 
 
 CurrentUser = Annotated[User, Depends(current_user)]
+
+
+def maybe_user(
+    request: Request, response: Response, db: DbSession, settings: AppSettings
+) -> User | None:
+    """For what visitors can open too."""
+    try:
+        return current_session(request, response, db, settings).user
+    except HTTPException:
+        return None
+
+
+MaybeUser = Annotated[User | None, Depends(maybe_user)]
 
 
 # --- routes ------------------------------------------------------------------------------------
@@ -212,9 +232,22 @@ def google_login(
     google: Google,
     next_page: Annotated[str, Query(alias="next")] = "/",
 ) -> RedirectResponse:
-    next_page = _own_page(next_page)
+    return _to_google(settings, google, _own_page(next_page))
+
+
+@router.post("/auth/google/login")
+def google_login_with_invite(
+    settings: AppSettings, google: Google, invite: Annotated[str, Form(max_length=100)]
+) -> RedirectResponse:
+    """From an invite link's page. A form, because the token must not be in an address."""
+    return _to_google(settings, google, invite_links.PAGE, invite)
+
+
+def _to_google(
+    settings: Settings, google: GoogleClient, next_page: str, invite: str | None = None
+) -> RedirectResponse:
     if not settings.google_configured:
-        return _refuse("not_configured", settings, next_page)
+        return _refuse("not_configured", settings, next_page, invite)
     state = secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(64)
     challenge = _b64(hashlib.sha256(verifier.encode()).digest())
@@ -222,6 +255,8 @@ def google_login(
         state=state, code_challenge=challenge, redirect_uri=redirect_uri(settings)
     )
     saved = {"state": state, "verifier": verifier, "next": next_page, "iat": int(time.time())}
+    if invite:
+        saved["invite"] = invite
     response = RedirectResponse(url, status.HTTP_303_SEE_OTHER)
     response.set_cookie(
         STATE_COOKIE,
@@ -249,15 +284,16 @@ def google_callback(
         return _refuse("not_configured", settings)
     saved = unsign(request.cookies.get(STATE_COOKIE, ""), settings.session_secret, STATE_MAX_AGE)
     next_page = str((saved or {}).get("next", "/"))
+    invite = (saved or {}).get("invite")
     if error:
         log.info("Google sign-in returned error=%s", error)
         reason = "cancelled" if error == "access_denied" else "google"
-        return _refuse(reason, settings, next_page)
+        return _refuse(reason, settings, next_page, invite)
 
     if not saved or not state or not hmac.compare_digest(str(saved.get("state")), state):
-        return _refuse("state", settings, next_page)
+        return _refuse("state", settings, next_page, invite)
     if not code:
-        return _refuse("google", settings, next_page)
+        return _refuse("google", settings, next_page, invite)
 
     try:
         identity = google.fetch_identity(
@@ -265,26 +301,37 @@ def google_callback(
         )
     except GoogleError as failure:
         log.warning("Google sign-in failed: %s", failure)
-        return _refuse("google", settings, next_page)
+        return _refuse("google", settings, next_page, invite)
 
     if not identity.email_verified:
-        return _refuse("unverified", settings, next_page)
-    if identity.email.lower() not in settings.allowed_email_set:
-        log.info("Refused sign-in of %s: not in ALLOWED_EMAILS", identity.email)
-        return _refuse("not_invited", settings, next_page)
-
-    # A new sign-in in this browser replaces its old session.
-    if old := request.cookies.get(SESSION_COOKIE):
-        db.execute(delete(UserSession).where(UserSession.id == hash_token(old)))
-    user = _upsert_user(db, identity)
-    token = start_session(db, user)
+        return _refuse("unverified", settings, next_page, invite)
+    known = db.scalar(select(User).where(User.google_sub == identity.sub))
+    allowed = may_enter(identity.email, known.let_in_at if known else None, settings)
     try:
+        used = invite_links.use(db, invite, settings) if invite and not allowed else None
+        if not allowed and used is None:
+            db.rollback()
+            log.info("Refused a sign-in: no access, and no invite link that works")
+            return _refuse("not_invited", settings, next_page, invite)
+
+        # A new sign-in in this browser replaces its old session.
+        if old := request.cookies.get(SESSION_COOKIE):
+            db.execute(delete(UserSession).where(UserSession.id == hash_token(old)))
+        user = _upsert_user(db, identity)
+        if used is not None:
+            user.let_in_at = _now()
+            db.flush()
+            next_page = invite_links.page_after(invite_links.invite(db, used, user))
+        elif invite:
+            # Not used: the page says so, or asks about the household.
+            next_page = invite_links.page_of(invite)
+        token = start_session(db, user)
         db.commit()
     except IntegrityError:
         # The email belongs to another user row (a different Google account had it before).
         db.rollback()
-        log.warning("Refused sign-in of %s: email already used by another user", identity.email)
-        return _refuse("conflict", settings, next_page)
+        log.warning("Refused a sign-in: email already used by another user")
+        return _refuse("conflict", settings, next_page, invite)
 
     response = RedirectResponse(next_page, status.HTTP_303_SEE_OTHER)
     _clear_state_cookie(response, settings)

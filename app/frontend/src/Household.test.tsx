@@ -30,8 +30,8 @@ const SOUP = recipe('own-id', 'Soup', true)
 
 const ME = { id: 'ben', name: 'Ben', me: true, picture_url: null }
 const ANA = { id: 'ana', name: 'Ana', me: false, picture_url: null }
-const ALONE: Household = { members: [ME], invitations: [] }
-const TOGETHER: Household = { members: [ME, ANA], invitations: [] }
+const ALONE: Household = { members: [ME], invitations: [], links: [] }
+const TOGETHER: Household = { members: [ME, ANA], invitations: [], links: [] }
 const FROM_ANA: Invitation = { id: 'i1', invited_by: 'Ana', others: ['Cleo', null] }
 
 type Answer = object | number | (() => object | number)
@@ -44,6 +44,7 @@ function fakeApi(answers: Record<string, Answer>) {
     'GET /api/invitations': [],
     'GET /api/household': ALONE,
     'GET /api/preferences': { text: '' },
+    'GET /api/invite-links': [],
     'GET /api/connected-apps': { mcp_url: 'https://cepi.example/mcp', apps: [] },
     ...answers,
   }
@@ -190,7 +191,13 @@ test('Settings only says that the household reads the preferences', async () => 
 
 // --- on the groceries -----------------------------------------------------------------------------
 
-const WAITING = { members: [ME], invitations: [{ id: 'i2', email: 'cleo@example.com', invited_by: 'Ben' }] }
+const LINK = { id: 'l1', made_by: 'Ben', created_at: '2026-12-24T10:00:00Z', expires_at: '2026-12-31T10:00:00Z' }
+const LINKED: Household = { members: [ME], invitations: [], links: [LINK] }
+const WAITING: Household = {
+  members: [ME],
+  invitations: [{ id: 'i2', email: 'cleo@example.com', invited_by: 'Ben' }],
+  links: [],
+}
 const grocery = (name: string) => ({
   id: `id-${name}`,
   name,
@@ -235,6 +242,11 @@ test('the panel says who shares the list', async () => {
     fireEvent(document, new Event('visibilitychange'))
     expect(await shown.findByText(title)).toBeInTheDocument()
   }
+  await changesTo(LINKED, "Your invite link isn't used yet")
+  expect(shown.getByText('You share the list as soon as they join.')).toBeInTheDocument()
+  expect(circles()).toEqual(['B', ''])
+  await changesTo({ ...LINKED, links: [LINK, { ...LINK, id: 'l2' }] }, "2 invite links aren't used yet")
+
   await changesTo(WAITING, 'Waiting for cleo@example.com')
   expect(shown.getByText('You share the list as soon as they accept.')).toBeInTheDocument()
   expect(circles()).toEqual(['B', 'C'])
@@ -262,52 +274,76 @@ test('the list works when the household fails to load', async () => {
   await waitFor(() => expect(screen.queryByText('milk')).not.toBeInTheDocument())
 })
 
-test('adding a member invites them and gives the message to send', async () => {
+test('adding a member makes a link to send to one person', async () => {
   const share = vi.fn(async () => {})
   const writeText = vi.fn(async () => {})
   vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { share, clipboard: { writeText } }))
-  let refused = true
-  const fetchMock = await openGroceries({
-    'POST /api/household/invitations': () => (refused ? 500 : WAITING),
-  })
+  let answer: object | number = 500
+  const fetchMock = await openGroceries({ 'POST /api/household/links': () => answer })
   fireEvent.click((await panel()).getByRole('button', { name: 'Add member' }))
   const dialog = within(screen.getByRole('dialog', { name: 'Add someone to your household' }))
+  expect(dialog.getByText('Send them a link. It lets them into CEPI and into your household.')).toBeInTheDocument()
   expect(dialog.getByRole('heading', { name: 'What you will share' })).toBeInTheDocument()
   expect(dialog.getAllByRole('listitem')).toHaveLength(3)
   expect(dialog.getByText('When they join, your list replaces their own.')).toBeInTheDocument()
-  expect(dialog.getByRole('button', { name: 'Invite' })).toBeDisabled()
+  expect(dialog.queryByRole('textbox')).not.toBeInTheDocument()
+  // Nothing is made before they ask.
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
 
-  const field = dialog.getByLabelText('Their Google email address')
-  fireEvent.change(field, { target: { value: 'Cleo@Example.com' } })
-  fireEvent.click(dialog.getByRole('button', { name: 'Invite' }))
+  fireEvent.click(dialog.getByRole('button', { name: 'Create invite link' }))
   expect(await dialog.findByRole('alert')).toBeInTheDocument()
-  expect(field).toHaveValue('Cleo@Example.com')
 
-  refused = false
-  fireEvent.click(dialog.getByRole('button', { name: 'Invite' }))
-  expect(await dialog.findByRole('heading', { name: 'Now tell them' })).toHaveFocus()
-  const [, init] = fetchMock.mock.calls.find(([, i]) => i?.method === 'POST')!
-  expect(init?.body).toBe('{"email":"cleo@example.com"}')
-  const text = dialog.getByText(/^Join my household/).textContent!
-  expect(text).toContain(`${window.location.origin}/groceries`)
-  expect(text).toContain('cleo@example.com')
-  fireEvent.click(dialog.getByRole('button', { name: 'Copy the message' }))
-  expect(writeText).toHaveBeenCalledWith(text)
-  expect(await dialog.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
-  fireEvent.click(dialog.getByRole('button', { name: 'Send message' }))
-  expect(share).toHaveBeenCalledWith({ text })
+  answer = { link: 'https://cepi.example/invite#one', household: LINKED }
+  fireEvent.click(dialog.getByRole('button', { name: 'Create invite link' }))
+  expect(await dialog.findByRole('heading', { name: 'Send this link' })).toHaveFocus()
+  expect(dialog.queryByRole('alert')).not.toBeInTheDocument()
+  expect(dialog.getByText('It works for one person. Create another link for each person you add.')).toBeInTheDocument()
+  expect(dialog.getByText(/CEPI can't show it again/)).toBeInTheDocument()
+  fireEvent.click(dialog.getByRole('button', { name: 'Copy the link' }))
+  expect(writeText).toHaveBeenCalledWith('https://cepi.example/invite#one')
+  fireEvent.click(dialog.getByRole('button', { name: 'Send link' }))
+  expect(share).toHaveBeenCalledWith(expect.objectContaining({ url: 'https://cepi.example/invite#one' }))
+
+  answer = { link: 'https://cepi.example/invite#two', household: { ...LINKED, links: [LINK, { ...LINK, id: 'l2' }] } }
+  fireEvent.click(dialog.getByRole('button', { name: 'Create another link' }))
+  expect(await dialog.findByText('https://cepi.example/invite#two')).toBeInTheDocument()
+  expect(dialog.queryByText('https://cepi.example/invite#one')).not.toBeInTheDocument()
 
   fireEvent.click(dialog.getByRole('button', { name: 'Done' }))
-  expect((await panel()).getByText('Waiting for cleo@example.com')).toBeInTheDocument()
+  expect((await panel()).getByText("2 invite links aren't used yet")).toBeInTheDocument()
 })
 
-test('without a way to send it from the browser, the message can only be copied', async () => {
-  await openGroceries({ 'POST /api/household/invitations': WAITING })
+test('without a way to send it from the browser, the link can only be copied', async () => {
+  await openGroceries({ 'POST /api/household/links': { link: 'https://cepi.example/invite#one', household: LINKED } })
   fireEvent.click((await panel()).getByRole('button', { name: 'Add member' }))
-  fireEvent.change(screen.getByLabelText('Their Google email address'), { target: { value: 'cleo@example.com' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Invite' }))
-  expect(await screen.findByRole('button', { name: 'Copy the message' })).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Send message' })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Create invite link' }))
+  expect(await screen.findByRole('button', { name: 'Copy the link' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Send link' })).not.toBeInTheDocument()
+})
+
+test('an unused link into the household can be cancelled', async () => {
+  const fetchMock = await openGroceries({
+    'GET /api/household': LINKED,
+    'DELETE /api/household/links/l1': ALONE,
+  })
+  await panel()
+  fireEvent.click(screen.getByRole('button', { name: 'Your household' }))
+  const links = screen.getByRole('list', { name: 'Unused invite links' })
+  expect(links).toHaveTextContent('Made by Ben on 24 Dec 2026, works until 31 Dec 2026')
+  fireEvent.click(within(links).getByRole('button', { name: 'Cancel the invite link made on 24 Dec 2026' }))
+  await waitFor(() => expect(links).not.toBeInTheDocument())
+  expect(fetchMock).toHaveBeenCalledWith('/api/household/links/l1', { method: 'DELETE' })
+  expect((await panel()).getByText('Only you see this list')).toBeInTheDocument()
+})
+
+test('whoever comes from an invite link has the invitation open, until they close it', async () => {
+  fakeApi({ 'GET /api/invitations': [FROM_ANA], 'GET /api/groceries': list('milk'), 'GET /api/groceries/suggestions': [] })
+  open('/groceries?invitation=i1')
+  const dialog = await screen.findByRole('dialog', { name: 'Join Ana in a household?' })
+  expect(dialog).toHaveTextContent('your own groceries are deleted')
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Not now' }))
+  expect(dialog).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'See the invitation' })).toBeInTheDocument()
 })
 
 test('the household dialog withdraws, removes and leaves, and leads to adding someone', async () => {
@@ -416,11 +452,10 @@ test('removing a member asks first and says what it means, and so does leaving',
   )
 })
 
-test('inviting someone after the session ended leads to signing in', async () => {
-  await openGroceries({ 'POST /api/household/invitations': 401 })
+test('making a link after the session ended leads to signing in', async () => {
+  await openGroceries({ 'POST /api/household/links': 401 })
   fireEvent.click((await panel()).getByRole('button', { name: 'Add member' }))
-  fireEvent.change(screen.getByLabelText('Their Google email address'), { target: { value: 'cleo@example.com' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Invite' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Create invite link' }))
   expect((await screen.findAllByRole('link', { name: /Sign in/ })).length).toBeGreaterThan(0)
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })

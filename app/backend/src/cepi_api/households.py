@@ -1,4 +1,4 @@
-"""Households: who is in the user's, inviting someone by email address, and leaving.
+"""Households: who is in the user's, inviting someone by a link, and leaving.
 
 Members read each other's recipes (`recipes.can_read`) and, through the MCP, preferences.
 Both follow from `users.household_id` alone, so access begins and ends with it. So does access to
@@ -9,6 +9,7 @@ docs/plans/households.md and docs/plans/simplify.md.
 """
 
 import uuid
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -17,17 +18,24 @@ from sqlalchemy import delete, func, literal, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, joinedload
 
+from cepi_api import invite_links
 from cepi_api.auth import CurrentUser
+from cepi_api.config import Settings, get_settings
 from cepi_api.db import get_session
-from cepi_api.models import Household, HouseholdInvitation, ItemSection, User, UsualItem
-from cepi_api.people import email_address, member_name, public_name
+from cepi_api.models import (
+    Household,
+    HouseholdInvitation,
+    InviteLink,
+    ItemSection,
+    User,
+    UsualItem,
+)
+from cepi_api.people import HOUSEHOLDS_LOCK, lock_households, member_name, public_name
 
 router = APIRouter(prefix="/api")
 
 DbSession = Annotated[Session, Depends(get_session)]
-
-# Any number, as long as nothing else locks it.
-_LOCK = 4_201_001
+AppSettings = Annotated[Settings, Depends(get_settings)]
 
 
 class HouseholdError(ValueError):
@@ -37,14 +45,14 @@ class HouseholdError(ValueError):
 def _lock(db: Session, user: User) -> None:
     """Changes to households come one after the other, all of them: each concerns two households,
     and they are rare. Afterwards `user.household_id` is what it is now."""
-    db.execute(select(func.pg_advisory_xact_lock(_LOCK)))
+    lock_households(db)
     db.refresh(user, ["household_id"])
 
 
 def hold_household(db: Session, user_id: uuid.UUID) -> uuid.UUID:
     """The household this person is in, for changing something that belongs to it: nobody joins or
     leaves one until the transaction ends. Such changes don't wait for each other."""
-    db.execute(select(func.pg_advisory_xact_lock_shared(_LOCK)))
+    db.execute(select(func.pg_advisory_xact_lock_shared(HOUSEHOLDS_LOCK)))
     return db.scalars(select(User.household_id).where(User.id == user_id)).one()
 
 
@@ -83,15 +91,26 @@ class OpenInvitation(BaseModel):
     invited_by: str
 
 
+class OpenLink(BaseModel):
+    """An invite link that nobody has used yet."""
+
+    id: uuid.UUID
+    made_by: str
+    created_at: datetime
+    expires_at: datetime
+
+
 class HouseholdInfo(BaseModel):
     """The user's household. Someone alone is its only member."""
 
     members: list[Member] = Field(description="The user comes first.")
     invitations: list[OpenInvitation] = Field(description="Not answered yet.")
+    links: list[OpenLink] = Field(description="The unused links into it, the newest first.")
 
 
-class NewInvitation(BaseModel):
-    email: str
+class NewHouseholdLink(BaseModel):
+    link: str = Field(description="CEPI can't show it again.")
+    household: HouseholdInfo
 
 
 def _household(db: Session, user: User) -> HouseholdInfo:
@@ -110,11 +129,26 @@ def _household(db: Session, user: User) -> HouseholdInfo:
         .options(joinedload(HouseholdInvitation.invited_by))
         .order_by(HouseholdInvitation.email)
     )
+    links = db.scalars(
+        select(InviteLink)
+        .where(InviteLink.household_id == user.household_id, invite_links.works())
+        .options(joinedload(InviteLink.made_by))
+        .order_by(InviteLink.created_at.desc(), InviteLink.id)
+    )
     return HouseholdInfo(
         members=sorted(members, key=lambda member: not member.me),
         invitations=[
             OpenInvitation(id=each.id, email=each.email, invited_by=member_name(each.invited_by))
             for each in invitations
+        ],
+        links=[
+            OpenLink(
+                id=each.id,
+                made_by=member_name(each.made_by),
+                created_at=each.created_at,
+                expires_at=each.expires_at,
+            )
+            for each in links
         ],
     )
 
@@ -124,25 +158,23 @@ def get_household(user: CurrentUser, db: DbSession) -> HouseholdInfo:
     return _household(db, user)
 
 
-@router.post("/household/invitations")
-def invite(invitation: NewInvitation, user: CurrentUser, db: DbSession) -> HouseholdInfo:
-    """Invites an email address; fine when it already is. The answer is the same whether or not the
-    address has an account."""
-    email = email_address(invitation.email)
-    if email is None:
-        raise HouseholdError("This isn't an email address.")
+@router.post("/household/links")
+def make_link(user: CurrentUser, db: DbSession, settings: AppSettings) -> NewHouseholdLink:
+    """A link that lets one person into CEPI and invites them to the household (`invite_links`)."""
     _lock(db, user)
-    for member in _members(db, user.household_id):
-        if member.email.lower() == email:
-            raise HouseholdError(
-                "This is your own address."
-                if member.id == user.id
-                else "This person is already in your household."
-            )
+    link = invite_links.make(db, user, settings, user.household_id)
+    db.commit()
+    return NewHouseholdLink(link=link, household=_household(db, user))
+
+
+@router.delete("/household/links/{link_id}")
+def cancel_link(link_id: uuid.UUID, user: CurrentUser, db: DbSession) -> HouseholdInfo:
+    """Any member can. Fine when it is already gone, e.g. because someone used it."""
+    _lock(db, user)
     db.execute(
-        insert(HouseholdInvitation)
-        .values(id=uuid.uuid4(), household_id=user.household_id, email=email, invited_by_id=user.id)
-        .on_conflict_do_nothing()
+        delete(InviteLink).where(
+            InviteLink.id == link_id, InviteLink.household_id == user.household_id
+        )
     )
     db.commit()
     return _household(db, user)
@@ -174,6 +206,11 @@ def remove_member(member_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Hou
         # Whoever is out can't bring others in any more.
         db.execute(
             delete(HouseholdInvitation).where(HouseholdInvitation.invited_by_id == leaving.id)
+        )
+        db.execute(
+            delete(InviteLink).where(
+                InviteLink.made_by_id == leaving.id, InviteLink.household_id.is_not(None)
+            )
         )
         leaving.household = Household()
     db.commit()

@@ -345,13 +345,22 @@ export type Household = {
   members: { id: string; name: string; me: boolean; picture_url: string | null }[]
   /** Not answered yet. */
   invitations: { id: string; email: string; invited_by: string }[]
+  /** The unused links into it, the newest first. */
+  links: (OpenLink & { made_by: string })[]
 }
+
+/** An invite link that nobody has used yet. CEPI can't show the link itself again. */
+export type OpenLink = { id: string; created_at: string; expires_at: string }
 
 const household = async (method: string, path = '', body?: { json: unknown }): Promise<Household> =>
   (await send(method, `/api/household${path}`, body)).json()
 
 export const fetchHousehold = () => household('GET')
-export const inviteToHousehold = (email: string) => household('POST', '/invitations', { json: { email } })
+/** A link that lets one person into CEPI and invites them to the household. */
+export async function makeHouseholdLink(): Promise<{ link: string; household: Household }> {
+  return (await send('POST', '/api/household/links')).json()
+}
+export const cancelHouseholdLink = (id: string) => household('DELETE', `/links/${id}`)
 export const withdrawInvitation = (id: string) => household('DELETE', `/invitations/${id}`)
 /** Takes a member out; with the user's own id, they leave. */
 export const removeMember = (id: string) => household('DELETE', `/members/${id}`)
@@ -374,6 +383,39 @@ export async function acceptInvitation(id: string): Promise<Household> {
 
 export async function declineInvitation(id: string): Promise<void> {
   await send('DELETE', `/api/invitations/${id}`)
+}
+
+// --- invite links ---------------------------------------------------------------------------------
+
+/** The user's unused links into CEPI, the newest first; not those into the household. */
+export const fetchInviteLinks = () => load<OpenLink[]>('/api/invite-links')
+
+/** A link that lets one person into CEPI. */
+export async function makeInviteLink(): Promise<{ link: string; links: OpenLink[] }> {
+  return (await send('POST', '/api/invite-links')).json()
+}
+
+export async function cancelInviteLink(id: string): Promise<OpenLink[]> {
+  return (await send('DELETE', `/api/invite-links/${id}`)).json()
+}
+
+/** What an invite link is, for whoever opens it. */
+export type LinkInfo = {
+  /** Whether it is also for a household. */
+  household: boolean
+  invited_by: string | null
+  /** Whether it is for whoever asks, or why not. */
+  state: 'open' | 'own' | 'member' | 'has_access'
+}
+
+/** Doesn't use the link. */
+export async function lookAtLink(token: string): Promise<LinkInfo> {
+  return (await send('POST', '/api/invite-links/look', { json: { token } })).json()
+}
+
+/** Uses a household's link; returns the page that has its invitation. */
+export async function takeHouseholdLink(token: string): Promise<string> {
+  return ((await (await send('POST', '/api/invite-links/use', { json: { token } })).json()) as { page: string }).page
 }
 
 // --- meals ------------------------------------------------------------------------------------------
@@ -565,7 +607,7 @@ export async function signOut(): Promise<void> {
 
 // Codes the backend puts in /?auth_error=… when it refuses a sign-in.
 const AUTH_ERRORS: Record<string, string> = {
-  not_invited: "CEPI is invite-only for now, and this Google account isn't on the list.",
+  not_invited: 'CEPI is by invitation, and this Google account has none yet. Ask someone who uses CEPI for a link.',
   unverified: "This Google account's email address isn't verified, so CEPI can't sign you in.",
   state: 'That sign-in expired or was started in another window. Please try again.',
   cancelled: 'Sign-in was cancelled.',

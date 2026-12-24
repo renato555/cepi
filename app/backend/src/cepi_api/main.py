@@ -14,6 +14,7 @@ from cepi_api import (
     groceries,
     grocery_needs,
     households,
+    invites,
     mcp_server,
     preferences,
     public,
@@ -44,6 +45,7 @@ app.include_router(recipes.router)
 app.include_router(sharing.router)
 app.include_router(public.router)
 app.include_router(households.router)
+app.include_router(invites.router)
 app.include_router(groceries.router)
 app.include_router(grocery_needs.router)
 app.include_router(preferences.router)

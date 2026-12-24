@@ -745,35 +745,22 @@ button:disabled {
   font-size: 1.2rem;
 }
 
-.tell-them {
-  display: grid;
-  gap: 1rem;
-}
-
-.tell-them h3 {
-  margin: 0;
+.add-member h3:focus {
   outline: none;
 }
 
-.tell-them p {
+.add-member p + div,
+.add-member div + .invite-link {
+  margin-top: 1.1rem;
+}
+
+.entry-dialog .invite-link {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.entry-dialog .invite-link p {
   overflow-wrap: anywhere;
-}
-
-/* A text to read, with the button below it. */
-.tell-them .copyable {
-  flex-direction: column;
-  align-items: stretch;
-  padding: 1.1rem;
-  border-radius: 1.4rem;
-}
-
-.tell-them .copyable code {
-  font-family: inherit;
-  font-size: 1rem;
-}
-
-.tell-them .copyable button {
-  align-self: start;
 }
 
 .entry-dialog .nutrition-fields {
@@ -830,6 +817,11 @@ button:disabled {
   margin-inline: auto;
   padding: 3.5rem 0;
   text-align: center;
+}
+
+.empty h1 {
+  margin: 0 0 1rem;
+  overflow-wrap: anywhere;
 }
 
 .empty h2 {
@@ -2390,6 +2382,11 @@ img.detail-photo {
 .share-dialog p.hint {
   margin: 0.25rem 0 1rem;
   font-size: 1rem;
+}
+
+.settings h3 {
+  margin: 1.75rem 0 0.25rem;
+  font-size: 1.2rem;
 }
 
 .apps {

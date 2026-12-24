@@ -13,10 +13,11 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
-from helpers import FakeImageModel, make_user
+from helpers import FakeGoogle, FakeImageModel, make_user
 from sqlalchemy import text
 
 from cepi_api import config, db, gemini, generation
+from cepi_api.google import get_google
 from cepi_api.main import app
 from cepi_api.models import User
 
@@ -93,6 +94,23 @@ def image_model(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeImageModel]:
     monkeypatch.setattr(generation, "_in_background", fake.jobs.append)
     yield fake
     config.get_settings.cache_clear()
+
+
+@pytest.fixture
+def google() -> Iterator[FakeGoogle]:
+    fake = FakeGoogle()
+    app.dependency_overrides[get_google] = lambda: fake
+    yield fake
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def allowlist() -> Iterator[None]:
+    """Lets a test change who is in ALLOWED_EMAILS."""
+    settings = config.get_settings()
+    before = settings.allowed_emails
+    yield
+    settings.allowed_emails = before
 
 
 @pytest.fixture

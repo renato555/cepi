@@ -2,11 +2,13 @@
 
 import uuid
 from collections.abc import Callable
+from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
 from helpers import (
     FakeImageModel,
+    add_invitation,
     at_once,
     image_file,
     live_together,
@@ -49,9 +51,8 @@ def count(model: type) -> int:
 
 
 def invite(user: User, email: str) -> dict:
-    response = signed_in_client(user).post("/api/household/invitations", json={"email": email})
-    assert response.status_code == 200, response.text
-    return response.json()
+    add_invitation(user, email)
+    return signed_in_client(user).get("/api/household").json()
 
 
 def received(user: User) -> list[dict]:
@@ -94,6 +95,7 @@ def test_someone_alone_is_their_own_household(ana: User) -> None:
     assert signed_in_client(ana).get("/api/household").json() == {
         "members": [{"id": str(ana.id), "name": "ana", "me": True, "picture_url": None}],
         "invitations": [],
+        "links": [],
     }
     assert received(ana) == []
 
@@ -113,7 +115,7 @@ def test_an_invitation_gives_nothing_until_it_is_accepted(
 ) -> None:
     soup = make_recipe(ben, "soup", photo=PHOTO)
 
-    household = invite(ana, "  Ben@Example.com ")
+    household = invite(ana, "ben@example.com")
 
     [sent] = household["invitations"]
     assert (sent["email"], sent["invited_by"]) == ("ben@example.com", "ana")
@@ -149,6 +151,7 @@ def test_an_invitation_waits_for_someone_who_signs_in_later(ana: User, stew: Rec
         # What the sign-in does with what Google says.
         identity = GoogleIdentity("sub-dora", "Dora@Example.com", True, "Dora", None)
         dora = auth._upsert_user(s, identity)
+        dora.let_in_at = datetime.now(UTC)
         s.commit()
     check_homes()
     assert names(dora) == ["Dora"]
@@ -181,30 +184,6 @@ def test_declining_and_withdrawing(ana: User, ben: User, cleo: User, stew: Recip
     late = signed_in_client(cleo).post(f"/api/invitations/{sent['id']}/accept")
     assert late.status_code == 404
     assert not can_load(cleo, stew)
-
-
-@pytest.mark.parametrize(
-    ("email", "message"),
-    [
-        ("ben", "This isn't an email address."),
-        ("cleo\x00@example.com", "This isn't an email address."),
-        ("Ana@example.com", "This is your own address."),
-        ("Ben@example.com", "This person is already in your household."),
-    ],
-)
-def test_an_address_that_cannot_be_invited(ana: User, ben: User, email: str, message: str) -> None:
-    live_together(ana, ben)
-    client = signed_in_client(ana)
-    response = client.post("/api/household/invitations", json={"email": email})
-    assert (response.status_code, response.json()) == (422, {"detail": message})
-    assert count(HouseholdInvitation) == 0
-
-
-def test_inviting_twice_is_once(ana: User, ben: User) -> None:
-    live_together(ana, ben)
-    invite(ana, "cleo@example.com")
-    [sent] = invite(ben, "CLEO@example.com")["invitations"]
-    assert sent["invited_by"] == "ana"
 
 
 def test_someone_who_lives_with_others_has_to_leave_first(
@@ -248,7 +227,8 @@ def test_household_routes_need_a_session(ana: User) -> None:
     some_id = uuid.uuid4()
     for response in (
         nobody.get("/api/household"),
-        nobody.post("/api/household/invitations", json={"email": "ben@example.com"}),
+        nobody.post("/api/household/links"),
+        nobody.delete(f"/api/household/links/{some_id}"),
         nobody.delete(f"/api/household/invitations/{some_id}"),
         nobody.delete(f"/api/household/members/{ana.id}"),
         nobody.get("/api/invitations"),
@@ -442,9 +422,9 @@ def leaving(user: User, person: User | None = None) -> Callable[[], int]:
     return lambda: client.delete(f"/api/household/members/{(person or user).id}").status_code
 
 
-def inviting(user: User, email: str) -> Callable[[], int]:
+def inviting(user: User) -> Callable[[], int]:
     client = signed_in_client(user)
-    return lambda: client.post("/api/household/invitations", json={"email": email}).status_code
+    return lambda: client.post("/api/household/links").status_code
 
 
 ROUNDS = 8
@@ -496,15 +476,17 @@ def test_joining_someone_who_moves_away_at_the_same_time() -> None:
 
 def test_leaving_removing_and_inviting_at_once() -> None:
     for n in range(ROUNDS):
-        a, b, c = three(n)
+        a, b, _ = three(n)
         live_together(a, b)
         answers = at_once(
             leaving(a, b),
             leaving(b, a),
             leaving(b),
-            inviting(b, c.email),
+            inviting(b),
         )
         assert answers == [200] * 4
         assert names(a) == [f"ana{n}"]
         assert names(b) == [f"ben{n}"]
+        # Ben's link is into the household he was in, or gone with that.
+        assert signed_in_client(a).get("/api/household").json()["links"] == []
         check_homes()

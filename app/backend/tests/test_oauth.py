@@ -1,6 +1,5 @@
 """Connecting an app such as Claude Code: registration, the question, tokens, and ending access."""
 
-from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -39,15 +38,6 @@ def change(model: type, **values) -> None:
 
 def ago(**time: float) -> datetime:
     return datetime.now(UTC) - timedelta(**time)
-
-
-@pytest.fixture
-def allowlist() -> Iterator[None]:
-    """Lets a test change who is invited."""
-    settings = get_settings()
-    before = settings.allowed_emails
-    yield
-    settings.allowed_emails = before
 
 
 # --- finding the sign-in --------------------------------------------------------------------------

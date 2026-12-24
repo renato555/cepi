@@ -54,6 +54,10 @@ class User(Base):
         DateTime(timezone=True), server_default=func.now()
     )
 
+    # When they used an invite link: they may use CEPI from then on (`access`). Empty for who came
+    # in by ALLOWED_EMAILS, which counts only while they are in it.
+    let_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     # Who lives together. Changes only in `households`, under its lock.
     household_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("households.id"), index=True)
 
@@ -86,6 +90,28 @@ class HouseholdInvitation(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     invited_by: Mapped[User] = relationship()
+
+
+class InviteLink(Base):
+    """A link that lets one person into CEPI, and maybe invites them to a household
+    (`invite_links`). It is deleted when it is used."""
+
+    __tablename__ = "invite_links"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    # SHA-256 of the token in the link.
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    made_by_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    # Empty for a link that is only into CEPI. Otherwise its maker's: the link goes when they do.
+    household_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("households.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    made_by: Mapped[User] = relationship()
 
 
 class Grocery(Base):

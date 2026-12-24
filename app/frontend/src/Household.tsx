@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { removeMember, withdrawInvitation, type Household } from './api'
+import { cancelHouseholdLink, removeMember, withdrawInvitation, type Household } from './api'
 import ConfirmDialog from './ConfirmDialog'
+import { shortDate } from './dates'
 import { useGroceries } from './groceries-store'
 import type { HouseholdChanges } from './household-changes'
 
@@ -97,9 +98,35 @@ export function OpenInvitations({ household, changes: { busy, run } }: ListProps
         ))}
       </ul>
       <p className="hint">
-        They see the invitation when they sign in to CEPI with this Google address. CEPI doesn't write to them, so
-        tell them yourself.
+        They see the invitation when they are signed in to CEPI with this Google address.
       </p>
     </>
+  )
+}
+
+/** The unused links into the household, and cancelling them. */
+export function HouseholdLinks({ household, changes: { busy, run } }: ListProps) {
+  if (household.links.length === 0) return null
+  return (
+    <ul className="apps" aria-label="Unused invite links">
+      {household.links.map(({ id, made_by, created_at, expires_at }) => (
+        <li key={id}>
+          <div>
+            Invite link
+            <p className="hint">
+              Made by {made_by} on {shortDate(created_at)}, works until {shortDate(expires_at)}
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label={`Cancel the invite link made on ${shortDate(created_at)}`}
+            disabled={busy}
+            onClick={() => void run(() => cancelHouseholdLink(id))}
+          >
+            Cancel
+          </button>
+        </li>
+      ))}
+    </ul>
   )
 }

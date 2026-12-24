@@ -23,6 +23,7 @@ function fakeApi({ text = '', apps = [CLAUDE], failing }: { text?: string; apps?
     if (failing?.method === method) return new Response(null, { status: failing.status })
     if (method !== 'GET') return new Response(null, { status: 204 })
     if (url === '/api/household') return Response.json({ members: [{ id: 'me', name: 'Ana', me: true }], invitations: [] })
+    if (url === '/api/invite-links') return Response.json([])
     return url === '/api/preferences' ? Response.json({ text }) : Response.json({ mcp_url: MCP_URL, apps })
   })
   vi.stubGlobal('fetch', fetchMock)

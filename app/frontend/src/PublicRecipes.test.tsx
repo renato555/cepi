@@ -113,7 +113,7 @@ test('a recipe that is not public, and a refused sign-in, say so', async () => {
   serve({ 'GET /api/me': 401 })
   open('/recipes/public/gone-k3v9x2?auth_error=not_invited')
   expect(await screen.findByRole('heading', { name: 'Recipe not found' })).toBeInTheDocument()
-  expect(screen.getByRole('alert')).toHaveTextContent('CEPI is invite-only')
+  expect(screen.getByRole('alert')).toHaveTextContent('CEPI is by invitation')
 })
 
 test('the Recipes page shows your own first and the public ones on request, and Back finds them again', async () => {

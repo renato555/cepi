@@ -1,15 +1,19 @@
 """How people are found and named: who lives with whom, and what others get to see of someone."""
 
-import re
 import uuid
 
-from sqlalchemy import Select, select
-from sqlalchemy.orm import aliased
+from sqlalchemy import Select, func, select
+from sqlalchemy.orm import Session, aliased
 
 from cepi_api.models import User
 
-_EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
-_MAX_EMAIL = 320
+# Any number, as long as nothing else locks it.
+HOUSEHOLDS_LOCK = 4_201_001
+
+
+def lock_households(db: Session) -> None:
+    """Changes to households come one after the other, all of them, until the transaction ends."""
+    db.execute(select(func.pg_advisory_xact_lock(HOUSEHOLDS_LOCK)))
 
 
 def household_of(user_id: uuid.UUID) -> Select[tuple[uuid.UUID]]:
@@ -31,11 +35,3 @@ def member_name(user: User) -> str:
     """The user's name for the people in their household and those they invite: the email address
     when there is no name."""
     return public_name(user) or user.email
-
-
-def email_address(text: str) -> str | None:
-    """The address as CEPI stores it, in lower case; None when the text isn't one."""
-    email = text.strip().lower()
-    if len(email) > _MAX_EMAIL or "\x00" in email or not _EMAIL.fullmatch(email):
-        return None
-    return email

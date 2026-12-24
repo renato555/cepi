@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Household } from './api'
 import AddMember from './AddMember'
 import Avatar from './Avatar'
-import { MemberList, OpenInvitations } from './Household'
+import { HouseholdLinks, MemberList, OpenInvitations } from './Household'
 import { useHouseholdChanges } from './household-changes'
 import Icon from './Icon'
 import { WhatMembersSee } from './Invitations'
@@ -55,7 +55,7 @@ export default function HouseholdPanel({ household, onChange, onLeft, onSignedOu
 }
 
 /** A line and a smaller one. */
-function describe({ members, invitations }: Household): [string, string] {
+function describe({ members, invitations, links }: Household): [string, string] {
   const others = members.filter((member) => !member.me).map((member) => member.name)
   if (others.length > 0) {
     return [
@@ -67,16 +67,25 @@ function describe({ members, invitations }: Household): [string, string] {
     const more = invitations.length > 1 ? ` and ${invitations.length - 1} more` : ''
     return [`Waiting for ${invitations[0].email}${more}`, 'You share the list as soon as they accept.']
   }
+  if (links.length > 0) {
+    const title = links.length === 1 ? "Your invite link isn't used yet" : `${links.length} invite links aren't used yet`
+    return [title, 'You share the list as soon as they join.']
+  }
   return ['Only you see this list', 'Shop with someone? Add them and tick it off together.']
 }
 
-/** The members, then the ones who are invited. */
-function Circles({ household: { members, invitations } }: { household: Household }) {
+/** The members, then the ones who are invited, by address or by a link. */
+function Circles({ household: { members, invitations, links } }: { household: Household }) {
   const circles = [
     ...members.map(({ id, name, picture_url }) => <Avatar key={id} name={name} picture={picture_url} />),
     ...invitations.map(({ id, email }) => (
       <span key={id} className="avatar avatar-initial avatar-invited" aria-hidden="true">
         {email.charAt(0).toUpperCase()}
+      </span>
+    )),
+    ...links.map(({ id }) => (
+      <span key={id} className="avatar avatar-initial avatar-invited" aria-hidden="true">
+        <Icon name="clock" />
       </span>
     )),
   ]
@@ -105,6 +114,7 @@ function HouseholdDialog({ household, onChange, onLeft, onSignedOut, onAdd, onCl
         </p>
       )}
       <OpenInvitations household={household} changes={changes} />
+      <HouseholdLinks household={household} changes={changes} />
       <details>
         <summary>What a household shares</summary>
         <WhatMembersSee />

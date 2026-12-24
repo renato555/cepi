@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 from helpers import (
+    add_invitation,
     at_once,
     live_together,
     make_recipe,
@@ -769,8 +770,8 @@ def test_two_members_add_the_same_recipe_at_once(ana: User, ben: User) -> None:
 def test_a_change_while_joining_or_leaving_is_in_one_of_the_two(web: TestClient) -> None:
     for n in range(ROUNDS):
         a, b = (make_user(f"{name}{n}@example.com") for name in ("ana", "ben"))
-        host, guest = signed_in_client(a), signed_in_client(b)
-        host.post("/api/household/invitations", json={"email": b.email})
+        add_invitation(a, b.email)
+        guest = signed_in_client(b)
         [invitation] = guest.get("/api/invitations").json()
 
         def accept(client=guest, id=invitation["id"]) -> int:

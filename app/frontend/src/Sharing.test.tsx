@@ -175,7 +175,7 @@ test('a link shows the recipe without signing in, and offers signing in to keep 
 test('back from a refused sign-in, the page says why and keeps the recipe', async () => {
   fakeApi({ 'GET /api/me': 401, 'GET /api/shared/the-token': STEW })
   open('/shared/the-token?auth_error=not_invited')
-  expect(await screen.findByRole('alert')).toHaveTextContent('CEPI is invite-only')
+  expect(await screen.findByRole('alert')).toHaveTextContent('CEPI is by invitation')
   expect(await screen.findByRole('heading', { level: 1, name: 'Stew' })).toBeInTheDocument()
 })
 

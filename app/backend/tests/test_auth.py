@@ -2,56 +2,21 @@
 
 import base64
 import hashlib
-from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
+from helpers import ANA, FakeGoogle
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from cepi_api import db
 from cepi_api.auth import SESSION_COOKIE, STATE_COOKIE, hash_token, sign
 from cepi_api.config import Settings, get_settings
-from cepi_api.google import AUTHORIZATION_ENDPOINT, GoogleClient, GoogleError, GoogleIdentity
-from cepi_api.google import get_google as real_get_google
+from cepi_api.google import AUTHORIZATION_ENDPOINT, GoogleError, GoogleIdentity
 from cepi_api.main import app
 from cepi_api.models import User, UserSession
-
-ANA = GoogleIdentity(
-    sub="google-sub-ana",
-    email="ana@example.com",
-    email_verified=True,
-    name="Ana Kovač",
-    picture="https://lh3.googleusercontent.com/a/ana",
-)
-
-
-class FakeGoogle(GoogleClient):
-    """The real authorization URL; the code exchange returns `identity` (or raises `error`)."""
-
-    def __init__(self) -> None:
-        super().__init__("test-client-id.apps.googleusercontent.com", "test-client-secret")
-        self.identity: GoogleIdentity = ANA
-        self.error: GoogleError | None = None
-        self.calls: list[dict[str, str]] = []
-
-    def fetch_identity(self, *, code: str, code_verifier: str, redirect_uri: str) -> GoogleIdentity:
-        self.calls.append(
-            {"code": code, "code_verifier": code_verifier, "redirect_uri": redirect_uri}
-        )
-        if self.error:
-            raise self.error
-        return self.identity
-
-
-@pytest.fixture
-def google() -> Iterator[FakeGoogle]:
-    fake = FakeGoogle()
-    app.dependency_overrides[real_get_google] = lambda: fake
-    yield fake
-    app.dependency_overrides.clear()
 
 
 @pytest.fixture

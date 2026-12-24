@@ -97,7 +97,7 @@ test('signed out after a refused sign-in: explains why and cleans the URL', asyn
   window.history.replaceState(null, '', '/?auth_error=not_invited')
   fakeApi(null)
   render(<App />)
-  expect(await screen.findByRole('alert')).toHaveTextContent('CEPI is invite-only for now')
+  expect(await screen.findByRole('alert')).toHaveTextContent('CEPI is by invitation')
   expect(screen.getByRole('link', { name: 'Sign in with Google' })).toBeInTheDocument()
   expect(window.location.search).toBe('')
 })

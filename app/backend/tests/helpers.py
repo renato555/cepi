@@ -6,6 +6,7 @@ import io
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi.testclient import TestClient
@@ -13,13 +14,56 @@ from PIL import Image
 
 from cepi_api import auth, db
 from cepi_api.addresses import new_code
+from cepi_api.config import get_settings
+from cepi_api.google import GoogleClient, GoogleError, GoogleIdentity
 from cepi_api.main import app
-from cepi_api.models import Household, Recipe, RecipeImage, RecipeIngredient, User
+from cepi_api.models import (
+    Household,
+    HouseholdInvitation,
+    Recipe,
+    RecipeImage,
+    RecipeIngredient,
+    User,
+)
+
+# --- signing in with Google ---
+
+ANA = GoogleIdentity(
+    sub="google-sub-ana",
+    email="ana@example.com",
+    email_verified=True,
+    name="Ana Kovač",
+    picture="https://lh3.googleusercontent.com/a/ana",
+)
+
+
+class FakeGoogle(GoogleClient):
+    """The real authorization URL; the code exchange returns `identity` (or raises `error`)."""
+
+    def __init__(self) -> None:
+        super().__init__("test-client-id.apps.googleusercontent.com", "test-client-secret")
+        self.identity: GoogleIdentity = ANA
+        self.error: GoogleError | None = None
+        self.calls: list[dict[str, str]] = []
+
+    def fetch_identity(self, *, code: str, code_verifier: str, redirect_uri: str) -> GoogleIdentity:
+        self.calls.append(
+            {"code": code, "code_verifier": code_verifier, "redirect_uri": redirect_uri}
+        )
+        if self.error:
+            raise self.error
+        return self.identity
+
+
+# --- users and recipes ---
 
 
 def make_user(email: str) -> User:
+    """Someone who may use CEPI: by ALLOWED_EMAILS, or else as if by an invite link."""
+    allowed = email.lower() in get_settings().allowed_email_set
     with db._session_factory()() as s:
         user = User(
+            let_in_at=None if allowed else datetime.now(UTC),
             google_sub=f"sub-{email}",
             email=email,
             name=email.split("@")[0],
@@ -84,13 +128,33 @@ def signed_in_client(user: User) -> TestClient:
     return client
 
 
+def add_invitation(user: User, email: str) -> None:
+    """An invitation for an email address: what a used link leaves, and older ones."""
+    with db.new_session() as s:
+        household_id = s.get_one(User, user.id).household_id
+        s.add(HouseholdInvitation(household_id=household_id, email=email, invited_by_id=user.id))
+        s.commit()
+
+
+def token_of(link: str) -> str:
+    page, _, token = link.partition("#")
+    assert page == "http://localhost/invite" and len(token) >= 40
+    return token
+
+
+def household_link(user: User) -> str:
+    """Makes a link into the user's household; returns its token."""
+    made = signed_in_client(user).post("/api/household/links")
+    assert made.status_code == 200, made.text
+    return token_of(made.json()["link"])
+
+
 def live_together(*people: User) -> None:
-    """The first one invites the others, and they accept."""
-    host = signed_in_client(people[0])
+    """The first one sends the others a link, and they accept."""
     for person in people[1:]:
-        invited = host.post("/api/household/invitations", json={"email": person.email})
-        assert invited.status_code == 200, invited.text
         guest = signed_in_client(person)
+        used = guest.post("/api/invite-links/use", json={"token": household_link(people[0])})
+        assert used.status_code == 200, used.text
         [invitation] = guest.get("/api/invitations").json()
         accepted = guest.post(f"/api/invitations/{invitation['id']}/accept")
         assert accepted.status_code == 200, accepted.text

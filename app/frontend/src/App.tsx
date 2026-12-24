@@ -8,6 +8,7 @@ import Gallery from './Gallery'
 import Groceries from './Groceries'
 import { GroceriesContext, GroceriesStore } from './groceries-store'
 import Header from './Header'
+import InvitePage from './InvitePage'
 import Landing from './Landing'
 import { UnsavedChanges } from './leave-warning'
 import LeaveQuestion from './LeaveQuestion'
@@ -88,6 +89,7 @@ function Visitor({ authError }: { authError: string | null }) {
           { path: '/recipes', element: <VisitorRecipes authError={authError} /> },
           { path: '/recipes/public/:address', element: <PublicRecipe notice={authError} /> },
           { path: '/shared/:token', element: <SharedRecipe notice={authError} /> },
+          { path: '/invite', element: <InvitePage notice={authError} /> },
           { path: '*', element: <Landing error={authError} /> },
         ],
       },
@@ -128,9 +130,12 @@ function VisitorLayout() {
             Recipes
           </Link>
         </nav>
-        <a className="button" href={signInUrl()}>
-          Sign in
-        </a>
+        {/* On an invite link's page, only its own button brings the link along. */}
+        {pathname !== '/invite' && (
+          <a className="button" href={signInUrl()}>
+            Sign in
+          </a>
+        )}
       </header>
       <Outlet />
     </>
@@ -159,6 +164,7 @@ function SignedIn({ user, onSignOut, onSignedOut }: SignedInProps) {
           { path: '/shared/:token', element: <SharedRecipe onSignedOut={onSignedOut} /> },
           { path: '/recipes/public/:address', element: <PublicRecipe onSignedOut={onSignedOut} /> },
           { path: '/groceries', element: <Groceries onSignedOut={onSignedOut} /> },
+          { path: '/invite', element: <InvitePage onSignedOut={onSignedOut} /> },
           { path: '/settings', element: <Settings onSignedOut={onSignedOut} /> },
           { path: '/connect', element: <ConnectApp user={user} onSignedOut={onSignedOut} /> },
           { path: '*', element: <PageNotFound /> },

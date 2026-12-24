@@ -37,6 +37,7 @@ from sqlalchemy import ColumnElement, delete, exists, select, update
 from sqlalchemy.orm import Session
 
 from cepi_api import models
+from cepi_api.access import has_access
 from cepi_api.auth import hash_token, sign, unsign
 from cepi_api.config import Settings
 from cepi_api.db import new_session
@@ -241,7 +242,7 @@ class OAuthProvider:
         self.settings = settings
 
     def _is_invited(self, user: User) -> bool:
-        return user.email.lower() in self.settings.allowed_email_set
+        return has_access(user, self.settings)
 
     @_with_db
     def get_client(self, db: Session, client_id: str) -> RegisteredClient | None:

@@ -37,14 +37,23 @@ people in the `RECIPE_PUBLISHERS` setting publish, their own recipes, in the **S
 never says whose it is, and a change to it shows at once. The landing page and an empty Recipes page show the
 newest few.
 
-People who cook together form a **household**: one invites the other's email address on the Groceries page, and they
-accept in the app. That page shows who is in it, and there members are added, removed or leave. Its members read all
+People who cook together form a **household**: one sends the other an invite link from the Groceries page (see
+**Who gets in**), and they accept in the app. That page shows who is in it, and there members are added, removed or leave. Its members read all
 of each other's recipes, in one list with a switch to just one's own, and their Claudes
 read each other's preferences; changing stays with the owner. Everyone is always in exactly one household, alone at
 first (`users.household_id`), and the groceries belong to it. Whoever joins uses the household's: their own
 groceries are deleted, and the app says so before they accept; only what is usual for them, and the shop sections
 they chose, are added to the household's. Whoever leaves starts with none. Recipes and preferences always stay the
 person's own. Only `cepi_api/households.py` changes who is in which, under its lock.
+
+**Who gets in** has one rule, `has_access` in `cepi_api/access.py`, for signing in, sessions and the MCP: whoever used an
+invite link, for good (`users.let_in_at`), and whoever is in `ALLOWED_EMAILS`, while they are. Having an account isn't
+enough. Anyone who uses CEPI makes invite links, as many as they like, each for one person and 7 days
+(`cepi_api/invite_links.py`): in Settings one that only lets into CEPI, with **Add member** on Groceries one that also
+invites to the household. Nobody joins a household without accepting there. Only a completed sign-in uses a link, or
+someone who is signed in already and asks for the household's invitation; opening it doesn't. The token is after the `#` of
+`/invite#…`, so that it is never sent in an address, and goes on in request bodies; only its hash is stored, so a link
+can't be shown again. Whether a link was used, cancelled, too old or never there is not told.
 
 A recipe's address is `/recipes/<readable title>-<code>`; only the code counts (`cepi_api/addresses.py`).
 
@@ -82,7 +91,7 @@ it, then give the link. The command that connects it is on the Settings page (cl
 it a recipe agreed in a conversation stays there.
 
 Recipe content (titles, ingredient lines, photos), preferences, what is in the groceries, the email addresses
-households invite, and the tokens of share links never go into git or logs.
+households invite, and the tokens of share and invite links never go into git or logs.
 
 ---
 

@@ -3,6 +3,7 @@ import {
   disconnectApp,
   fetchConnectedApps,
   fetchHousehold,
+  fetchInviteLinks,
   fetchPreferences,
   MAX_PREFERENCES,
   savePreferences,
@@ -10,9 +11,11 @@ import {
   SignedOutError,
   type ConnectedApp,
   type ConnectedApps,
+  type OpenLink,
 } from './api'
 import ConfirmDialog from './ConfirmDialog'
 import Copyable from './Copyable'
+import InviteSomeone from './InviteSomeone'
 import { useLeaveWarning } from './leave-warning'
 import LeaveQuestion from './LeaveQuestion'
 
@@ -25,6 +28,7 @@ type Load =
       connected: ConnectedApps
       /** Whether there is anyone else in the household: their Claudes read the preferences too. */
       othersRead: boolean
+      inviteLinks: OpenLink[]
     }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -45,10 +49,10 @@ export default function Settings({ onSignedOut }: { onSignedOut: () => void }) {
 
   useEffect(() => {
     let active = true
-    Promise.all([fetchPreferences(), fetchConnectedApps(), fetchHousehold()])
-      .then(([preferences, connected, { members }]) => {
+    Promise.all([fetchPreferences(), fetchConnectedApps(), fetchHousehold(), fetchInviteLinks()])
+      .then(([preferences, connected, { members }, inviteLinks]) => {
         if (!active) return
-        setLoad({ kind: 'loaded', preferences, connected, othersRead: members.length > 1 })
+        setLoad({ kind: 'loaded', preferences, connected, othersRead: members.length > 1, inviteLinks })
       })
       .catch((error: unknown) => {
         if (!active) return
@@ -68,6 +72,7 @@ export default function Settings({ onSignedOut }: { onSignedOut: () => void }) {
       {load.kind === 'loaded' && (
         <>
           <Preferences initial={load.preferences} othersRead={load.othersRead} onDirty={setPreferencesDirty} />
+          <InviteSomeone initial={load.inviteLinks} />
           <ConnectClaude url={load.connected.mcp_url} />
           <Apps initial={load.connected.apps} />
         </>
