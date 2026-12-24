@@ -7,6 +7,8 @@ services:
       context: ..
       dockerfile: deploy/web.Dockerfile
     restart: unless-stopped
+    # Far more than each part needs, and together less than the server has: one that runs wild can't take the others down.
+    mem_limit: 512m
     environment:
       CEPI_DOMAIN: ${CEPI_DOMAIN:?}
     # IPv4 only: Docker would show the backend one and the same address for everyone who comes over IPv6.
@@ -28,6 +30,7 @@ services:
   api:
     build: ../app/backend
     restart: unless-stopped
+    mem_limit: 1536m
     environment:
       CEPI_ENV: production
       CEPI_PUBLIC_URL: https://${CEPI_DOMAIN:?}
@@ -56,6 +59,7 @@ services:
   db:
     image: postgres:17
     restart: unless-stopped
+    mem_limit: 2g
     environment:
       POSTGRES_USER: cepi
       POSTGRES_DB: cepi
@@ -77,6 +81,7 @@ services:
     profiles: [konzum]
     build: ../store-mcps/konzum
     restart: unless-stopped
+    mem_limit: 512m
     env_file: ../store-mcps/konzum/.env
     networks: [edge]
     healthcheck:

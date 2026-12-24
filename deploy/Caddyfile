@@ -21,6 +21,16 @@
 		-Server
 	}
 
+	# The backends read a request whole before they know who sent it: a huge one would fill the memory. Real ones are far
+	# smaller. Only a photo is larger, and the API reads that itself, for signed-in people and up to its own limit.
+	@not_photo not {
+		method PUT
+		path /api/recipes/*/image
+	}
+	request_body @not_photo {
+		max_size 2MB
+	}
+
 	# The API, and the MCP with the sign-in for it: the same paths as in vite.config.ts.
 	@backend path /api/* /mcp /authorize /token /register /revoke /.well-known/*
 	handle @backend {
