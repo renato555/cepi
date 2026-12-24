@@ -40,7 +40,7 @@ PAGE_SIZE = 50        # what one search page holds; also the most a tool returns
 PURCHASE_ORDERS = 10  # how many past orders count as "bought before"
 
 TOKEN_HELP = ("Cart and orders won't work until the person who runs it puts a valid one in "
-              "KONZUM_TOKEN (see the README). Tell them, and don't try another way.")
+              "its settings (see the README). Tell them, and don't try another way.")
 
 
 class KonzumError(Exception):
@@ -96,9 +96,22 @@ class RateLimiter:
                 await asyncio.sleep(self._period - (now - self._starts[0]))
 
 
+class Shared:
+    """What all accounts of one server have in common: the request limits, because Konzum sees
+    one address, and the public pages. Nothing that was read with a token belongs here."""
+
+    def __init__(self):
+        self.pages = Cache()
+        self.slots = asyncio.Semaphore(MAX_CONCURRENT)
+        self.limiter = RateLimiter(MAX_PER_MINUTE)
+
+
 class KonzumClient:
+    """The shop as one account sees it."""
+
     def __init__(self, token: str | None = None,
-                 transport: httpx.AsyncBaseTransport | None = None):
+                 transport: httpx.AsyncBaseTransport | None = None,
+                 shared: Shared | None = None):
         self._token = token
         self._api = httpx.AsyncClient(
             base_url=API, timeout=30, transport=transport,
@@ -108,9 +121,8 @@ class KonzumClient:
             base_url=BASE, timeout=30, transport=transport, follow_redirects=True,
             headers={"User-Agent": USER_AGENT},
         )
-        self._cache = Cache()
-        self._slots = asyncio.Semaphore(MAX_CONCURRENT)
-        self._limiter = RateLimiter(MAX_PER_MINUTE)
+        self._cache = Cache()  # this account's own
+        self._shared = shared or Shared()
         self._cart_lock = asyncio.Lock()
 
     @property
@@ -121,8 +133,8 @@ class KonzumClient:
 
     async def _send(self, http: httpx.AsyncClient, method: str, path: str,
                     **kwargs) -> httpx.Response:
-        async with self._slots:
-            await self._limiter.wait()
+        async with self._shared.slots:
+            await self._shared.limiter.wait()
             try:
                 return await http.request(method, path, **kwargs)
             except httpx.HTTPError as exc:
@@ -130,10 +142,10 @@ class KonzumClient:
 
     async def _request(self, method: str, path: str, **kwargs) -> httpx.Response:
         if not self._token:
-            raise AuthError(f"This server has no Konzum token. {TOKEN_HELP}")
+            raise AuthError(f"This server has no Konzum token for this account. {TOKEN_HELP}")
         resp = await self._send(self._api, method, path, **kwargs)
         if resp.status_code == 401:
-            raise AuthError(f"Konzum rejected this server's token. {TOKEN_HELP}")
+            raise AuthError(f"Konzum rejected this account's token. {TOKEN_HELP}")
         if resp.status_code >= 400:
             raise KonzumError(f"HTTP {resp.status_code} {_error_text(resp)}".strip(),
                               resp.status_code)
@@ -291,9 +303,9 @@ class KonzumClient:
     async def _listing(self, path: str, params: dict) -> dict:
         """One parsed listing page: {"items", "more", "categories"}."""
         key = (path, tuple(sorted(params.items())))
-        if (page := self._cache.get(key)) is None:
+        if (page := self._shared.pages.get(key)) is None:
             page = parse_listing(await self._get_page(path, params))
-            self._cache.set(key, page, PAGE_TTL)
+            self._shared.pages.set(key, page, PAGE_TTL)
         return page
 
     async def search(self, term: str) -> dict:
@@ -304,9 +316,9 @@ class KonzumClient:
 
     async def sale_categories(self) -> dict[str, str]:
         """Category name -> filter id, as offered on the sales page."""
-        if (cats := self._cache.get("sale_categories")) is None:
+        if (cats := self._shared.pages.get("sale_categories")) is None:
             cats = (await self._listing(SALES_PATH, {"per_page": 1, "page": 1}))["categories"]
-            self._cache.set("sale_categories", cats, STEP_TTL)
+            self._shared.pages.set("sale_categories", cats, STEP_TTL)
         return cats
 
     async def sales(self, page: int, per_page: int, category_id: str | None = None,
@@ -318,7 +330,7 @@ class KonzumClient:
             params["filters[Kategorije][]"] = category_id
         listing = await self._listing(SALES_PATH, params)
         if listing["categories"] and not category_id and not multiplus:
-            self._cache.set("sale_categories", listing["categories"], STEP_TTL)
+            self._shared.pages.set("sale_categories", listing["categories"], STEP_TTL)
         return listing
 
 

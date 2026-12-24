@@ -75,7 +75,7 @@ async def test_marks_what_the_page_says_is_sold_out(use):
 async def test_search_survives_a_bad_token(use):
     out = await use(FakeShop(), token="bad")("search_items", terms=["mlijeko"])
     assert len(out["results"][0]["items"]) == 3
-    assert "rejected this server's token" in out["note"]
+    assert "rejected this account's token" in out["note"]
 
 
 async def test_search_reports_the_bot_check(use):

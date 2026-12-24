@@ -9,6 +9,7 @@ import hmac
 import logging
 import os
 import sys
+from collections.abc import Mapping
 from functools import cache
 from pathlib import Path
 from typing import Annotated
@@ -20,7 +21,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from konzum_client import CART_URL, KonzumClient, KonzumError, summarize_order
+from konzum_client import CART_URL, KonzumClient, KonzumError, Shared, summarize_order
 
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
@@ -46,10 +47,20 @@ class CartItem(BaseModel):
         "(e.g. 1.5), pieces for 'kom' products. 0 removes the product."))
 
 
+CLIENT = "konzum.client"  # where RequireKey leaves the client of the account in a request
+
+
 @cache
-def client() -> KonzumClient:
-    """One client for the whole process, so its cache and request limit are shared."""
+def own_client() -> KonzumClient:
+    """The one account of a server that runs over stdio."""
     return KonzumClient(os.environ.get("KONZUM_TOKEN", "").strip() or None)
+
+
+def client() -> KonzumClient:
+    """The account that this call is for."""
+    request = mcp.get_context().request_context.request
+    # Over HTTP there is always one, or this fails: never fall back to somebody's account.
+    return own_client() if request is None else request.scope[CLIENT]
 
 
 async def _purchases() -> tuple[dict[int, dict], str | None]:
@@ -196,38 +207,62 @@ async def order_history(
 MIN_KEY_LENGTH = 32
 
 
-class RequireKey:
-    """Refuses every HTTP request without `Authorization: Bearer <key>`."""
+def read_accounts(env: Mapping[str, str]) -> dict[str, str | None]:
+    """key -> Konzum token, from KONZUM_MCP_KEY and KONZUM_TOKEN, and from every pair of them
+    with the same ending (KONZUM_MCP_KEY_2 and KONZUM_TOKEN_2)."""
+    def endings(name: str) -> dict[str, str]:
+        return {var.removeprefix(name): value.strip() for var, value in env.items()
+                if (var == name or var.startswith(f"{name}_")) and value.strip()}
 
-    def __init__(self, app, key: str):
+    keys, tokens = endings("KONZUM_MCP_KEY"), endings("KONZUM_TOKEN")
+    if not keys:
+        raise SystemExit("Set KONZUM_MCP_KEY. The HTTP server doesn't start without a key.")
+    if without_key := sorted(tokens.keys() - keys.keys()):
+        raise SystemExit(f"KONZUM_TOKEN{without_key[0]} has no KONZUM_MCP_KEY{without_key[0]}.")
+    accounts: dict[str, str | None] = {}
+    for ending, key in sorted(keys.items()):
+        if len(key) < MIN_KEY_LENGTH:
+            raise SystemExit(f"KONZUM_MCP_KEY{ending} has to be a random secret of at least "
+                             f"{MIN_KEY_LENGTH} characters.")
+        if key in accounts:
+            raise SystemExit(f"KONZUM_MCP_KEY{ending} is the same as another account's key.")
+        accounts[key] = tokens.get(ending)
+    return accounts
+
+
+class RequireKey:
+    """Refuses every HTTP request without `Authorization: Bearer <key>`, and says whose it is."""
+
+    def __init__(self, app, clients: Mapping[str, KonzumClient]):
         self._app = app
-        self._expected = f"Bearer {key}".encode()
+        self._clients = [(f"Bearer {key}".encode(), client) for key, client in clients.items()]
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
             sent = dict(scope["headers"]).get(b"authorization", b"")
-            if not hmac.compare_digest(sent, self._expected):
+            # Compares with every key, so timing doesn't tell which one was close.
+            found = [client for expected, client in self._clients
+                     if hmac.compare_digest(sent, expected)]
+            if not found:
                 await send({"type": "http.response.start", "status": 401,
                             "headers": [(b"content-type", b"text/plain"),
                                         (b"www-authenticate", b"Bearer")]})
                 await send({"type": "http.response.body", "body": b"Unauthorized"})
                 return
+            scope = {**scope, CLIENT: found[0]}
         elif scope["type"] != "lifespan":
             return
         await self._app(scope, receive, send)
 
 
-def http_app(key: str):
-    """The MCP at /mcp, behind the key. Stateless, so a restart loses nothing."""
-    if len(key) < MIN_KEY_LENGTH:
-        raise SystemExit(f"Set KONZUM_MCP_KEY to a random secret of at least {MIN_KEY_LENGTH} "
-                         "characters. The HTTP server doesn't start without one.")
+def http_app(clients: Mapping[str, KonzumClient]):
+    """The MCP at /mcp, for whoever has a key. Stateless, so a restart loses nothing."""
     mcp.settings.stateless_http = True
     mcp.settings.json_response = True
     # The Host check protects keyless local servers; here it would only reject the public name.
     mcp.settings.transport_security = TransportSecuritySettings(
         enable_dns_rebinding_protection=False)
-    return RequireKey(mcp.streamable_http_app(), key)
+    return RequireKey(mcp.streamable_http_app(), clients)
 
 
 def main() -> None:
@@ -235,9 +270,11 @@ def main() -> None:
     if "--http" not in sys.argv[1:]:
         mcp.run()
         return
-    uvicorn.run(http_app(os.environ.get("KONZUM_MCP_KEY", "").strip()),
-                host=os.environ.get("HOST", "127.0.0.1"),
-                port=int(os.environ.get("PORT", "8080")), log_level="info")
+    shared = Shared()
+    clients = {key: KonzumClient(token, shared=shared)
+               for key, token in read_accounts(os.environ).items()}
+    uvicorn.run(http_app(clients), host=os.environ.get("HOST", "127.0.0.1"),
+                port=int(os.environ.get("PORT", "8080")), log_level="info", access_log=False)
 
 
 if __name__ == "__main__":

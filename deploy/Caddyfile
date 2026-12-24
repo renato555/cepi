@@ -27,6 +27,12 @@
 		reverse_proxy api:8000
 	}
 
+	# The Konzum MCP, when it runs here (compose.yaml).
+	handle /konzum-mcp {
+		rewrite * /mcp
+		reverse_proxy konzum:8080
+	}
+
 	# Their names change with their content.
 	handle /assets/* {
 		root * /srv

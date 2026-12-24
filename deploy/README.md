@@ -1,7 +1,7 @@
 # Deploying CEPI
 
 One small server runs three containers: `web` (Caddy: HTTPS, the frontend, security headers), `api` (the backend with the
-MCP) and `db` (PostgreSQL). Only `web` can be reached from outside. The images are built on the server by Docker, from
+MCP) and `db` (PostgreSQL); the Konzum MCP can be a fourth. Only `web` can be reached from outside. The images are built on the server by Docker, from
 the files on your computer, over SSH: the server needs no copy of the repository.
 
 Run every command from the main checkout, on `master`.
@@ -78,8 +78,21 @@ development, look at them, and bring them over with `export-photos` and `import-
 - New versions of Caddy, PostgreSQL 17 and Python come with
   `docker --context cepi compose -f deploy/compose.yaml build --pull`, `pull db`, and a deploy. Update the server itself too.
 
-## Adding a store MCP later
+## The Konzum MCP
 
-Its image is in `store-mcps/<store>/`. It becomes a service in `compose.yaml` on the `edge` network, without `ports`, and
-gets a domain of its own in the `Caddyfile`, passed on to its port 8080. It acts as one person at the shop, so its key
-(`KONZUM_MCP_KEY`) has to stay with that person.
+It can run on the same server, at `https://<domain>/konzum-mcp`. It is apart from CEPI: its own container, its own keys.
+
+1. Fill in `store-mcps/konzum/.env`, as [its README](../store-mcps/konzum/README.md) says: a Konzum token and a key.
+2. Put `COMPOSE_PROFILES=konzum` in `deploy/.env`, and deploy.
+3. Connect it to your AI app with that address and the key, as its README says.
+
+After a change in `store-mcps/konzum/.env`, such as a new token or another account, only this part has to start again:
+
+```bash
+docker --context cepi compose -f deploy/compose.yaml up -d --wait konzum
+```
+
+It doesn't start with a mistake in that file; `logs konzum` says what is wrong, never a key or token.
+
+Another store MCP is added the same way: a service in `compose.yaml` on the `edge` network, without `ports`, and an address
+in the `Caddyfile`, passed on to its port 8080 as `/mcp`.

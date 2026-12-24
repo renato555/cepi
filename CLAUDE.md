@@ -156,8 +156,10 @@ bought yet.
 
 ## Stores
 
-Each store MCP lives in `store-mcps/<store>/`. Each person runs it with their own token and connects it to
-Claude themselves; see the store's `README.md`.
+Each store MCP lives in `store-mcps/<store>/`. People host it themselves and connect it to Claude; see the store's
+`README.md`. Konzum's can run on CEPI's server, at `/konzum-mcp` (`deploy/README.md`), and serve several accounts: the key
+in a request decides whose cart and orders it uses (`RequireKey` in its `server.py`). What was read with a token is never
+shared between them. CEPI itself knows nothing of shops or their tokens.
 
 | Store | Folder | MCP server name |
 |---|---|---|
@@ -232,7 +234,8 @@ cepi/
   must be named there, never `*`, which lets visitors make an address up; the outermost must replace the header or add
   the address it sees at the end. If visitors' addresses don't arrive, all would count as one; the backend logs a
   warning.
-- Production is three containers on one server (`deploy/README.md`): Caddy, the backend as one process, PostgreSQL.
+- Production is three containers on one server (`deploy/README.md`): Caddy, the backend as one process, PostgreSQL;
+  the Konzum MCP can be a fourth.
   Caddy sets the security headers: something loaded from another site has to be in its Content-Security-Policy. A new
   path of the backend goes into the `Caddyfile` too, and a new setting into `compose.yaml` and `.env.example`.
 - Settings come from environment variables; in development from the generated `.dev/env`.
