@@ -388,12 +388,14 @@ export type Grocery = {
   /** Empty when there is none. */
   note: string
   section: Section
+  /** False when it is in "other" only because CEPI doesn't know the item. */
+  section_known: boolean
   /** Goes up when more is needed: a tick from before doesn't count then. */
   version: number
 }
 
 /** Something the household always wants to have, whether or not it is to buy now. */
-export type UsualItem = { name: string; section: Section }
+export type UsualItem = { name: string; section: Section; section_known: boolean }
 
 /** What an item may have at most (the backend's `ToBuy`). */
 export const MAX_ITEM_NAME = 100

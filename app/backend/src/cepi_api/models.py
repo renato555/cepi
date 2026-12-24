@@ -119,8 +119,6 @@ class Grocery(Base):
     amounts: Mapped[dict[str, float]] = mapped_column(JSONB)
     # Empty when there is none.
     note: Mapped[str] = mapped_column(Text)
-    # One of `sections.Section`; empty when nobody moved it.
-    section: Mapped[str | None] = mapped_column(String(30))
     # One more whenever more is needed: a tick from before doesn't count then.
     version: Mapped[int] = mapped_column(Integer)
     # Only for what was ticked off: `amounts` as they were, to undo that.
@@ -154,6 +152,21 @@ class LeftOutItem(Base):
     )
     # Written like `Grocery.name`.
     name: Mapped[str] = mapped_column(Text, primary_key=True)
+
+
+class ItemSection(Base):
+    """Where the household says the shop has an item, when that isn't where CEPI would look for it
+    (`sections`). It goes by the name, so it is there again the next time the item is needed."""
+
+    __tablename__ = "item_sections"
+
+    household_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("households.id", ondelete="CASCADE"), primary_key=True
+    )
+    # Written like `Grocery.name`.
+    name: Mapped[str] = mapped_column(Text, primary_key=True)
+    # One of `sections.Section`.
+    section: Mapped[str] = mapped_column(String(30))
 
 
 class UserSession(Base):
@@ -403,6 +416,7 @@ __all__ = [
     "Grocery",
     "Household",
     "HouseholdInvitation",
+    "ItemSection",
     "LeftOutItem",
     "OAuthClient",
     "OAuthCode",

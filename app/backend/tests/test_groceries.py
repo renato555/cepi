@@ -22,7 +22,7 @@ from sqlalchemy import func, select, update
 from cepi_api import db, groceries, households
 from cepi_api.groceries import shown
 from cepi_api.main import app
-from cepi_api.models import Grocery, Household, LeftOutItem, Recipe, User, UsualItem
+from cepi_api.models import Grocery, Household, ItemSection, LeftOutItem, Recipe, User, UsualItem
 from cepi_api.sections import section_of
 
 URL = "/api/groceries"
@@ -234,8 +234,8 @@ def usual(user: User) -> list[str]:
 def test_what_is_usual_stays_wherever_the_item_goes(ana: User) -> None:
     done = change(ana, to_buy=[new("Milk", 2, "can")], usual=[" MILK ", "leek"])
     assert done["usual"] == [
-        {"name": "leek", "section": "produce"},
-        {"name": "milk", "section": "dairy and eggs"},
+        {"name": "leek", "section": "produce", "section_known": True},
+        {"name": "milk", "section": "dairy and eggs", "section_known": True},
     ]
     assert to_buy(ana) == {"milk": "2 can"}  # the leek is only usual
     change(ana, usual=["milk"])  # again
@@ -255,8 +255,8 @@ def test_what_is_usual_stays_wherever_the_item_goes(ana: User) -> None:
 def test_a_usual_item_is_in_the_section_someone_chose(ana: User) -> None:
     change(ana, to_buy=[new("candle", section="household")], usual=["candle"])
     listed = ok(signed_in_client(ana).get(URL))["usual"]
-    assert listed == [{"name": "candle", "section": "household"}]
-    assert change(ana, remove=["candle"])["usual"] == [{"name": "candle", "section": "other"}]
+    assert listed == [{"name": "candle", "section": "household", "section_known": True}]
+    assert change(ana, remove=["candle"])["usual"] == listed
 
 
 def test_any_number_of_items_can_be_usual(ana: User) -> None:
@@ -301,6 +301,7 @@ def test_members_make_the_same_item_usual_at_once(ana: User, ben: User) -> None:
         ("cherry tomatoes", "produce"),
         ("chicken breast", "meat and fish"),
         ("ground beef", "meat and fish"),
+        ("salmon fillet", "meat and fish"),
         ("greek yogurt", "dairy and eggs"),
         ("onion powder", "oils, sauces and spices"),
         ("dried basil", "oils, sauces and spices"),
@@ -313,6 +314,65 @@ def test_members_make_the_same_item_usual_at_once(ana: User, ben: User) -> None:
 )
 def test_common_items_have_a_section(name: str, section: str) -> None:
     assert section_of(name) == section
+
+
+def section(user: User, name: str) -> str:
+    """Where the item is when it is needed again."""
+    change(user, to_buy=[new(name)])
+    return full(user)[name]["section"]
+
+
+def test_a_chosen_section_is_remembered_when_the_item_is_gone(ana: User, ben: User) -> None:
+    change(ana, to_buy=[new("gift wrap", section="household"), new("milk"), new("candle")])
+    change(ana, change=[{"name": "milk", "section": "drinks"}])
+    change(ana, remove=["gift wrap", "milk"])
+    assert section(ana, "gift wrap") == "household"
+    assert section(ana, "milk") == "drinks"
+    assert section(ana, "candle") == "other"
+    assert section(ben, "milk") == "dairy and eggs"
+
+    # The last choice counts, and the usual section is no choice.
+    twice = [new("candle", section="bakery"), new("candle", 2, "piece", section="household")]
+    change(ana, to_buy=twice, change=[{"name": "milk", "section": "dairy and eggs"}])
+    assert section(ana, "candle") == "household"
+    assert section(ana, "milk") == "dairy and eggs"
+    with db.new_session() as s:
+        assert set(s.scalars(select(ItemSection.name))) == {"candle", "gift wrap"}
+
+
+def test_it_says_which_items_it_does_not_know(ana: User) -> None:
+    def unknown() -> list[str]:
+        found = ok(signed_in_client(ana).get(URL))
+        return [x["name"] for x in found["items"] + found["usual"] if not x["section_known"]]
+
+    change(ana, to_buy=[new("candle"), new("leek")], usual=["candle", "birthday card", "milk"])
+    assert unknown() == ["candle", "birthday card", "candle"]
+    # What is only usual can move too, and "other" is an answer.
+    moved = [
+        {"name": "birthday card", "section": "household"},
+        {"name": "candle", "section": "other"},
+    ]
+    assert change(ana, change=moved)["not_found"] == []
+    assert unknown() == []
+    change(ana, remove=["candle"])
+    assert section(ana, "candle") == "other" and unknown() == []
+
+    # Nothing else can be said of it, nor of what is nowhere.
+    wrong = [
+        {"name": "milk", "section": "drinks", "note": "cold"},
+        {"name": "sugar", "section": "drinks"},
+    ]
+    assert change(ana, change=wrong)["not_found"] == ["milk", "sugar"]
+    assert section(ana, "milk") == "dairy and eggs"
+
+
+def test_chosen_sections_are_combined_when_someone_joins(ana: User, ben: User) -> None:
+    change(ana, to_buy=[new("candle", section="household")])
+    change(ben, to_buy=[new("candle", section="bakery"), new("gift wrap", section="household")])
+    live_together(ana, ben)
+    assert section(ben, "candle") == section(ana, "gift wrap") == "household"
+    move_out(ben)
+    assert section(ben, "candle") == "other"
 
 
 def test_items_come_by_section_and_a_changed_one_stays(ana: User) -> None:

@@ -611,7 +611,7 @@ def update_groceries(
         list[ItemChange],
         Field(
             description="Items to correct where they are: the whole amount to buy, the note, the "
-            "section.",
+            "section. Of what is only usual, the section.",
             max_length=MAX_ITEMS,
         ),
     ] = [],  # noqa: B006

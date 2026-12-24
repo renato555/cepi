@@ -11,6 +11,7 @@ const item = (name: string, more: Partial<Grocery> = {}): Grocery => ({
   amounts: [],
   note: '',
   section: 'other',
+  section_known: true,
   to_buy: true,
   bought: null,
   version: 1,
@@ -95,19 +96,25 @@ function fakeApi(start: Grocery[]) {
       api.items = api.items.filter((each) => !removed.includes(each))
       const not_found: string[] = []
       const put = (name: string, how: Partial<Grocery>) => {
-        const there = api.items.find((each) => each.name === name) ?? item(name)
+        const there = api.items.find((each) => each.name === name) ?? item(name, { section_known: name !== 'candle' })
         api.items = [...api.items.filter((each) => each !== there), { ...there, bought: null, ...how }]
       }
       for (const { name, amount, unit } of body.to_buy ?? [])
         put(name, { to_buy: true, amounts: amount ? [{ amount, unit }] : [] })
       for (const { name, seen: _, ...change } of body.change ?? []) {
-        if (!api.items.some((each) => each.name === name)) not_found.push(name)
+        if (![...api.items, ...api.usual].some((each) => each.name === name)) not_found.push(name)
+        if (change.section) {
+          change.section_known = true
+          api.usual = api.usual.map((each) =>
+            each.name === name ? { name, section: change.section, section_known: true } : each,
+          )
+        }
         api.items = api.items.map((each) => (each.name === name ? { ...each, ...change } : each))
       }
       const { usual = [], not_usual = [] } = body as { usual?: string[]; not_usual?: string[] }
       api.usual = [
         ...api.usual.filter(({ name }) => !not_usual.includes(name)),
-        ...usual.map((name) => ({ name, section: 'other' as const })),
+        ...usual.map((name) => ({ name, section: 'other' as const, section_known: name !== 'candle' })),
       ]
       return Response.json({ items: api.items, usual: api.usual, removed: removed.map(({ id, name }) => ({ id, name })), not_found })
     }),
@@ -165,9 +172,9 @@ test('what is usual has its own part, says what is to buy already, and puts the 
   window.history.replaceState(null, '', '/groceries?usual')
   const api = await open(FULL, (api) => {
     api.usual = [
-      { name: 'leek', section: 'produce' },
-      { name: 'coffee', section: 'drinks' },
-      { name: 'milk', section: 'dairy and eggs' },
+      { name: 'leek', section: 'produce', section_known: true },
+      { name: 'coffee', section: 'drinks', section_known: true },
+      { name: 'milk', section: 'dairy and eggs', section_known: true },
     ]
   })
   expect(screen.getByRole('button', { name: 'Usual (3)' })).toHaveAttribute('aria-pressed', 'true')
@@ -232,7 +239,7 @@ test('an item is made usual where it is edited, and stays so when it is bought',
   ])
 
   // Also without a connection.
-  api.usual = [{ name: 'leek', section: 'produce' }]
+  api.usual = [{ name: 'leek', section: 'produce', section_known: true }]
   goOnline()
   await screen.findByRole('button', { name: 'Usual (1)' })
   api.offline = true
@@ -274,11 +281,49 @@ test('a change that fails says why and keeps what was typed', async () => {
   expect(screen.getByLabelText('Add an item')).toHaveValue('oat')
 })
 
+test('for an item CEPI does not know it asks where the shop has it', async () => {
+  const api = await open()
+  const question = () => screen.queryByRole('group', { name: 'Where is “candle” in the shop?' })
+  type('Add an item', 'oat')
+  press('Add')
+  await waitFor(() => expect(names('Other')).toEqual(['oat']))
+  expect(screen.queryByText(/in the shop\?/)).not.toBeInTheDocument()
+
+  type('Add an item', 'candle')
+  press('Add')
+  await waitFor(() => expect(question()).toBeInTheDocument())
+  press('Not now')
+  expect(question()).not.toBeInTheDocument()
+
+  press('Usual (0)')
+  type('Add an item', 'candle')
+  press('Add')
+  await waitFor(() => expect(question()).toBeInTheDocument())
+  press('Household')
+  await waitFor(() => expect(names('Household')).toEqual(['candle']))
+  expect(question()).not.toBeInTheDocument()
+  expect(api.sent.at(-1)).toEqual(['PATCH ', { change: [{ name: 'candle', section: 'household' }] }])
+})
+
+test('something usual moves to another section with a tap', async () => {
+  window.history.replaceState(null, '', '/groceries?usual')
+  const api = await open(FULL, (api) => {
+    api.usual = [{ name: 'coffee', section: 'drinks', section_known: true }]
+  })
+  press('Edit coffee')
+  expect(screen.getByRole('button', { name: 'Drinks' })).toHaveAttribute('aria-pressed', 'true')
+  press('Snacks')
+  await waitFor(() => expect(names('Snacks and sweets')).toEqual(['coffee']))
+  expect(screen.queryByRole('group', { name: 'Shop section' })).not.toBeInTheDocument()
+  expect(api.sent).toEqual([['PATCH ', { change: [{ name: 'coffee', section: 'snacks and sweets' }] }]])
+})
+
 test('editing sends only what was changed, with the amounts the form started with', async () => {
   const api = await open()
   let form = edit('tomato')
   type('Note', 'the small ones', form)
-  type('Shop section', 'tins and jars', form)
+  expect(form.getByRole('button', { name: 'Fruit & veg' })).toHaveAttribute('aria-pressed', 'true')
+  fireEvent.click(form.getByRole('button', { name: 'Tins & jars' }))
   fireEvent.click(form.getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(names('Tins and jars')).toEqual(['tomato']))
   expect(api.sent).toEqual([

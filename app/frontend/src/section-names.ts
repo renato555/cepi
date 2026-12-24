@@ -16,6 +16,22 @@ export const SECTION_NAMES: Record<Section, string> = {
   other: 'Other',
 }
 
+/** Where there is little room. */
+export const SHORT_SECTION_NAMES: Record<Section, string> = {
+  produce: 'Fruit & veg',
+  'meat and fish': 'Meat & fish',
+  'dairy and eggs': 'Dairy & eggs',
+  bakery: 'Bakery',
+  'pasta, rice and baking': 'Pasta & baking',
+  'tins and jars': 'Tins & jars',
+  'oils, sauces and spices': 'Oils & spices',
+  'snacks and sweets': 'Snacks',
+  drinks: 'Drinks',
+  frozen: 'Frozen',
+  household: 'Household',
+  other: 'Other',
+}
+
 export const SECTION_ICONS: Record<Section, IconName> = {
   produce: 'apple',
   'meat and fish': 'fish',

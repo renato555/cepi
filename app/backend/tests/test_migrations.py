@@ -14,7 +14,6 @@ from sqlalchemy.exc import DBAPIError
 
 from cepi_api import db
 from cepi_api.addresses import CODE_CHARACTERS, CODE_LENGTH
-from cepi_api.groceries import read_groceries
 
 OWNER = uuid.uuid4()
 MIXED = [
@@ -508,9 +507,6 @@ def test_0015_moves_the_pantry_and_the_list_into_the_groceries(
     assert query(listed_before + names) == ids
     assert query("SELECT id FROM planned_meals WHERE in_groceries") == [(meal,)]
     assert query("SELECT to_regclass('recipe_shares')::text") == [(None,)]
-    # The app can work with them; what is at home it doesn't show any more.
-    with db.new_session() as s:
-        assert len(read_groceries(s, user)) == 5
 
     command.downgrade(alembic_cfg, "0014")
 
@@ -574,3 +570,37 @@ def test_0019_keeps_what_is_to_buy_or_just_bought(old_database: None, alembic_cf
     command.downgrade(alembic_cfg, "0018")
     assert query(items) == kept
     assert query("SELECT count(*) FROM groceries WHERE changed_at IS NULL") == [(0,)]
+
+
+def test_0020_keeps_the_chosen_sections(old_database: None, alembic_cfg: Config) -> None:
+    command.upgrade(alembic_cfg, "0019")
+    home = uuid.uuid4()
+    with db.get_engine().begin() as c:
+        c.execute(text("INSERT INTO households (id) VALUES (:id)"), {"id": home})
+        for name, section, removed in (
+            ("candle", "household", None),
+            ("candle", "bakery", datetime.now(UTC)),
+            ("leek", None, None),
+        ):
+            c.execute(
+                text(
+                    "INSERT INTO groceries (id, household_id, name, to_buy, amounts, note, section,"
+                    " version, removed_at) VALUES (:id, :home, :name, true, '{}', '', :section, 1,"
+                    " :removed)"
+                ),
+                {
+                    "id": uuid.uuid4(),
+                    "home": home,
+                    "name": name,
+                    "section": section,
+                    "removed": removed,
+                },
+            )
+
+    command.upgrade(alembic_cfg, "0020")
+    assert query("SELECT household_id, name, section FROM item_sections") == [
+        (home, "candle", "household")
+    ]
+    command.downgrade(alembic_cfg, "0019")
+    listed = "SELECT name, section FROM groceries WHERE removed_at IS NULL ORDER BY name"
+    assert query(listed) == [("candle", "household"), ("leek", None)]

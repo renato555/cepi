@@ -12,7 +12,7 @@ import math
 import unicodedata
 import uuid
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, NamedTuple, Self
 
@@ -26,7 +26,15 @@ from cepi_api.auth import CurrentUser
 from cepi_api.db import get_session
 from cepi_api.households import hold_household_alone
 from cepi_api.ingredients import UNITS, WRITE_CONFIG, IngredientLine, Name, Storable, Unit
-from cepi_api.models import Grocery, LeftOutItem, Recipe, RecipeIngredient, User, UsualItem
+from cepi_api.models import (
+    Grocery,
+    ItemSection,
+    LeftOutItem,
+    Recipe,
+    RecipeIngredient,
+    User,
+    UsualItem,
+)
 from cepi_api.recipes import can_read
 from cepi_api.sections import SECTIONS, Section, section_of
 
@@ -187,6 +195,20 @@ class Groceries:
         )
         self.items.pop(name).removed_at = self.now
 
+    def choose_section(self, name: str, section: Section) -> None:
+        """Remembers where the shop has it, also for when the item is gone and needed again."""
+        chosen = self.db.get(ItemSection, (self.household_id, name), populate_existing=True)
+        # CEPI finds that itself. Only "other" is worth remembering: it isn't a guess any more.
+        if section == section_of(name) and section != "other":
+            if chosen is not None:
+                self.db.delete(chosen)
+        elif chosen is not None:
+            chosen.section = section
+        else:
+            self.db.add(ItemSection(household_id=self.household_id, name=name, section=section))
+        # The same item can be named twice in one change.
+        self.db.flush()
+
     def make_usual(self, name: str) -> None:
         if name not in self.usual:
             self.usual[name] = UsualItem(household_id=self.household_id, name=name)
@@ -213,11 +235,13 @@ class Groceries:
         if removed.to_buy:
             self.need(removed.name, removed.amounts)
         item.note = item.note or removed.note
-        item.section = item.section or removed.section
         self.db.delete(removed)
 
 
 # --- reading --------------------------------------------------------------------------------------
+
+
+_KNOWN = 'False when it is in "other" only because CEPI doesn\'t know the item: worth asking.'
 
 
 class Amount(BaseModel):
@@ -241,6 +265,7 @@ class Item(BaseModel):
     )
     note: str = Field(description="Empty when there is none.")
     section: Section
+    section_known: bool = Field(description=_KNOWN)
     version: int = Field(description="Goes up when more is needed; a tick names it.")
 
 
@@ -249,6 +274,7 @@ class Usual(BaseModel):
 
     name: str
     section: Section
+    section_known: bool = Field(description=_KNOWN)
 
 
 def as_list(amounts: Mapping[str, float]) -> list[Amount]:
@@ -268,8 +294,26 @@ def household_items(user_id: uuid.UUID):
     )
 
 
+def _find_sections(db: Session, user_id: uuid.UUID) -> Callable[[str], dict]:
+    """Says of a name where the shop has it: where the household chose, or else where CEPI thinks,
+    if it knows."""
+    rows = db.execute(
+        select(ItemSection.name, ItemSection.section)
+        .join(User, User.household_id == ItemSection.household_id)
+        .where(User.id == user_id)
+    )
+    chosen = {name: section for name, section in rows}
+
+    def find(name: str) -> dict:
+        section = chosen.get(name) or section_of(name)
+        return {"section": section, "section_known": name in chosen or section != "other"}
+
+    return find
+
+
 def read_groceries(db: Session, user_id: uuid.UUID) -> list[Item]:
     """What the person's household has to buy and has just ticked off, by section and name."""
+    where = _find_sections(db, user_id)
     rows = db.scalars(household_items(user_id).execution_options(populate_existing=True))
     items = [
         Item(
@@ -279,7 +323,7 @@ def read_groceries(db: Session, user_id: uuid.UUID) -> list[Item]:
             amounts=as_list(row.amounts),
             bought=None if row.bought is None else as_list(row.bought),
             note=row.note,
-            section=row.section or section_of(row.name),
+            **where(row.name),
             version=row.version,
         )
         for row in rows
@@ -289,18 +333,13 @@ def read_groceries(db: Session, user_id: uuid.UUID) -> list[Item]:
 
 def read_usual(db: Session, user_id: uuid.UUID) -> list[Usual]:
     """What the person's household usually has, by section and name."""
-    rows = db.execute(
-        select(UsualItem.name, Grocery.section)
+    where = _find_sections(db, user_id)
+    names = db.scalars(
+        select(UsualItem.name)
         .join(User, User.household_id == UsualItem.household_id)
-        .outerjoin(
-            Grocery,
-            (Grocery.household_id == UsualItem.household_id)
-            & (Grocery.name == UsualItem.name)
-            & Grocery.removed_at.is_(None),
-        )
         .where(User.id == user_id)
     )
-    usual = [Usual(name=name, section=section or section_of(name)) for name, section in rows]
+    usual = [Usual(name=name, **where(name)) for name in names]
     return sorted(usual, key=lambda each: (SECTIONS.index(each.section), each.name))
 
 
@@ -320,8 +359,10 @@ def read_left_out(db: Session, user_id: uuid.UUID) -> list[str]:
 
 _NAME = IngredientLine.model_fields["item"].description
 _NOTE = "Anything short worth knowing, such as a brand to buy."
-_SECTION = "Where the shop has it. It stays with the item."
-_FOUND = "Left out, CEPI finds it for common items."
+_SECTION = (
+    "Where the shop has it, only to correct where it is now or when CEPI wouldn't know the item. "
+    "It is remembered for this name."
+)
 
 
 class ToBuy(BaseModel):
@@ -331,7 +372,7 @@ class ToBuy(BaseModel):
 
     name: ItemName = Field(description=_NAME, examples=["egg", "dish soap"])
     note: Note | None = Field(default=None, description=f"{_NOTE} An empty text removes it.")
-    section: Section | None = Field(default=None, description=f"{_SECTION} {_FOUND}")
+    section: Section | None = Field(default=None, description=_SECTION)
     amount: float | None = Field(
         default=None,
         strict=True,
@@ -462,19 +503,25 @@ def change_groceries(db: Session, user_id: uuid.UUID, changes: GroceryChanges) -
 
     for new in changes.to_buy:
         amounts = {new.unit: new.amount} if new.unit and new.amount else {}
-        _describe(groceries.need(new.name, amounts), new)
+        _describe(groceries, groceries.need(new.name, amounts), new)
     for name in dict.fromkeys(each.name for each in changes.to_buy):
         (done.changed if name in before else done.added).append(name)
 
     for change in changes.change:
         if (item := items.get(change.name)) is None:
-            done.not_found.append(change.name)
+            # What is only usual has nothing else to change.
+            only_section = change.amounts is None and change.note is None
+            if change.name in groceries.usual and change.section and only_section:
+                groceries.choose_section(change.name, change.section)
+                done.changed.append(change.name)
+            else:
+                done.not_found.append(change.name)
             continue
         if change.amounts is not None:
             seen = change.seen if isinstance(change, SeenItemChange) else None
             wanted = _wanted_amounts(item.amounts, change.amounts, seen)
             groceries.set_amounts(change.name, wanted)
-        _describe(item, change)
+        _describe(groceries, item, change)
         done.changed.append(change.name)
 
     for name in changes.usual:
@@ -491,11 +538,11 @@ def change_groceries(db: Session, user_id: uuid.UUID, changes: GroceryChanges) -
     return done
 
 
-def _describe(item: Grocery, said: ToBuy | ItemChange) -> None:
+def _describe(groceries: Groceries, item: Grocery, said: ToBuy | ItemChange) -> None:
     if said.note is not None:
         item.note = said.note
     if said.section is not None:
-        item.section = said.section
+        groceries.choose_section(item.name, said.section)
 
 
 def restore_item(db: Session, user_id: uuid.UUID, item_id: uuid.UUID) -> None:

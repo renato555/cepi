@@ -1,6 +1,6 @@
 """Which shop section an item is found in: a small table of common items; the rest is "other".
 
-A section that someone chose for an item comes before it (`groceries`). See
+A section that a household chose for an item comes before it (`groceries`). See
 docs/plans/shopping-list.md.
 """
 
@@ -41,11 +41,11 @@ _ITEMS: dict[Section, str] = {
     """,
     "meat and fish": """
         anchovy fillet, bacon, beef, burger, chicken, chicken breast, chicken leg, chicken thigh,
-        chicken wing, chop, chorizo, clam, cod, crab, duck, fish, fish fillet, ground beef, ground
-        meat, ground pork, hake, ham, lamb, mackerel, meat, meatball, mince, minced meat, mussel,
-        octopus, pancetta, pork, prawn, prosciutto, rib, salami, salmon, sausage, scallop, sea bass,
-        sea bream, seafood, shrimp, sirloin, squid, steak, tenderloin, trout, tuna steak, turkey,
-        turkey breast, veal
+        chicken wing, chop, chorizo, clam, cod, crab, duck, fillet, fish, fish fillet, ground beef,
+        ground meat, ground pork, hake, ham, lamb, mackerel, meat, meatball, mince, minced meat,
+        mussel, octopus, pancetta, pork, prawn, prosciutto, rib, salami, salmon, sausage, scallop,
+        sea bass, sea bream, seafood, shrimp, sirloin, squid, steak, tenderloin, trout, tuna steak,
+        turkey, turkey breast, veal
     """,
     "dairy and eggs": """
         butter, buttermilk, cheddar, cheese, cooking cream, cottage cheese, cream, cream cheese,

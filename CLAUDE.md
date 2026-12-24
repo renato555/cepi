@@ -33,9 +33,9 @@ People who cook together form a **household**: one invites the other's email add
 in the app. Its members read all of each other's recipes, in one list with a "just mine" filter, and their Claudes
 read each other's preferences; changing stays with the owner. Everyone is always in exactly one household, alone at
 first (`users.household_id`), and the groceries belong to it. Whoever joins uses the household's: their own
-groceries are deleted, and the app says so before they accept; only what is usual for them is added to what is
-usual in the household. Whoever leaves starts with none. Recipes and preferences always stay the person's own. Only
-`cepi_api/households.py` changes who is in which, under its lock.
+groceries are deleted, and the app says so before they accept; only what is usual for them, and the shop sections
+they chose, are added to the household's. Whoever leaves starts with none. Recipes and preferences always stay the
+person's own. Only `cepi_api/households.py` changes who is in which, under its lock.
 
 A recipe's address is `/recipes/<readable title>-<code>`; only the code counts (`cepi_api/addresses.py`).
 
@@ -80,9 +80,11 @@ households invite, and the tokens of share links never go into git or logs.
 ## Groceries
 
 What the household has to buy, on the app's **Groceries** page, made for a phone in the shop, or through Claude
-(`get_overview`, `update_groceries`). An item goes by its name, written like a recipe's `item`, and is there once, with
-one amount per unit (they add up, never converted), an optional note and a shop section. Groceries know no products,
-prices or stores, and CEPI doesn't know what is at home: nobody would keep that up to date.
+(`get_overview`, `update_groceries`). An item goes by its name, written like a recipe's `item`, and is there once,
+with one amount per unit (they add up, never converted), an optional note and a shop section. CEPI finds the section
+by the name; one that someone chooses is remembered for that name (`item_sections`). For an item it doesn't know, the
+page asks when it is added by hand. Groceries know no products, prices or stores, and CEPI doesn't know what is at
+home: nobody would keep that up to date.
 
 Next to those is what is **usual**: names of what the household always wants to have (`usual_items`), nothing else.
 Buying or removing an item doesn't change that. In the **Usual** part of the page they are added by name, put on what

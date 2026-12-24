@@ -24,6 +24,7 @@ import Icon from './Icon'
 import { formatAmount, parseAmount, UNITS, writeAmounts } from './line'
 import { asName } from './names'
 import { SECTION_ICONS, SECTION_NAMES } from './section-names'
+import SectionPicker from './SectionPicker'
 
 /** How often the page looks for what the others changed. */
 const REFRESH_MS = 10_000
@@ -51,6 +52,8 @@ export default function Groceries({ onSignedOut }: Props) {
   const [problem, setProblem] = useState<string | null>(null)
   const [done, setDone] = useState<Undo | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
+  // What was just added: if CEPI doesn't know where the shop has it, it asks.
+  const [added, setAdded] = useState<string | null>(null)
 
   useEffect(() => {
     document.title = 'Groceries · CEPI'
@@ -122,8 +125,12 @@ export default function Groceries({ onSignedOut }: Props) {
       setDone({ text: `“${name}” isn't usual any more.`, undo: () => changeGroceries({ usual: [name] }) })
   }
 
+  /** It is remembered for the name. */
+  const chooseSection = (name: string, section: Section) => run(() => changeGroceries({ change: [{ name, section }] }))
+
   function show(next: Part) {
     setEditing(null)
+    setAdded(null)
     setProblem(null)
     setParams(next === 'buy' ? {} : { [next]: '' }, { replace: true })
   }
@@ -133,6 +140,7 @@ export default function Groceries({ onSignedOut }: Props) {
   const tickedOff = all.filter((item) => !item.to_buy)
   const isUsual = (name: string) => usual.some((each) => each.name === name)
   const shownProblem = problem ?? syncProblem
+  const asking = (part === 'buy' ? toBuy : usual).find((each) => each.name === added && !each.section_known)?.name
 
   const row = (item: Grocery) => (
     <Row
@@ -195,6 +203,13 @@ export default function Groceries({ onSignedOut }: Props) {
                 Usual ({usual.length})
               </button>
             </div>
+            {asking !== undefined && (
+              <AskSection
+                name={asking}
+                onChoose={(section) => void chooseSection(asking, section)}
+                onClose={() => setAdded(null)}
+              />
+            )}
             <AddItem
               // What was typed for one part isn't meant for another.
               key={part}
@@ -202,9 +217,13 @@ export default function Groceries({ onSignedOut }: Props) {
               items={items}
               usual={usual}
               known={suggestions}
-              onAdd={(item) =>
-                run(() => changeGroceries(part === 'buy' ? { to_buy: [item] } : { usual: [item.name] }))
-              }
+              onAdd={async (item) => {
+                const worked = await run(() =>
+                  changeGroceries(part === 'buy' ? { to_buy: [item] } : { usual: [item.name] }),
+                )
+                if (worked) setAdded(item.name)
+                return worked
+              }}
             />
             {part === 'buy' && toBuy.length === 0 && (
               <section className="empty">
@@ -226,11 +245,17 @@ export default function Groceries({ onSignedOut }: Props) {
                 part === 'usual'
                   ? usual
                       .filter((each) => each.section === section)
-                      .map(({ name }) => (
+                      .map(({ name, section_known }) => (
                         <UsualRow
                           key={name}
                           name={name}
                           toBuy={toBuy.some((item) => item.name === name)}
+                          section={section_known ? section : null}
+                          editing={editing === name}
+                          onEdit={(open) => setEditing(open ? name : null)}
+                          onChoose={async (chosen) => {
+                            if (await chooseSection(name, chosen)) setEditing(null)
+                          }}
                           onBuy={() => void buy(name)}
                           onTakeOff={() => void takeOffUsual(name)}
                         />
@@ -403,14 +428,41 @@ function AmountFields({ id, typed, unit, wrong, onTyped, onUnit }: AmountProps) 
   )
 }
 
+type AskSectionProps = {
+  name: string
+  onChoose: (section: Section) => void
+  onClose: () => void
+}
+
+function AskSection({ name, onChoose, onClose }: AskSectionProps) {
+  const id = useId()
+  return (
+    <div className="ask-section">
+      <div className="ask-section-head">
+        <p id={id}>Where is “{name}” in the shop?</p>
+        <button type="button" onClick={onClose}>
+          Not now
+        </button>
+      </div>
+      <SectionPicker labelledBy={id} value={null} onChoose={onChoose} />
+    </div>
+  )
+}
+
 type UsualRowProps = {
   name: string
   toBuy: boolean
+  /** Null when CEPI doesn't know it. */
+  section: Section | null
+  editing: boolean
+  onEdit: (open: boolean) => void
+  onChoose: (section: Section) => void
   onBuy: () => void
   onTakeOff: () => void
 }
 
-function UsualRow({ name, toBuy, onBuy, onTakeOff }: UsualRowProps) {
+function UsualRow({ name, toBuy, section, editing, onEdit, onChoose, onBuy, onTakeOff }: UsualRowProps) {
+  const id = useId()
   return (
     <li>
       <div className="grocery">
@@ -429,7 +481,26 @@ function UsualRow({ name, toBuy, onBuy, onTakeOff }: UsualRowProps) {
         <button type="button" className="icon-button star" aria-label={`Take ${name} off usual`} onClick={onTakeOff}>
           <Icon name="star" />
         </button>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={`Edit ${name}`}
+          aria-expanded={editing}
+          onClick={() => onEdit(!editing)}
+        >
+          <Icon name="edit" />
+        </button>
       </div>
+      {editing && (
+        <div className="grocery-edit">
+          <div className="field">
+            <p className="field-name" id={id}>
+              Shop section
+            </p>
+            <SectionPicker labelledBy={id} value={section} onChoose={onChoose} />
+          </div>
+        </div>
+      )}
     </li>
   )
 }
@@ -555,14 +626,10 @@ function EditItem({ item, usual, onClose, onChange, onRemove }: EditProps) {
         />
       </div>
       <div className="field">
-        <label htmlFor={`${id}-section`}>Shop section</label>
-        <select id={`${id}-section`} value={section} onChange={(event) => setSection(event.target.value as Section)}>
-          {SECTIONS.map((each) => (
-            <option key={each} value={each}>
-              {SECTION_NAMES[each]}
-            </option>
-          ))}
-        </select>
+        <p className="field-name" id={`${id}-section`}>
+          Shop section
+        </p>
+        <SectionPicker labelledBy={`${id}-section`} value={section} onChoose={setSection} />
       </div>
       <label className="check">
         <input type="checkbox" checked={isUsual} onChange={(event) => setIsUsual(event.target.checked)} />

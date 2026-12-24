@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from cepi_api.auth import CurrentUser
 from cepi_api.db import get_session
-from cepi_api.models import Household, HouseholdInvitation, User, UsualItem
+from cepi_api.models import Household, HouseholdInvitation, ItemSection, User, UsualItem
 from cepi_api.people import email_address, member_name, public_name
 
 router = APIRouter(prefix="/api")
@@ -225,7 +225,8 @@ def list_received_invitations(user: CurrentUser, db: DbSession) -> list[Received
 def accept(invitation_id: uuid.UUID, user: CurrentUser, db: DbSession) -> HouseholdInfo:
     """Moves the user into the household. Theirs, where they were alone, is gone then, with its
     groceries and the invitations they had sent. What was usual there is added to what is usual in
-    the household. What is the person's own stays: recipes and preferences."""
+    the household, and so are the shop sections chosen there, where the household has chosen none.
+    What is the person's own stays: recipes and preferences."""
     _lock(db, user)
     invitation = _find_received(db, user, invitation_id)
     left = user.household_id
@@ -238,6 +239,14 @@ def accept(invitation_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Househ
     )
     db.execute(
         insert(UsualItem).from_select(["household_id", "name"], theirs).on_conflict_do_nothing()
+    )
+    sections = select(
+        literal(invitation.household_id), ItemSection.name, ItemSection.section
+    ).where(ItemSection.household_id == left)
+    db.execute(
+        insert(ItemSection)
+        .from_select(["household_id", "name", "section"], sections)
+        .on_conflict_do_nothing()
     )
     user.household_id = invitation.household_id
     db.delete(invitation)
