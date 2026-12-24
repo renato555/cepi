@@ -185,7 +185,7 @@ export const en = {
 
   landing: {
     title: 'Cook what you like',
-    lead: 'CEPI keeps your recipes and what you always buy. Tell your AI assistant what you feel like, and the groceries for it are on your list in a few minutes.',
+    lead: 'CEPI keeps your recipes, your tastes and your groceries. Your AI assistant uses them to suggest what to eat, and puts what you need on your list.',
     signIn: 'Sign in with Google',
     feelLike: 'What do you feel like?',
     /** By the photo's name. */
@@ -196,29 +196,58 @@ export const en = {
       orange: { name: 'Orange', dish: 'Salmon with orange and fennel' },
       pepper: { name: 'Pepper', dish: 'Stuffed peppers with mash' },
     },
+    recipes: {
+      title: 'Start with over 100 recipes',
+      text: 'From quick breakfasts to weekend paella, each with a photo, calories and protein. Save the ones you like as your own and change them as you wish.',
+      /** By the photo's name. */
+      dishes: {
+        pancakes: 'Fluffy buttermilk pancakes',
+        sushi: 'Salmon sushi bowl',
+        paella: 'Shrimp and pea paella',
+        borscht: 'Beet borscht with white beans',
+      },
+    },
     talk: {
-      title: 'Order once a week in a chat',
-      text: 'Say what you’d like to cook. Your AI assistant knows your recipes and what you always buy, asks what you have, and puts the rest on your list.',
-      ask: 'Let’s order groceries. I want to make the lemon chicken.',
-      answer: 'That takes chicken, lemon, orzo and dill. Which do you have? And you usually buy milk, eggs and coffee: do you need any?',
-      reply: 'We have orzo. Add milk and coffee.',
-      done: 'Done: chicken, lemon, dill, milk and coffee are on your list. Shall I find them in your shop?',
+      title: 'Decide in a chat',
+      text: 'Your AI assistant knows what you cook, what you like and what you always buy. Ask it for an idea, pick one, and what is missing goes on your list.',
+      /** The person and the assistant in turns. */
+      lines: [
+        'What should I cook tonight? Something quick, with plenty of protein.',
+        'Two of your recipes fit: prawn tacos with avocado (25 min, 34 g protein) and shakshuka with feta (25 min, 27 g).',
+        'The tacos. We have tortillas. Add milk and coffee too.',
+        'Done: prawns, avocado, limes, milk and coffee are on your list. Enjoy the tacos!',
+      ],
     },
     list: {
       title: 'Buy it all in one trip',
-      text: 'One list for everyone at home, sorted the way the shop is. Tick things off as you go, even without a signal.',
-      online: 'Rather order online? Connect your shop, let your AI assistant find the products and fill the cart, and check out yourself.',
+      text: 'Everyone at home shares one list and sees each other’s recipes. The list is sorted the way the shop is, and you can tick things off even without a signal.',
+      usual: 'What you always buy is saved as usual, one tap away from the list.',
       label: 'A sample list',
-      items: { lemon: 'lemon', dill: 'dill', chicken: 'chicken thigh', milk: 'milk', coffee: 'coffee' },
+      items: { prawns: 'prawns', avocado: 'avocado', lime: 'lime', milk: 'milk', coffee: 'coffee' },
     },
-    more: 'More',
-    kitchen: {
-      title: 'One kitchen, one list',
-      text: 'Share the list with whoever you live with. Everyone sees all the recipes, and everyone’s own stay their own.',
+    pickUp: {
+      title: 'Or just pick it up',
+      text: 'If there is an MCP for your shop, connect it to your AI assistant next to CEPI. It finds what is on your list and fills the cart. You check out, then pick it up or have it delivered.',
+      lines: [
+        'Order what’s on our list.',
+        'I found all of it: prawns, avocado, limes, milk and coffee, €24.60 together. Shall I fill the cart?',
+        'Yes, please.',
+        'Your cart is ready. Check out and choose when to pick it up.',
+      ],
     },
-    food: {
-      title: 'Food that fits your day',
-      text: 'Your AI assistant estimates calories and protein for the recipes it saves. Find the quick, light and high-protein ones with one tap.',
+    steps: {
+      title: 'How it works',
+      list: [
+        { name: 'Sign in', text: 'Open the invite link someone sent you and sign in with Google.' },
+        {
+          name: 'Connect your AI assistant',
+          text: 'Add CEPI once to ChatGPT, Claude or another app that supports MCP. Some need a paid plan for it.',
+        },
+        {
+          name: 'Say what you feel like',
+          text: 'It suggests meals, saves recipes and fills your list. You find it all in CEPI, on your phone too.',
+        },
+      ],
     },
     tonight: 'What’s for dinner tonight?',
     start: 'Get started',

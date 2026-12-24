@@ -1,4 +1,5 @@
-// Made-up dishes and groceries that visitors see on the landing page. Nobody's recipes. Their names are in the texts.
+// What visitors see on the landing page: made-up dishes and groceries, and some of CEPI's own public recipes. Nobody's
+// own recipes. Their names are in the texts.
 
 import type { Texts } from './texts'
 
@@ -17,10 +18,18 @@ export const SAMPLE_DISHES: SampleDish[] = [
   { photo: 'pepper', minutes: 80, protein: 36 },
 ]
 
+/** Public recipes; the photos are `public/art/recipe-….webp`. */
+export const PUBLIC_DISHES: { photo: keyof Texts['landing']['recipes']['dishes']; minutes: number }[] = [
+  { photo: 'pancakes', minutes: 30 },
+  { photo: 'sushi', minutes: 35 },
+  { photo: 'paella', minutes: 55 },
+  { photo: 'borscht', minutes: 65 },
+]
+
 export const SAMPLE_GROCERIES: { item: keyof Texts['landing']['list']['items']; amount?: number; unit?: string }[] = [
-  { item: 'lemon', amount: 2, unit: 'piece' },
-  { item: 'dill', amount: 1, unit: 'bunch' },
-  { item: 'chicken', amount: 500, unit: 'g' },
+  { item: 'avocado', amount: 2, unit: 'piece' },
+  { item: 'lime', amount: 2, unit: 'piece' },
+  { item: 'prawns', amount: 400, unit: 'g' },
   { item: 'milk' },
   { item: 'coffee' },
 ]

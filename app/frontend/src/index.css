@@ -2858,17 +2858,89 @@ summary {
   padding: clamp(5.5rem, 11vw, 9rem) 5vw 0;
 }
 
-.landing-part h2 {
+.landing-part h2,
+.landing-recipes h2,
+.landing-steps h2 {
   margin: 0;
   font-size: clamp(2.7rem, 1.2rem + 4vw, 5.2rem);
 }
 
 .landing-part > div > p,
-.landing-more p {
+.landing-recipes > div > p {
   max-width: 27em;
   margin: 1.4rem 0 0;
   color: var(--muted);
   font-size: 1.25rem;
+}
+
+.landing-recipes,
+.landing-steps {
+  max-width: 80rem;
+  margin: 0 auto;
+  padding: clamp(5.5rem, 11vw, 9rem) 5vw 0;
+}
+
+.landing-recipes ul,
+.landing-steps ol {
+  display: grid;
+  margin: 3rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.landing-recipes ul {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2rem 1.25rem;
+}
+
+.landing-recipes img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 0.8rem;
+  border-radius: 1.5rem;
+}
+
+.landing-recipes strong {
+  display: block;
+  line-height: 1.25;
+}
+
+.landing-recipes span {
+  color: var(--muted);
+}
+
+.landing-steps ol {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2.5rem 3rem;
+  counter-reset: step;
+}
+
+.landing-steps li {
+  counter-increment: step;
+}
+
+.landing-steps li::before {
+  content: counter(step);
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 50%;
+  background: var(--main);
+  color: var(--on-main);
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.landing-steps h3 {
+  margin: 1.25rem 0 0;
+  font-size: 1.5rem;
+}
+
+.landing-steps p {
+  margin: 0.7rem 0 0;
+  color: var(--muted);
 }
 
 .talk {
@@ -2914,20 +2986,6 @@ summary {
   font-size: 1.15rem;
 }
 
-.landing-more {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 3rem 7vw;
-  max-width: 80rem;
-  margin: 0 auto;
-  padding: clamp(5.5rem, 11vw, 9rem) 5vw 0;
-}
-
-.landing-more h2 {
-  margin: 0;
-  font-size: clamp(2.1rem, 1.4rem + 2vw, 3.2rem);
-}
-
 .landing-end {
   margin: clamp(5.5rem, 11vw, 9rem) 1.5rem 1.5rem;
   padding: 6rem 1.5rem 0;
@@ -2957,6 +3015,12 @@ summary {
   display: block;
   width: min(26rem, 75%);
   margin: 2.5rem auto -5rem;
+}
+
+.landing-note {
+  max-width: 27em;
+  margin: 1rem 0 0;
+  font-weight: 550;
 }
 
 .landing-actions {
@@ -2997,12 +3061,13 @@ summary {
     position: relative;
     inset: auto;
     order: 1;
-    flex: 1 1 18rem;
+    flex: none;
     width: calc(100% + 2.8rem);
-    height: 0;
-    min-height: 17rem;
-    margin: -1rem -1.4rem -8.5rem;
-    mask: linear-gradient(transparent, #000 32%);
+    height: auto;
+    aspect-ratio: 1;
+    max-height: 34rem;
+    margin: 0 -1.4rem -1.5rem;
+    mask: linear-gradient(transparent, #000 22%, #000 88%, transparent);
   }
 
   .landing-dishes {
@@ -3042,17 +3107,36 @@ summary {
     z-index: 1;
   }
 
+  .landing-dish strong {
+    display: block;
+  }
+
   .landing main .landing-actions .button {
     min-height: 3.2rem;
     padding-inline: 0.9rem;
     font-size: 0.97rem;
   }
 
-  .landing-part,
-  .landing-more {
+  .landing-part {
     grid-template-columns: minmax(0, 1fr);
     gap: 2.5rem;
+  }
+
+  .landing-part,
+  .landing-recipes,
+  .landing-steps {
     padding-inline: 1.4rem;
+  }
+
+  .landing-recipes ul {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.5rem 0.9rem;
+    margin-top: 2rem;
+  }
+
+  .landing-steps ol {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 2rem;
   }
 
   .landing-list > :first-child {

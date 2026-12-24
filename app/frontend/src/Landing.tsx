@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { signInUrl } from './api'
 import { writeAmounts } from './line'
-import { SAMPLE_DISHES, SAMPLE_GROCERIES } from './sample-dishes'
+import { PUBLIC_DISHES, SAMPLE_DISHES, SAMPLE_GROCERIES } from './sample-dishes'
 import { useTexts } from './texts'
 import { useAppTint, useTint, weekdayTint } from './tint'
 
@@ -13,7 +13,7 @@ export default function Landing({ notice }: { notice?: ReactNode }) {
   const t = useTexts()
   const [chosen, setChosen] = useState(1)
   const { photo, minutes, protein } = SAMPLE_DISHES[chosen]
-  const { dishes, talk, list, kitchen, food } = t.landing
+  const { dishes, recipes, talk, list, pickUp, steps } = t.landing
   useAppTint(useTint(dishPhoto(chosen), weekdayTint(chosen)))
   return (
     <div className="landing">
@@ -31,6 +31,7 @@ export default function Landing({ notice }: { notice?: ReactNode }) {
                 {t.landing.signIn}
               </a>
             </div>
+            <p className="landing-note">{t.landing.invitation}</p>
           </div>
           <div className="landing-dishes" role="group" aria-label={t.landing.feelLike}>
             {SAMPLE_DISHES.map((each, index) => (
@@ -51,17 +52,28 @@ export default function Landing({ notice }: { notice?: ReactNode }) {
           </p>
         </section>
 
+        <section className="landing-recipes" aria-labelledby="recipes-heading">
+          <div>
+            <h2 id="recipes-heading">{recipes.title}</h2>
+            <p>{recipes.text}</p>
+          </div>
+          <ul>
+            {PUBLIC_DISHES.map((each) => (
+              <li key={each.photo}>
+                <img src={`/art/recipe-${each.photo}.webp`} alt="" width="640" height="480" loading="lazy" />
+                <strong>{recipes.dishes[each.photo]}</strong>
+                <span>{t.minutes(each.minutes)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+
         <section className="landing-part" aria-labelledby="talk-heading">
           <div>
             <h2 id="talk-heading">{talk.title}</h2>
             <p>{talk.text}</p>
           </div>
-          <div className="talk">
-            <p className="said">{talk.ask}</p>
-            <p className="answered">{talk.answer}</p>
-            <p className="said">{talk.reply}</p>
-            <p className="answered">{talk.done}</p>
-          </div>
+          <Talk lines={talk.lines} />
         </section>
 
         <section className="landing-part landing-list" aria-labelledby="list-heading">
@@ -69,19 +81,28 @@ export default function Landing({ notice }: { notice?: ReactNode }) {
           <div>
             <h2 id="list-heading">{list.title}</h2>
             <p>{list.text}</p>
-            <p>{list.online}</p>
+            <p>{list.usual}</p>
           </div>
         </section>
 
-        <section className="landing-more" aria-label={t.landing.more}>
+        <section className="landing-part" aria-labelledby="pick-up-heading">
           <div>
-            <h2>{kitchen.title}</h2>
-            <p>{kitchen.text}</p>
+            <h2 id="pick-up-heading">{pickUp.title}</h2>
+            <p>{pickUp.text}</p>
           </div>
-          <div>
-            <h2>{food.title}</h2>
-            <p>{food.text}</p>
-          </div>
+          <Talk lines={pickUp.lines} />
+        </section>
+
+        <section className="landing-steps" aria-labelledby="steps-heading">
+          <h2 id="steps-heading">{steps.title}</h2>
+          <ol>
+            {steps.list.map(({ name, text }) => (
+              <li key={name}>
+                <h3>{name}</h3>
+                <p>{text}</p>
+              </li>
+            ))}
+          </ol>
         </section>
       </main>
 
@@ -100,10 +121,23 @@ export default function Landing({ notice }: { notice?: ReactNode }) {
   )
 }
 
+/** A chat: the person and the assistant in turns. */
+function Talk({ lines }: { lines: string[] }) {
+  return (
+    <div className="talk">
+      {lines.map((line, index) => (
+        <p key={line} className={index % 2 ? 'answered' : 'said'}>
+          {line}
+        </p>
+      ))}
+    </div>
+  )
+}
+
 /** A list to try the ticks on. */
 function SampleList() {
   const { label, items } = useTexts().landing.list
-  const [taken, setTaken] = useState<string[]>(['lemon'])
+  const [taken, setTaken] = useState<string[]>(['avocado'])
   return (
     <ul className="card card-list" aria-label={label}>
       {SAMPLE_GROCERIES.map(({ item, amount, unit }) => (

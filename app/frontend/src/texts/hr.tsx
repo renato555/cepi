@@ -184,7 +184,7 @@ export const hr: Texts = {
 
   landing: {
     title: 'Kuhaj što voliš',
-    lead: 'CEPI čuva tvoje recepte i pamti što uvijek kupuješ. Reci svom AI asistentu što ti se jede i za nekoliko minuta sve što ti treba bit će na popisu.',
+    lead: 'CEPI čuva tvoje recepte, ukuse i namirnice. AI asistent uz njih predlaže što jesti, a ono što treba kupiti stavlja na popis.',
     signIn: 'Prijavi se putem Googlea',
     feelLike: 'Što ti se jede?',
     dishes: {
@@ -194,29 +194,56 @@ export const hr: Texts = {
       orange: { name: 'Naranča', dish: 'Losos s narančom i komoračem' },
       pepper: { name: 'Paprika', dish: 'Punjene paprike s pireom' },
     },
+    recipes: {
+      title: 'Kreni od više od 100 recepata',
+      text: 'Od brzih doručaka do paelle za vikend, svaki s fotografijom, kalorijama i proteinima. Spremi one koji ti se sviđaju kao svoje i mijenjaj ih kako želiš.',
+      dishes: {
+        pancakes: 'Američke palačinke s mlaćenicom',
+        sushi: 'Sushi zdjela s lososom',
+        paella: 'Paella s kozicama i graškom',
+        borscht: 'Boršč od cikle s bijelim grahom',
+      },
+    },
     talk: {
-      title: 'Jednom tjedno naruči u razgovoru',
-      text: 'Reci što želiš kuhati. AI asistent zna tvoje recepte i ono što uvijek kupuješ, pita te što već imaš, a ostalo stavi na popis.',
-      ask: 'Idemo naručiti namirnice. Želim napraviti piletinu s limunom.',
-      answer: 'Za to trebaju piletina, limun, orzo i kopar. Što od toga već imaš? Inače kupuješ i mlijeko, jaja i kavu: treba li ti nešto od toga?',
-      reply: 'Orzo imamo. Dodaj mlijeko i kavu.',
-      done: 'Gotovo: piletina, limun, kopar, mlijeko i kava su na popisu. Da ih potražim u tvojoj trgovini?',
+      title: 'Odluči u razgovoru',
+      text: 'AI asistent zna što kuhaš, što voliš i što uvijek kupuješ. Pitaj ga za ideju, odaberi jednu, a ono što nedostaje ide na popis.',
+      lines: [
+        'Što da večeras skuham? Nešto brzo, s puno proteina.',
+        'Odgovaraju dva tvoja recepta: tacosi s kozicama i avokadom (25 min, 34 g proteina) i šakšuka s fetom (25 min, 27 g).',
+        'Može tacosi. Tortilje imamo. Dodaj i mlijeko i kavu.',
+        'Gotovo: kozice, avokado, limeta, mlijeko i kava su na popisu. Dobar tek!',
+      ],
     },
     list: {
       title: 'Sve kupi odjednom',
-      text: 'Jedan popis za sve ukućane, složen redom kojim ideš kroz trgovinu. Stavljaj kvačice usput, čak i kad nema signala.',
-      online: 'Radije naručuješ online? Poveži svoju trgovinu, AI asistent će pronaći proizvode i napuniti košaricu, a ti dovrši narudžbu.',
+      text: 'Svi ukućani dijele jedan popis i vide recepte jedni drugih. Popis je složen redom kojim ideš kroz trgovinu, a kvačice možeš stavljati i kad nema signala.',
+      usual: 'Ono što uvijek kupuješ spremljeno je kao uobičajeno i na popis ide jednim dodirom.',
       label: 'Primjer popisa',
-      items: { lemon: 'limun', dill: 'kopar', chicken: 'pileći zabatak', milk: 'mlijeko', coffee: 'kava' },
+      items: { prawns: 'kozice', avocado: 'avokado', lime: 'limeta', milk: 'mlijeko', coffee: 'kava' },
     },
-    more: 'Više',
-    kitchen: {
-      title: 'Jedna kuhinja, jedan popis',
-      text: 'Dijeli popis s ukućanima. Svi vide sve recepte, a svatko mijenja samo svoje.',
+    pickUp: {
+      title: 'Ili samo pokupi',
+      text: 'Ako za tvoju trgovinu postoji MCP, poveži ga s AI asistentom uz CEPI. Asistent pronađe što je na popisu i napuni košaricu. Ti dovršiš narudžbu, a onda je pokupiš ili čekaš dostavu.',
+      lines: [
+        'Naruči što je na popisu.',
+        'Sve je dostupno: kozice, avokado, limeta, mlijeko i kava, ukupno 24,60 €. Da napunim košaricu?',
+        'Može.',
+        'Košarica je spremna. Dovrši narudžbu i odaberi kad ćeš je pokupiti.',
+      ],
     },
-    food: {
-      title: 'Hrana po mjeri tvog dana',
-      text: 'AI asistent procjenjuje kalorije i proteine u receptima koje sprema. Brze, lagane i proteinske recepte pronađi jednim dodirom.',
+    steps: {
+      title: 'Kako radi',
+      list: [
+        { name: 'Prijavi se', text: 'Otvori pozivnicu koju ti je netko poslao i prijavi se putem Googlea.' },
+        {
+          name: 'Poveži AI asistenta',
+          text: 'Jednom dodaj CEPI u ChatGPT, Claude ili drugu aplikaciju koja podržava MCP. Neke za to traže plaćeni paket.',
+        },
+        {
+          name: 'Reci što ti se jede',
+          text: 'Asistent predlaže jela, sprema recepte i puni popis. Sve te čeka u CEPI-ju, i na mobitelu.',
+        },
+      ],
     },
     tonight: 'Što je večeras za večeru?',
     start: 'Započni',
