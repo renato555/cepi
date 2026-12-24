@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { Link } from 'react-router'
 import { signInUrl } from './api'
 import { writeAmounts } from './line'
 import { SAMPLE_DISHES, SAMPLE_GROCERIES } from './sample-dishes'
@@ -90,6 +91,9 @@ export default function Landing({ notice }: { notice?: ReactNode }) {
           {t.landing.start}
         </a>
         <p>{t.landing.invitation}</p>
+        <p>
+          <Link to="/privacy">{t.privacy.page}</Link>
+        </p>
         <img src="/art/bag.webp" alt="" loading="lazy" />
       </footer>
     </div>

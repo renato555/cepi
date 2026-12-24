@@ -63,7 +63,7 @@ test('a visitor sees only the home page, at any address, and signing in leads to
     expect(signIn).toHaveAttribute('href', `/api/auth/google/login${next}`)
     // Nothing leads to a page they can't open.
     for (const link of screen.getAllByRole('link')) {
-      expect(link.getAttribute('href')).toMatch(/^(\/|\/api\/auth\/google\/login.*)$/)
+      expect(link.getAttribute('href')).toMatch(/^(\/|\/privacy|\/api\/auth\/google\/login.*)$/)
     }
     cleanup()
   }

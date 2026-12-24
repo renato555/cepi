@@ -103,6 +103,34 @@ test('shows the address for AI apps and the command for Claude Code, and copies 
   expect(writeText).toHaveBeenCalledWith(command)
 })
 
+test('the account: Delete asks, then deletes it and signs out', async () => {
+  const fetchMock = fakeApi()
+  const onSignedOut = vi.fn()
+  renderSettings(onSignedOut)
+  const deletes = () => fetchMock.mock.calls.filter(([u, i]) => i?.method === 'DELETE' && u === '/api/me').length
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete account' }))
+  const dialog = within(screen.getByRole('dialog'))
+  expect(dialog.getByText('Your groceries are deleted too.')).toBeInTheDocument()
+  fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+  expect(deletes()).toBe(0)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Delete account' }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete account' }))
+  await waitFor(() => expect(onSignedOut).toHaveBeenCalled())
+  expect(deletes()).toBe(1)
+})
+
+test('the account: says so when it was not deleted', async () => {
+  fakeApi({ failing: { method: 'DELETE', status: 500 } })
+  const onSignedOut = vi.fn()
+  renderSettings(onSignedOut)
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete account' }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete account' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent("Your account wasn't deleted")
+  expect(onSignedOut).not.toHaveBeenCalled()
+})
+
 test('connected apps: Disconnect asks, then removes the app', async () => {
   const fetchMock = fakeApi()
   renderSettings()

@@ -1,0 +1,43 @@
+# The only part that is reachable from outside. Caddy gets the certificate by itself, and replaces X-Forwarded-For
+# with the address it sees, which the backend counts requests by.
+
+{
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$CEPI_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		# No other site may show CEPI inside its own: someone could be made to press Allow on /connect.
+		# Signing in from an invite link is a form that ends at Google.
+		Content-Security-Policy "default-src 'self'; img-src 'self' data: blob: https://*.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com; frame-ancestors 'none'"
+		X-Frame-Options DENY
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	# The API, and the MCP with the sign-in for it: the same paths as in vite.config.ts.
+	@backend path /api/* /mcp /authorize /token /register /revoke /.well-known/*
+	handle @backend {
+		reverse_proxy api:8000
+	}
+
+	# Their names change with their content.
+	handle /assets/* {
+		root * /srv
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		header Cache-Control no-cache
+		file_server
+	}
+}

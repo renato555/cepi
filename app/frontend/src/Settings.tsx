@@ -1,5 +1,7 @@
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useState } from 'react'
+import { Link } from 'react-router'
 import {
+  deleteAccount,
   disconnectApp,
   fetchConnectedApps,
   fetchHousehold,
@@ -16,6 +18,7 @@ import {
 } from './api'
 import ConfirmDialog from './ConfirmDialog'
 import ConnectAssistant from './ConnectAssistant'
+import { GroceriesContext } from './groceries-store'
 import InviteSomeone from './InviteSomeone'
 import { LANGUAGE_NAMES, LANGUAGES, setLanguage, useLanguage, type Language } from './language'
 import { useLeaveWarning } from './leave-warning'
@@ -81,6 +84,7 @@ export default function Settings({ onSignedOut }: { onSignedOut: () => void }) {
             <ConnectAssistant url={load.connected.mcp_url} command />
           </section>
           <Apps initial={load.connected.apps} />
+          <Account othersStay={load.othersRead} onDeleted={onSignedOut} />
         </>
       )}
       {leaving && <LeaveQuestion {...leaving} />}
@@ -279,6 +283,61 @@ function Apps({ initial }: { initial: ConnectedApp[] }) {
           onCancel={() => setAsking(null)}
         >
           <p>{settings.disconnectText}</p>
+        </ConfirmDialog>
+      )}
+    </section>
+  )
+}
+
+/** What CEPI keeps, and deleting it all. */
+function Account({ othersStay, onDeleted }: { othersStay: boolean; onDeleted: () => void }) {
+  const t = useTexts()
+  const { settings } = t
+  const groceries = useContext(GroceriesContext)
+  const [asking, setAsking] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<unknown>(null)
+
+  async function deleteIt() {
+    setBusy(true)
+    setProblem(null)
+    try {
+      await deleteAccount()
+      groceries?.forgetTicks()
+      // Not a page to come back to after signing in.
+      window.history.replaceState(null, '', '/')
+      onDeleted()
+    } catch (error) {
+      setProblem(error)
+      setBusy(false)
+      setAsking(false)
+    }
+  }
+
+  return (
+    <section aria-labelledby="account-heading">
+      <h2 id="account-heading">{settings.account}</h2>
+      <p>{settings.privacy((text) => <Link to="/privacy">{text}</Link>)}</p>
+      {problem !== null && (
+        <div role="alert" className="notice">
+          {settings.notDeleted(describeProblem(t, problem))}
+        </div>
+      )}
+      <button type="button" className="danger" onClick={() => setAsking(true)}>
+        {settings.deleteAccount}
+      </button>
+      {asking && (
+        <ConfirmDialog
+          title={settings.deleteTitle}
+          confirm={settings.deleteAccount}
+          cancel={t.cancel}
+          busy={busy}
+          onConfirm={() => void deleteIt()}
+          onCancel={() => setAsking(false)}
+        >
+          <p>{settings.deleteText}</p>
+          <p>{othersStay ? settings.deleteShared : settings.deleteAlone}</p>
+          <p>{settings.deleteAgain}</p>
         </ConfirmDialog>
       )}
     </section>

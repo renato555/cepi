@@ -2786,6 +2786,10 @@ summary {
   font-weight: 600;
 }
 
+.landing-end p a {
+  color: inherit;
+}
+
 .landing-end img {
   display: block;
   width: min(26rem, 75%);

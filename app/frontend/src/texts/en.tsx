@@ -532,6 +532,16 @@ export const en = {
     disconnectText: "It can't use your recipes, preferences and groceries any more, until you connect it again.",
     stillConnected: (app: string, why: string) => `${app} is still connected. ${why}`,
     appsHint: "Signing out of CEPI doesn't disconnect them.",
+    account: 'Your account',
+    privacy: (link: Wrap): ReactNode => <>What CEPI keeps about you is on the {link('privacy page')}.</>,
+    deleteAccount: 'Delete account',
+    deleteTitle: 'Delete your account?',
+    deleteText:
+      'This deletes your recipes with their photos and links, your preferences and the apps you connected. It can’t be undone. Copies of your recipes that others saved stay theirs.',
+    deleteAlone: 'Your groceries are deleted too.',
+    deleteShared: 'The groceries stay with the others in your household.',
+    deleteAgain: 'If someone invited you to CEPI, you need a new invite link to come back.',
+    notDeleted: (why: string) => `Your account wasn't deleted: ${why}`,
   },
 
   /** The empty Recipes page. */
@@ -562,6 +572,47 @@ export const en = {
         Then type {code('/mcp')} in Claude Code, choose {strong('cepi')} and sign in.
       </>
     ),
+  },
+
+  /** What CEPI keeps, in plain words: it has to be true of the code (`models.py` in the backend). */
+  privacy: {
+    page: 'Privacy',
+    lead: 'CEPI keeps what it needs to work, and nothing to follow you around: no ads, no analytics, and nothing is sold.',
+    parts: [
+      {
+        title: 'What CEPI keeps',
+        lines: [
+          'From Google, when you sign in: your name, email address, profile picture and Google’s ID for your account. CEPI never gets your password.',
+          'What you and your AI assistant save: recipes and photos, preferences, groceries and what was bought.',
+          'Who is in your household, invitations you sent, and which apps you connected and when they were last used.',
+          'It is there to run CEPI for you, for as long as you have an account.',
+        ],
+      },
+      {
+        title: 'Who sees it',
+        lines: [
+          'The people in your household see your name or email address, your picture, your recipes and the groceries. Their AI assistants can read your preferences too.',
+          'Whoever has a recipe’s link can read that recipe, until you turn the link off. Recipes made public are readable by everyone who uses CEPI.',
+          'An AI app you connect reads what it needs to help you. What happens to it there is up to that app and its privacy policy.',
+          'When you ask for a generated photo, the recipe goes to Google, which makes the picture. Your name doesn’t.',
+          'Whoever runs this CEPI can technically reach what is stored on its server.',
+        ],
+      },
+      {
+        title: 'In your browser',
+        lines: [
+          'Cookies that CEPI needs: one keeps you signed in for up to 30 days, one is there while you sign in, and one remembers your language.',
+          'Ticks on the groceries wait in your browser until they are sent.',
+          'Profile pictures are loaded from Google.',
+          'To stop abuse, CEPI counts sign-ins by internet address for up to an hour, in memory only. Error logs on the server may contain an address for a while.',
+        ],
+      },
+    ],
+    rights: 'Your data is yours',
+    rightsText:
+      'You can correct your recipes and preferences in the app, and delete your account with everything in it in Settings, at once. You can also ask for a copy of your data, and complain to your data protection authority.',
+    write: (email: ReactNode): ReactNode => <>For questions or a copy of your data, write to {email}.</>,
+    ask: 'For questions or a copy of your data, ask whoever runs this CEPI.',
   },
 
   connect: {

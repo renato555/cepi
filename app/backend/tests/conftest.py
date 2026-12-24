@@ -30,6 +30,7 @@ TEST_SETTINGS = {
     "SESSION_SECRET": "test-session-secret",
     "ALLOWED_EMAILS": "Ana@Example.com, ben@example.com",
     "RECIPE_PUBLISHERS": "ANA@example.com",
+    "CONTACT_EMAIL": "cepi@example.com",
     "GEMINI_API_KEY": "",
     "PHOTOS_PER_MONTH": "30",
 }

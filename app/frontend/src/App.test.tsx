@@ -95,6 +95,14 @@ test('signed out: shows the landing page with Sign in with Google', async () => 
   expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument()
 })
 
+test('signed out: the privacy page is open to visitors, from the home page', async () => {
+  fakeApi(null)
+  render(<App />)
+  fireEvent.click(await screen.findByRole('link', { name: 'Privacy' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Privacy' })).toBeInTheDocument()
+  expect(screen.getByText(/ask whoever runs this CEPI/)).toBeInTheDocument()
+})
+
 test('signed out after a refused sign-in: explains why and cleans the URL', async () => {
   window.history.replaceState(null, '', '/?auth_error=not_invited')
   fakeApi(null)

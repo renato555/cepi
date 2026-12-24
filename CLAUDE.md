@@ -42,7 +42,7 @@ publish, their own recipes, in the **Share** dialog. A public recipe never says 
 at once. An empty Recipes page says how to start with an AI assistant (`StartGuide.tsx`) and shows the newest few.
 
 **Visitors**, who aren't signed in, see only the home page, at every address, and signing in leads to that address.
-Only what someone sent them opens too: an invite link, and a recipe behind its link. Nothing leads them to a page they
+Only the privacy page opens too, and what someone sent them: an invite link, and a recipe behind its link. Nothing leads them to a page they
 can't open.
 
 People who cook together form a **household**: one sends the other an invite link from the Groceries page (see
@@ -62,6 +62,10 @@ invites to the household. Nobody joins a household without accepting there. Only
 someone who is signed in already and asks for the household's invitation; opening it doesn't. The token is after the `#` of
 `/invite#…`, so that it is never sent in an address, and goes on in request bodies; only its hash is stored, so a link
 can't be shown again. Whether a link was used, cancelled, too old or never there is not told.
+
+**Deleting an account** (`cepi_api/account.py`, in Settings) deletes the person and all that is theirs, at once. The
+household's groceries stay while someone else is in it. The privacy page (`Privacy.tsx`, its texts under `privacy`) says
+what CEPI keeps, who sees it and what is in the browser: a change to any of that changes the page too.
 
 **Languages:** the app is in English and Croatian. `users.language` says which for an account, a cookie for a
 visitor who chose, else the browser; the switch is in Settings and, as flags, at the top of the visitors' pages, and a new account gets the
@@ -184,6 +188,7 @@ cepi/
 ├── app/
 │   ├── backend/                    # FastAPI + SQLAlchemy + Alembic (uv project, package cepi_api)
 │   └── frontend/                   # Vite + React + TypeScript (npm)
+├── deploy/                         # Production: compose file, Caddyfile, README.md with the steps
 ├── docs/plans/                     # Epic plans (specs + tasks), one file per epic
 ├── store-mcps/                     # Store MCP servers (Konzum, Tommy)
 └── CLAUDE.md
@@ -223,6 +228,9 @@ cepi/
   must be named there, never `*`, which lets visitors make an address up; the outermost must replace the header or add
   the address it sees at the end. If visitors' addresses don't arrive, all would count as one; the backend logs a
   warning.
+- Production is three containers on one server (`deploy/README.md`): Caddy, the backend as one process, PostgreSQL.
+  Caddy sets the security headers: something loaded from another site has to be in its Content-Security-Policy. A new
+  path of the backend goes into the `Caddyfile` too, and a new setting into `compose.yaml` and `.env.example`.
 - Settings come from environment variables; in development from the generated `.dev/env`.
 - Models go in (or are imported from) `cepi_api/models.py`. Schema changes are Alembic migrations in
   `app/backend/migrations/versions/` (`uv run alembic revision --autogenerate -m "..."`).

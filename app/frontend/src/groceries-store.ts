@@ -167,6 +167,11 @@ export class GroceriesStore {
     }
   }
 
+  /** When the account is deleted: its ticks don't stay in this browser. */
+  forgetTicks() {
+    localStorage.removeItem(this.key)
+  }
+
   private set(change: Partial<State>) {
     const waiting = this.waiting()
     this.state = {

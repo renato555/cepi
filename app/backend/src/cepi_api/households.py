@@ -218,6 +218,18 @@ def remove_member(member_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Hou
     return _household(db, user)
 
 
+def leave_for_good(db: Session, user: User) -> None:
+    """Deletes the person, for `account`, and everything that hangs on them (not committed). Their
+    household goes with them when nobody else is in it."""
+    _lock(db, user)
+    household_id = user.household_id
+    alone = len(_members(db, household_id)) == 1
+    # Not `db.delete`, which would first load what the database deletes by itself.
+    db.execute(delete(User).where(User.id == user.id))
+    if alone:
+        db.execute(delete(Household).where(Household.id == household_id))
+
+
 # --- invitations for the user ---------------------------------------------------------------------
 
 

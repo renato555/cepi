@@ -15,6 +15,7 @@ import LanguageSwitch from './LanguageSwitch'
 import { UnsavedChanges } from './leave-warning'
 import LeaveQuestion from './LeaveQuestion'
 import { describeAuthError, describeProblem } from './problems'
+import Privacy from './Privacy'
 import { PublicRecipe } from './PublicRecipes'
 import RecipeDetail from './RecipeDetail'
 import { EditRecipe } from './RecipeForm'
@@ -97,7 +98,7 @@ function AuthError({ code }: { code: string | null }) {
 }
 
 /** Someone who isn't signed in sees only the home page, at any address, and signing in leads to that address. The
-    exceptions are links that someone sent them. */
+    exceptions are links that someone sent them, and the privacy page. */
 function Visitor({ authError }: { authError: string | null }) {
   const notice = <AuthError code={authError} />
   const [router] = useState(() =>
@@ -107,6 +108,7 @@ function Visitor({ authError }: { authError: string | null }) {
         children: [
           { path: '/shared/:token', element: <SharedRecipe notice={notice} /> },
           { path: '/invite', element: <InvitePage notice={notice} /> },
+          { path: '/privacy', element: <Privacy /> },
         ],
       },
       { element: <VisitorLayout home />, children: [{ path: '*', element: <Landing notice={notice} /> }] },
@@ -163,6 +165,7 @@ function SignedIn({ user, onSignOut, onSignedOut }: SignedInProps) {
           { path: '/groceries', element: <Groceries onSignedOut={onSignedOut} /> },
           { path: '/invite', element: <InvitePage onSignedOut={onSignedOut} /> },
           { path: '/settings', element: <Settings onSignedOut={onSignedOut} /> },
+          { path: '/privacy', element: <Privacy /> },
           { path: '/connect', element: <ConnectApp user={user} onSignedOut={onSignedOut} /> },
           { path: '*', element: <PageNotFound /> },
         ],

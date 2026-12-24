@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from starlette.routing import Route
 
 from cepi_api import (
+    account,
     auth,
     connected_apps,
     groceries,
@@ -38,6 +39,7 @@ sharing.keep_tokens_out_of_logs()
 
 app = FastAPI(title="CEPI API", lifespan=lifespan)
 app.include_router(auth.router)
+app.include_router(account.router)
 app.include_router(recipes.router)
 app.include_router(sharing.router)
 app.include_router(public.router)

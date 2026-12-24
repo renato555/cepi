@@ -515,6 +515,16 @@ export const hr: Texts = {
     disconnectText: 'Aplikacija više neće moći koristiti tvoje recepte, preferencije i namirnice dok je ponovno ne povežeš.',
     stillConnected: (app, why) => `${app} još uvijek ima pristup. ${why}`,
     appsHint: 'Odjava iz CEPI-ja ne prekida vezu s njima.',
+    account: 'Tvoj račun',
+    privacy: (link) => <>Što CEPI čuva o tebi piše na stranici {link('Privatnost')}.</>,
+    deleteAccount: 'Izbriši račun',
+    deleteTitle: 'Izbrisati račun?',
+    deleteText:
+      'Brišu se tvoji recepti s fotografijama i poveznicama, tvoje preferencije i veze s aplikacijama. To se ne može poništiti. Kopije tvojih recepata koje su drugi spremili ostaju njihove.',
+    deleteAlone: 'Brišu se i tvoje namirnice.',
+    deleteShared: 'Namirnice ostaju ostalima u kućanstvu.',
+    deleteAgain: 'Ako te u CEPI netko pozvao, za povratak ti treba nova pozivnica.',
+    notDeleted: (why) => `Račun nije izbrisan: ${why}`,
   },
 
   start: {
@@ -543,6 +553,46 @@ export const hr: Texts = {
         Zatim u njemu upiši {code('/mcp')}, odaberi {strong('cepi')} i prijavi se.
       </>
     ),
+  },
+
+  privacy: {
+    page: 'Privatnost',
+    lead: 'CEPI čuva ono što mu treba za rad i ne prati te: nema oglasa ni analitike i ništa se ne prodaje.',
+    parts: [
+      {
+        title: 'Što CEPI čuva',
+        lines: [
+          'Od Googlea, kad se prijaviš: tvoje ime, e-adresu, profilnu sliku i Googleovu oznaku tvog računa. CEPI nikad ne dobiva tvoju lozinku.',
+          'Ono što spremite ti i tvoj AI asistent: recepte i fotografije, preferencije, namirnice i što je kupljeno.',
+          'Tko je u tvom kućanstvu, pozivnice koje šalješ te koje aplikacije povežeš i kad su zadnji put korištene.',
+          'Sve to služi samo tome da CEPI radi za tebe, dok imaš račun.',
+        ],
+      },
+      {
+        title: 'Tko to vidi',
+        lines: [
+          'Ljudi u tvom kućanstvu vide tvoje ime ili e-adresu, sliku, recepte i namirnice. Njihovi AI asistenti mogu čitati i tvoje preferencije.',
+          'Tko ima poveznicu na recept, može ga čitati dok je ne isključiš. Javne recepte mogu čitati svi koji koriste CEPI.',
+          'AI aplikacija koju povežeš čita ono što joj treba da ti pomogne. Što se tamo s time događa, ovisi o toj aplikaciji i njezinim pravilima privatnosti.',
+          'Kad zatražiš generiranu fotografiju, recept se šalje Googleu, koji izrađuje sliku. Tvoje se ime ne šalje.',
+          'Tko vodi ovaj CEPI, tehnički može pristupiti onome što je na njegovom poslužitelju.',
+        ],
+      },
+      {
+        title: 'U tvom pregledniku',
+        lines: [
+          'Kolačići koji CEPI-ju trebaju: jedan čuva tvoju prijavu do 30 dana, jedan postoji samo tijekom prijave, a jedan pamti jezik.',
+          'Kvačice na namirnicama čekaju u pregledniku dok se ne pošalju.',
+          'Profilne slike učitavaju se s Googlea.',
+          'Radi zaštite od zlouporabe CEPI broji prijave po internetskoj adresi, najdulje sat vremena i samo u memoriji. Zapisi o greškama na poslužitelju mogu neko vrijeme sadržavati adresu.',
+        ],
+      },
+    ],
+    rights: 'Tvoji su podaci tvoji',
+    rightsText:
+      'Recepte i preferencije možeš ispraviti u aplikaciji, a račun sa svime u njemu odmah izbrisati u postavkama. Možeš zatražiti i kopiju svojih podataka te se obratiti tijelu za zaštitu podataka.',
+    write: (email) => <>Za pitanja ili kopiju svojih podataka piši na {email}.</>,
+    ask: 'Za pitanja ili kopiju svojih podataka obrati se onome tko vodi ovaj CEPI.',
   },
 
   connect: {

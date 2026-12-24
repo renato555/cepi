@@ -108,6 +108,12 @@ def _set_session_cookie(response: Response, token: str, settings: Settings) -> N
     )
 
 
+def forget_session(response: Response, settings: Settings) -> None:
+    response.delete_cookie(
+        SESSION_COOKIE, path="/", httponly=True, samesite="lax", secure=settings.cookies_secure
+    )
+
+
 def _clear_state_cookie(response: Response, settings: Settings) -> None:
     response.delete_cookie(
         STATE_COOKIE,
@@ -375,9 +381,7 @@ def logout(request: Request, db: DbSession, settings: AppSettings) -> Response:
         db.execute(delete(UserSession).where(UserSession.id == hash_token(token)))
         db.commit()
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
-    response.delete_cookie(
-        SESSION_COOKIE, path="/", httponly=True, samesite="lax", secure=settings.cookies_secure
-    )
+    forget_session(response, settings)
     return response
 
 

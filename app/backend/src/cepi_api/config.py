@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     allowed_emails: str = ""
     # Comma-separated emails of who may publish recipes (`public`). Empty means nobody.
     recipe_publishers: str = ""
+    # Whom to write to about one's data; the privacy page shows it to everyone.
+    contact_email: str = ""
     # Signs the short-lived OAuth `state` cookie.
     session_secret: str = ""
 

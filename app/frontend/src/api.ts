@@ -635,6 +635,14 @@ export async function answerApp(request: string, allow: boolean): Promise<string
   return ((await response.json()) as { url: string }).url
 }
 
+/** Whom to write to about one's data, or null when nobody said. For visitors too. */
+export const fetchContact = async () => (await load<{ email: string | null }>('/api/contact')).email
+
+/** Deletes the user's account and all that is theirs. */
+export async function deleteAccount(): Promise<void> {
+  await send('DELETE', '/api/me')
+}
+
 export async function signOut(): Promise<void> {
   const response = await reach('/api/auth/logout', { method: 'POST' })
   if (!response.ok) throw new ApiError(response.status)
