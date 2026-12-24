@@ -196,6 +196,13 @@ export const en = {
       orange: { name: 'Orange', dish: 'Salmon with orange and fennel' },
       pepper: { name: 'Pepper', dish: 'Stuffed peppers with mash' },
     },
+    film: {
+      title: 'CEPI in one minute',
+      play: 'Play with music',
+      /** For who can't see it. */
+      label:
+        'Film: someone says what they like, and their AI assistant suggests prawn tacos and saves the recipe. What it needs goes on the grocery list, next to what they always buy. They tick it off in the shop, or their assistant fills the shop’s cart, they check out and drive by to pick it up.',
+    },
     recipes: {
       title: 'Start with over 100 recipes',
       text: 'From quick breakfasts to weekend paella, each with a photo, calories and protein. Save the ones you like as your own and change them as you wish.',

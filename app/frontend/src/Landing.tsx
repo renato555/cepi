@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { signInUrl } from './api'
+import Film from './Film'
 import { writeAmounts } from './line'
 import { PUBLIC_DISHES, SAMPLE_DISHES, SAMPLE_GROCERIES } from './sample-dishes'
 import { useTexts } from './texts'
@@ -51,6 +52,8 @@ export default function Landing({ notice }: { notice?: ReactNode }) {
             <strong>{dishes[photo].dish}</strong> {t.minutes(minutes)}, {t.nutrientAmount('protein', String(protein))}
           </p>
         </section>
+
+        <Film />
 
         <section className="landing-recipes" aria-labelledby="recipes-heading">
           <div>

@@ -2848,6 +2848,39 @@ summary {
   clip-path: inset(50%);
 }
 
+.landing-film {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  /* The first row is as high as the button, so that nothing moves when it goes. */
+  grid-template-rows: minmax(3.6rem, auto);
+  align-items: center;
+  gap: 2rem;
+  max-width: 80rem;
+  margin: 0 auto;
+  padding: clamp(4.5rem, 9vw, 7rem) 5vw 0;
+}
+
+.landing-film h2 {
+  margin: 0;
+  font-size: clamp(2.1rem, 1.4rem + 2vw, 3.2rem);
+}
+
+.landing-film video {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: auto;
+  border-radius: var(--round);
+  background: var(--sunken);
+}
+
+.landing-film video:not([controls]) {
+  cursor: pointer;
+}
+
+.landing-film video:fullscreen {
+  border-radius: 0;
+}
+
 .landing-part {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3030,6 +3063,19 @@ summary {
 }
 
 @media (max-width: 40rem) {
+  /* The button is below the film, which stays where it is when the button goes. */
+  .landing-film {
+    grid-template: auto / minmax(0, 1fr);
+    gap: 1.25rem;
+  }
+
+  .landing-film .button {
+    order: 1;
+  }
+
+  .landing-film video {
+    border-radius: 1.25rem;
+  }
 
   .landing-list li {
     gap: 0.5rem;

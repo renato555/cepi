@@ -216,8 +216,8 @@ cepi/
   weekday (`tint.ts`), and all styles are in `index.css`, on the variables at its top. Menus, dialogs and dropdowns
   exist as components (`Menu.tsx`, `Modal.tsx`, `Combobox.tsx`); use those. A field that can suggest something is a
   `Combobox`, at once (`atOnce`) where that helps. Nothing is loaded from other sites but Google's profile
-  pictures, and the pictures in `public/art/` are of made-up dishes and of a few of CEPI's own public
-  recipes, whose names are in the texts: the one exception to keeping recipe content out of git.
+  pictures, and the pictures and the film in `public/art/` are of made-up dishes and of some of CEPI's own public
+  recipes, a few of whose names are in the texts: the one exception to keeping recipe content out of git.
 - Every text a person sees is in `app/frontend/src/texts/`, in `en.tsx` and `hr.tsx`, never in a component; a text
   missing in Croatian fails the build. Components take them with `useTexts()`. Croatian says "ti", uses one word per
   thing (listed at the top of `hr.tsx`), never inflects a name or value that is filled in, and doesn't assume
