@@ -201,7 +201,7 @@ export const hr: Texts = {
         'Film: netko kaže što voli, a AI asistent predloži tacose s kozicama i spremi recept. Što treba kupiti ide na popis, uz ono što se uvijek kupuje. U trgovini se stavljaju kvačice, ili asistent napuni košaricu trgovine, pa ostaje dovršiti narudžbu i autom doći po nju.',
     },
     recipes: {
-      title: 'Kreni od više od 100 recepata',
+      title: 'Kreni s više od 100 recepata',
       text: 'Od brzih doručaka do paelle za vikend, svaki s fotografijom, kalorijama i proteinima. Spremi one koji ti se sviđaju kao svoje i mijenjaj ih kako želiš.',
       dishes: {
         pancakes: 'Američke palačinke s mlaćenicom',
