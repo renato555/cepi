@@ -397,6 +397,8 @@ export const SECTIONS = [
   'drinks',
   'frozen',
   'household',
+  'personal care',
+  'baby and pets',
   'other',
 ] as const
 export type Section = (typeof SECTIONS)[number]

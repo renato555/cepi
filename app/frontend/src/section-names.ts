@@ -13,6 +13,8 @@ export const SECTION_NAMES: Record<Section, string> = {
   drinks: 'Drinks',
   frozen: 'Frozen',
   household: 'Household',
+  'personal care': 'Personal care',
+  'baby and pets': 'Baby and pets',
   other: 'Other',
 }
 
@@ -29,6 +31,8 @@ export const SHORT_SECTION_NAMES: Record<Section, string> = {
   drinks: 'Drinks',
   frozen: 'Frozen',
   household: 'Household',
+  'personal care': 'Personal care',
+  'baby and pets': 'Baby & pets',
   other: 'Other',
 }
 
@@ -44,5 +48,7 @@ export const SECTION_ICONS: Record<Section, IconName> = {
   drinks: 'glass',
   frozen: 'snow',
   household: 'spray',
+  'personal care': 'pump',
+  'baby and pets': 'paw',
   other: 'groceries',
 }

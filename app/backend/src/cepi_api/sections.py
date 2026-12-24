@@ -18,6 +18,8 @@ Section = Literal[
     "drinks",
     "frozen",
     "household",
+    "personal care",
+    "baby and pets",
     "other",
 ]
 # In the order of a walk through the shop.
@@ -91,8 +93,20 @@ _ITEMS: dict[Section, str] = {
     "frozen": "ice, ice cream, ice cube",
     "household": """
         aluminium foil, baking paper, battery, bin bag, cling film, detergent, dish soap, dishwasher
-        tablet, kitchen roll, laundry detergent, light bulb, napkin, paper towel, parchment paper,
-        shampoo, shower gel, soap, sponge, tissue, toilet paper, toothbrush, toothpaste, trash bag
+        tablet, fabric conditioner, kitchen roll, laundry detergent, laundry soap, light bulb,
+        napkin, paper towel, parchment paper, sponge, tissue, toilet paper, trash bag
+    """,
+    "personal care": """
+        body lotion, body wash, conditioner, cotton bud, cotton pad, cotton swab, dental floss,
+        deodorant, face cream, face wash, floss, hair dye, hair gel, hairspray, hand cream, hand
+        wash, lip balm, mouthwash, panty liner, razor, razor blade, sanitary pad, sanitary towel,
+        shampoo, shaving cream, shaving foam, shaving gel, shower gel, soap, sun cream, sunscreen,
+        tampon, toothbrush, toothpaste, wet wipe
+    """,
+    "baby and pets": """
+        baby cereal, baby cream, baby food, baby formula, baby milk, baby oil, baby shampoo, baby
+        wipe, bird food, bird seed, cat food, diaper, dog food, fish food, infant formula, kitten
+        food, nappy, nappy cream, pet food, puppy food
     """,
 }
 # What an item starts with decides before its ending does.
@@ -103,6 +117,8 @@ _BEGINNINGS: dict[str, Section] = {
     "pickled": "tins and jars",
     "dried": "oils, sauces and spices",
     "ground": "oils, sauces and spices",
+    "cat": "baby and pets",
+    "dog": "baby and pets",
 }
 _EXCEPTIONS: dict[str, Section] = {
     "lemon juice": "produce",
