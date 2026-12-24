@@ -6,10 +6,13 @@ routes use, and `RecipeContent` tells Claude how a recipe is written. See docs/p
 and docs/plans/simplify.md.
 """
 
+import base64
 import uuid
+from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
+from mcp.server.apps import Apps
 from mcp.server.auth.handlers.metadata import MetadataHandler
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.routes import build_metadata, cors_middleware
@@ -17,7 +20,7 @@ from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, Re
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp.types import ToolAnnotations
+from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
@@ -52,6 +55,7 @@ from cepi_api.models import Recipe, RecipeImage, RecipeIngredient, User
 from cepi_api.nutrition import Nutrition
 from cepi_api.oauth import SCOPE, OAuthProvider, mcp_url
 from cepi_api.people import member_name
+from cepi_api.photos import SMALL_TYPE, small_photo
 from cepi_api.preferences import (
     PreferencesText,
     read_members_preferences,
@@ -83,6 +87,8 @@ home: ask what needs using up, and favour that.
 how they shop and cook. Don't ask what they answer, and follow them over the advice here. When \
 you learn something that lasts, not a wish for today, offer to remember it, best once the meal \
 is settled (update_preferences after a yes). The household reads them: nothing private there.
+- When you suggest saved recipes or they want to see some, call show_recipes with the ones that \
+fit: the app shows cards with photos, so don't list the same again.
 - For several meals at once, ask in one go only what is still open: how many, who eats, how much \
 time, what they feel like. Propose them with links to saved recipes, and use the same ingredients \
 in several so that there is less to buy. CEPI keeps no meal plan: what lasts is the groceries.
@@ -485,6 +491,97 @@ def get_recipe(id: RecipeId) -> str:
         )
 
 
+MAX_CARDS = 8
+# Characters of all photos in one answer. Claude shows no cards when a tool's whole answer has more
+# than about 150,000.
+MAX_CARD_PHOTOS = 100_000
+
+
+class ShownRecipe(BaseModel):
+    title: str
+    owner: str | None
+    total_minutes: int
+    # Per serving, unless it is outdated.
+    calories: float | None
+    protein: float | None
+    url: str
+    # A data: address. Only the cards get it, never the model.
+    photo: str | None = None
+
+
+class ShownRecipes(BaseModel):
+    recipes: list[ShownRecipe]
+
+
+def _card_photo(photo: bytes, max_length: int) -> str | None:
+    start = f"data:{SMALL_TYPE};base64,"
+    small = small_photo(photo, (max_length - len(start)) // 4 * 3)
+    return small and start + base64.b64encode(small).decode()
+
+
+def show_recipes(
+    ids: Annotated[
+        list[str],
+        Field(
+            description="The recipes' ids, from search_recipes, in the order to show them.",
+            min_length=1,
+            max_length=MAX_CARDS,
+        ),
+    ],
+) -> CallToolResult:
+    """Show saved recipes to the person as cards in the conversation, with the photo, the time, the
+    protein and a link to the recipe's page: when they want to see their recipes, or for those you
+    suggest. Not for looking something up; search_recipes and get_recipe do that. An app that can't
+    show cards shows nothing, so when the person doesn't see them, give the titles with the links
+    from the answer."""
+    wanted = list(dict.fromkeys(_parse_id(id) for id in ids))
+    with new_session() as db:
+        user = _user(db)
+        language = user.language
+        found = {
+            recipe.id: (recipe, owner)
+            for recipe, owner in db.execute(
+                select(Recipe, User)
+                .join(User, User.id == Recipe.owner_id)
+                .where(Recipe.id.in_(wanted), can_read(user.id))
+            )
+        }
+        if len(found) < len(wanted):
+            raise _not_found()
+        shown = []
+        for recipe, owner in (found[id] for id in wanted):
+            nutrition = None if recipe.nutrition_outdated else nutrition_of(recipe)
+            shown.append(
+                ShownRecipe(
+                    title=recipe.title,
+                    owner=None if owner.id == user.id else member_name(owner),
+                    total_minutes=recipe.prep_minutes + recipe.cook_minutes,
+                    calories=nutrition and nutrition.calories,
+                    protein=nutrition and nutrition.protein,
+                    url=_url(recipe),
+                )
+            )
+        photos = {
+            id: data
+            for id, data in db.execute(
+                select(RecipeImage.recipe_id, RecipeImage.data).where(
+                    RecipeImage.recipe_id.in_(wanted)
+                )
+            )
+        }
+    text = _json(ShownRecipes(recipes=shown))
+    for id, card in zip(wanted, shown, strict=True):
+        if id in photos:
+            card.photo = _card_photo(photos[id], min(40_000, MAX_CARD_PHOTOS // len(wanted)))
+    cards = {
+        "language": language,
+        "recipes": [card.model_dump(mode="json", exclude_none=True) for card in shown],
+    }
+    return CallToolResult(
+        content=[TextContent(type="text", text=text)], _meta={"cepi/cards": cards}
+    )
+
+
 def create_recipe(recipe: RecipeContent) -> str:
     """Save a new recipe, when the person asked to keep it. Returns its id, version and the link to
     its page. To change a saved recipe, use update_recipe instead."""
@@ -800,6 +897,28 @@ TOOLS = (
     (update_groceries, "Change the groceries", REPLACES),
 )
 
+CARDS_URI = "ui://cepi/recipe-cards.html"
+
+
+def _cards() -> Apps:
+    """`show_recipes` and the page that an AI app shows its answer in (MCP Apps)."""
+    apps = Apps()
+    apps.tool(
+        resource_uri=CARDS_URI,
+        title="Show recipes",
+        annotations=READS,
+        structured_output=False,
+    )(show_recipes)
+    apps.add_html_resource(
+        CARDS_URI,
+        (Path(__file__).parent / "recipe_cards.html").read_text("utf-8"),
+        name="recipe-cards",
+        title="Recipe cards",
+        prefers_border=False,
+    )
+    return apps
+
+
 # Everything the MCP answers on CEPI's address. `vite.config.ts` passes the same paths on.
 PATHS = ("/mcp", "/authorize", "/token", "/register", "/revoke", "/.well-known/{document:path}")
 
@@ -824,6 +943,7 @@ def create_mcp_app(settings: Settings) -> Starlette:
         website_url=origin,
         auth=auth,
         auth_server_provider=OAuthProvider(settings),
+        extensions=[_cards()],
         log_level=None,  # logging stays as the backend has it
     )
     for function, title, annotations in TOOLS:

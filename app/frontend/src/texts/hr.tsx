@@ -590,7 +590,7 @@ export const hr: Texts = {
         lines: [
           'Ljudi u tvom kućanstvu vide tvoje ime ili e-adresu, sliku, recepte i namirnice. Njihovi AI asistenti mogu čitati i tvoje preferencije.',
           'Tko ima poveznicu na recept, može ga čitati dok je ne isključiš.',
-          'AI aplikacija koju povežeš čita ono što joj treba da ti pomogne. Što se tamo s time događa, ovisi o toj aplikaciji i njezinim pravilima privatnosti.',
+          'AI aplikacija koju povežeš čita ono što joj treba da ti pomogne, a kad prikazuje tvoje recepte, dobiva i male kopije fotografija. Što se tamo s time događa, ovisi o toj aplikaciji i njezinim pravilima privatnosti.',
           'Kad zatražiš generiranu fotografiju, recept se šalje Googleu, koji izrađuje sliku. Tvoje se ime ne šalje.',
           'Tko vodi ovaj CEPI, tehnički može pristupiti onome što je na njegovom poslužitelju.',
         ],

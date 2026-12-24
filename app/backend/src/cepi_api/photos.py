@@ -134,3 +134,29 @@ def _prepare(file: IO[bytes]) -> bytes:
     out = io.BytesIO()
     image.save(out, "JPEG", quality=JPEG_QUALITY, optimize=True, progressive=True)
     return out.getvalue()
+
+
+# Sizes and qualities of a small photo, best first.
+_SMALL = ((480, 78), (480, 60), (400, 60), (320, 60), (320, 40), (240, 40), (160, 30))
+SMALL_TYPE = "image/webp"
+
+
+def small_photo(photo: bytes, max_bytes: int) -> bytes | None:
+    """A stored photo as the best small WebP that fits, or None when it can't be made now."""
+    try:
+        return _worker.submit(_small, photo, max_bytes).result(timeout=MAX_WAIT_SECONDS)
+    except Exception:  # damaged, or CEPI is busy with other photos: there is just no picture
+        return None
+
+
+def _small(photo: bytes, max_bytes: int) -> bytes | None:
+    image = Image.open(io.BytesIO(photo))
+    image.draft("RGB", (_SMALL[0][0], _SMALL[0][0]))
+    image = image.convert("RGB")
+    for side, quality in _SMALL:
+        image.thumbnail((side, side), Image.Resampling.LANCZOS)  # never makes it larger
+        out = io.BytesIO()
+        image.save(out, "WEBP", quality=quality)
+        if out.tell() <= max_bytes:
+            return out.getvalue()
+    return None

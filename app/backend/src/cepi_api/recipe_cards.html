@@ -1,0 +1,204 @@
+<!doctype html>
+<!-- Recipes as cards in a conversation: what `show_recipes` of the MCP looks like in an AI app that shows MCP Apps
+     (https://modelcontextprotocol.io/extensions/apps). It runs in the app's sandbox, on its own: nothing is loaded, the
+     photos come with the answer, and colours and type are the app's. Its few texts are here because this page
+     isn't part of the frontend. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CEPI</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --ink: var(--color-text-primary, light-dark(#22201c, #f5f1ea));
+    --muted: var(--color-text-secondary, light-dark(#625b50, #b9b1a5));
+    --line: var(--color-border-tertiary, light-dark(#22201c1f, #f5f1ea26));
+    --surface: var(--color-background-primary, light-dark(#ffffff, #24211d));
+    font: 400 15px/1.4 var(--font-sans, system-ui, sans-serif);
+    color: var(--ink);
+    background: transparent;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  [hidden] { display: none !important; }
+  a { color: inherit; text-decoration: none; border-radius: 22px; outline-offset: -2px; }
+  a:focus-visible, button:focus-visible { outline: 2px solid var(--color-ring-primary, currentColor); }
+  h2 { margin: 0; font-size: 1em; font-weight: 700; line-height: 1.25; letter-spacing: -.015em; overflow-wrap: anywhere; }
+  p { margin: .3em 0 0; color: var(--muted); font-size: 14px; }
+  .open { color: var(--ink); font-weight: 600; }
+  a:hover .open { text-decoration: underline; text-underline-offset: .2em; }
+  .photo { display: grid; place-items: center; overflow: hidden; background: #efcb73; color: #3b2700; }
+  .photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .photo svg { width: 64px; height: 64px; stroke-width: 1.2; }
+
+  .one { display: flex; align-items: center; gap: 18px; padding: 10px; }
+  .one .photo { flex: none; width: clamp(96px, 32vw, 136px); aspect-ratio: 1; border-radius: 20px; }
+  .one h2 { font-size: 20px; }
+
+  .row { position: relative; }
+  .cards { display: flex; gap: 12px; margin: 0; padding: 2px 2px 8px; list-style: none; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; }
+  .cards::-webkit-scrollbar { display: none; }
+  .cards li { flex: none; width: min(208px, 62vw); scroll-snap-align: start; }
+  .cards a { display: flex; flex-direction: column; height: 100%; padding-bottom: 14px; border: 1px solid var(--line); background: var(--surface); }
+  .cards .photo { aspect-ratio: 4 / 3; border-radius: 21px 21px 14px 14px; }
+  .cards h2 { margin: 12px 14px 0; font-size: 16px; }
+  .cards h2 { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+  .cards p { margin-inline: 14px; }
+  .cards .open { margin-top: auto; padding-top: 10px; }
+  .step { position: absolute; top: 58px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--ink); cursor: pointer; }
+  .step svg { width: 20px; height: 20px; }
+  @media (hover: none) { .step { display: none; } } /* there people swipe */
+  .back { left: 8px; }
+  .on { right: 8px; }
+</style>
+</head>
+<body>
+<main id="recipes"></main>
+<script>
+  const TEXTS = {
+    en: { open: 'Open in CEPI', protein: 'g protein', hours: 'hr', back: 'Previous recipes', on: 'More recipes' },
+    hr: { open: 'Otvori u CEPI-ju', protein: 'g proteina', hours: 'h', back: 'Prethodni recepti', on: 'Još recepata' },
+  }
+  const PLATE = '<circle cx="12" cy="12" r="5.2"/><circle cx="12" cy="12" r="2.6"/><path d="M3 5v4a1.4 1.4 0 0 0 2.8 0V5M4.4 5v14M20.6 19V5c-1.6.8-2 3.2-2 5.5 0 1.5.6 2.5 2 2.5"/>'
+  const root = document.getElementById('recipes')
+
+  // --- the AI app around this page: JSON-RPC over postMessage ---
+  let calls = 0
+  const waiting = new Map()
+  const send = (message) => window.parent.postMessage({ jsonrpc: '2.0', ...message }, '*')
+  const ask = (method, params) =>
+    new Promise((resolve, reject) => {
+      waiting.set(++calls, { resolve, reject })
+      send({ id: calls, method, params })
+    })
+  window.addEventListener('message', ({ source, data }) => {
+    if (source !== window.parent || data?.jsonrpc !== '2.0') return
+    if (data.method === undefined) {
+      const call = waiting.get(data.id)
+      waiting.delete(data.id)
+      if (data.error) call?.reject(data.error)
+      else call?.resolve(data.result)
+    } else if (data.id !== undefined) send({ id: data.id, result: {} }) // a ping, or that it is over
+    else if (data.method === 'ui/notifications/tool-result') show(data.params)
+    else if (data.method === 'ui/notifications/host-context-changed') dress(data.params)
+  })
+
+  /** The app's own colours and type. */
+  function dress(context) {
+    const page = document.documentElement
+    if (context?.theme) page.style.colorScheme = context.theme
+    for (const [name, value] of Object.entries(context?.styles?.variables ?? {})) {
+      if (name.startsWith('--') && value) page.style.setProperty(name, value)
+    }
+    const fonts = context?.styles?.css?.fonts
+    if (fonts) {
+      const style = document.getElementById('fonts') ?? document.head.appendChild(document.createElement('style'))
+      style.id = 'fonts'
+      style.textContent = fonts
+    }
+  }
+
+  // --- the cards ---
+  function element(name, className, ...inside) {
+    const made = document.createElement(name)
+    if (className) made.className = className
+    made.append(...inside)
+    return made
+  }
+  function icon(paths) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    for (const [name, value] of Object.entries({ viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round', 'aria-hidden': true })) svg.setAttribute(name, value)
+    svg.innerHTML = paths
+    return svg
+  }
+  function minutes(total, texts) {
+    const hours = Math.floor(total / 60)
+    const rest = total % 60
+    return [hours && `${hours} ${texts.hours}`, (rest || !hours) && `${rest} min`].filter(Boolean).join(' ')
+  }
+  function card(recipe, texts) {
+    const photo = element('div', 'photo')
+    if (recipe.photo) {
+      const image = element('img')
+      image.alt = ''
+      image.src = recipe.photo
+      photo.append(image)
+    } else photo.append(icon(PLATE))
+    const facts = [minutes(recipe.total_minutes, texts), recipe.protein != null && `${Math.round(recipe.protein)} ${texts.protein}`]
+    const words = [element('h2', '', recipe.title), element('p', '', facts.filter(Boolean).join(', '))]
+    if (recipe.owner) words.push(element('p', '', recipe.owner))
+    words.push(element('p', 'open', texts.open))
+    const link = element('a')
+    link.href = recipe.url
+    link.target = '_blank'
+    link.rel = 'noopener'
+    link.addEventListener('click', (event) => {
+      event.preventDefault()
+      ask('ui/open-link', { url: recipe.url }).catch(() => window.open(recipe.url, '_blank', 'noopener'))
+    })
+    return { link, photo, words }
+  }
+  function show(result) {
+    let answer = result?._meta?.['cepi/cards']
+    if (!answer) {
+      // An app that keeps that part to itself: the same without photos, from what the assistant reads.
+      try {
+        answer = JSON.parse(result.content.find((part) => part.type === 'text').text)
+      } catch {
+        return // it failed, and the assistant says why
+      }
+    }
+    const texts = TEXTS[answer.language] ?? TEXTS.en
+    document.documentElement.lang = answer.language ?? 'en'
+    const cards = (answer.recipes ?? []).map((recipe) => card(recipe, texts))
+    if (cards.length === 1) {
+      const [{ link, photo, words }] = cards
+      link.className = 'one'
+      link.append(photo, element('div', '', ...words))
+      root.replaceChildren(link)
+      return
+    }
+    const list = element('ul', 'cards')
+    for (const { link, photo, words } of cards) {
+      link.append(photo, ...words)
+      list.append(element('li', '', link))
+    }
+    const steps = [['back', -1, 'm14 6-6 6 6 6'], ['on', 1, 'm10 6 6 6-6 6']].map(([name, way, path]) => {
+      const button = element('button', `step ${name}`, icon(`<path d="${path}"/>`))
+      button.type = 'button'
+      button.setAttribute('aria-label', texts[name])
+      button.addEventListener('click', () => list.scrollBy({ left: way * list.clientWidth * 0.8, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }))
+      return button
+    })
+    const update = () => {
+      steps[0].hidden = list.scrollLeft < 8
+      steps[1].hidden = list.scrollLeft + list.clientWidth > list.scrollWidth - 8
+    }
+    list.addEventListener('scroll', update, { passive: true })
+    new ResizeObserver(update).observe(list)
+    root.replaceChildren(element('div', 'row', list, ...steps))
+    update()
+  }
+
+  // --- hello ---
+  ask('ui/initialize', {
+    protocolVersion: '2026-01-26',
+    appInfo: { name: 'cepi-recipes', version: '1.0.0' },
+    appCapabilities: { availableDisplayModes: ['inline'] },
+  }).then((host) => {
+    dress(host?.hostContext)
+    send({ method: 'ui/notifications/initialized', params: {} })
+    let last = 0
+    const size = () => {
+      const height = Math.ceil(root.getBoundingClientRect().height)
+      if (!height || height === last) return
+      last = height
+      send({ method: 'ui/notifications/size-changed', params: { height } })
+    }
+    new ResizeObserver(size).observe(root)
+    size()
+  })
+</script>
+</body>
+</html>

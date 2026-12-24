@@ -102,16 +102,21 @@ page filters by one meal and by Quick (at most 20 min), Light (at most 450 kcal)
 which follow from the recipe's numbers and are not saved: `app/frontend/src/recipe-filters.ts` has the limits. The
 filters are in the address. Recipes that lack what a filter asks about are left out and counted in a line.
 
-**The CEPI MCP** (server name `cepi`) has 8 tools. `get_overview` reads what a suggestion needs in one call:
+**The CEPI MCP** (server name `cepi`) has 9 tools. `get_overview` reads what a suggestion needs in one call:
 everyone's preferences and the groceries, what is usual included. The others find, read, add and change recipes
 (`search_recipes` filters by words, time, meal, calories, protein and what is missing; `update_recipe` changes only
-the parts that are sent, meals and nutrition included) and start generated photos; change the person's preferences,
+the parts that are sent, meals and nutrition included), show them and start generated photos; change the person's preferences,
 one markdown text that the app's Settings page edits too; and change the household's groceries. It can't delete or
 share recipes. It also reads the recipes and preferences of the other members of the person's household, and says
 whose they are, but can't change them. What it tells Claude at the start (`_INSTRUCTIONS` in
 `cepi_api/mcp_server.py`) is cut off at 4,096 characters. Create or change something only when the user asked for
 it, then give the link. The MCP's address and links to how AI apps add it are on the Settings page (click your name in
 the app). Without it a recipe agreed in a conversation stays there.
+
+`show_recipes` puts up to 8 recipes into the conversation as cards with their photos, in AI apps that support MCP Apps;
+others get the text. The cards are one page that stands on its own, `cepi_api/recipe_cards.html`, texts included. The
+photos are small copies in the answer's `_meta`, which the model doesn't get, and must stay within `MAX_CARD_PHOTOS`:
+Claude shows no cards when an answer is too long.
 
 Recipe content (titles, ingredient lines, photos), preferences, what is in the groceries, the email addresses
 households invite, and the tokens of share and invite links never go into git or logs.
@@ -218,7 +223,8 @@ cepi/
   `Combobox`, at once (`atOnce`) where that helps. Nothing is loaded from other sites but Google's profile
   pictures, and the pictures and the film in `public/art/` are of made-up dishes and of some of CEPI's own public
   recipes, a few of whose names are in the texts: the one exception to keeping recipe content out of git.
-- Every text a person sees is in `app/frontend/src/texts/`, in `en.tsx` and `hr.tsx`, never in a component; a text
+- Every text a person sees is in `app/frontend/src/texts/`, in `en.tsx` and `hr.tsx`, never in a component (but for the
+  MCP's recipe cards); a text
   missing in Croatian fails the build. Components take them with `useTexts()`. Croatian says "ti", uses one word per
   thing (listed at the top of `hr.tsx`), never inflects a name or value that is filled in, and doesn't assume
   anyone's gender. The backend sends no texts for people: a refusal is a code with values (`cepi_api/refusals.py`),

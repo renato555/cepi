@@ -1,7 +1,10 @@
 """The MCP's tools, called over HTTP with a connected app's token."""
 
+import base64
+import io
 import json
 import logging
+import re
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
@@ -11,11 +14,13 @@ from helpers import (
     FakeImageModel,
     call_mcp,
     connect,
+    image_file,
     live_together,
     make_recipe,
     move_out,
     signed_in_client,
 )
+from PIL import Image
 from sqlalchemy import func, select
 
 from cepi_api import db, mcp_server
@@ -126,13 +131,14 @@ def test_these_are_all_the_tools_and_none_deletes_or_shares_a_recipe(
         "get_overview",
         "search_recipes",
         "get_recipe",
+        "show_recipes",
         "create_recipe",
         "update_recipe",
         "update_preferences",
         "update_groceries",
     }  # and generate_photo, with a key
     read_only = {name for name, tool in tools.items() if tool["annotations"]["readOnlyHint"]}
-    assert read_only == {"get_overview", "search_recipes", "get_recipe"}
+    assert read_only == {"get_overview", "search_recipes", "get_recipe", "show_recipes"}
 
     # How to write a recipe comes from the one definition of it.
     content = tools["create_recipe"]["inputSchema"]["$defs"]
@@ -373,6 +379,78 @@ def test_someone_elses_recipe_looks_like_a_missing_one(web, ana, ben, claude: Cl
     }
     assert len(answers) == 1
     assert Claude(web, ben)("get_recipe", id=str(theirs.id))["recipe"]["title"] == "Secret Soup"
+
+
+# --- recipes as cards -----------------------------------------------------------------------------
+
+
+def noisy_photo() -> bytes:
+    """As hard to make small as a photo can be."""
+    out = io.BytesIO()
+    Image.effect_noise((1600, 1200), 90).convert("RGB").save(out, "JPEG", progressive=True)
+    return out.getvalue()
+
+
+def show(claude: Claude, *recipes: Recipe) -> dict:
+    params = {"name": "show_recipes", "arguments": {"ids": [str(recipe.id) for recipe in recipes]}}
+    return call_mcp(claude.web, claude.token, "tools/call", params).json()["result"]
+
+
+def test_the_page_of_the_cards_belongs_to_the_tool(web: TestClient, claude: Claude) -> None:
+    tools = tools_of(web, claude)
+    uri = tools["show_recipes"]["_meta"]["ui"]["resourceUri"]
+    assert [name for name, tool in tools.items() if "_meta" in tool] == ["show_recipes"]
+    [page] = call_mcp(web, claude.token, "resources/read", {"uri": uri}).json()["result"][
+        "contents"
+    ]
+    assert page["mimeType"] == "text/html;profile=mcp-app"
+    assert "ui/initialize" in page["text"]
+    # The sandbox loads nothing from elsewhere.
+    assert not re.search(r'(src|href)="|@import|url\(', page["text"])
+
+
+def test_only_the_cards_get_the_photos(ana: User, claude: Claude) -> None:
+    ana_soup = make_recipe(
+        ana, "soup", photo=("image/jpeg", image_file("JPEG")), nutrition={**PER_SERVING}
+    )
+    stew = make_recipe(ana, "stew")
+    result = show(claude, stew, ana_soup, stew)
+    [text] = result["content"]
+    read = json.loads(text["text"])["recipes"]
+    assert [recipe["title"] for recipe in read] == ["Stew", "Soup"]  # as asked, each once
+    assert "data:" not in text["text"]
+
+    cards = result["_meta"]["cepi/cards"]
+    assert cards["language"] == "en"
+    photo = cards["recipes"][1].pop("photo")
+    assert cards["recipes"] == read
+    assert (read[1]["protein"], read[1]["total_minutes"]) == (31.5, 75)
+    small = Image.open(io.BytesIO(base64.b64decode(photo.removeprefix("data:image/webp;base64,"))))
+    assert (small.format, small.size) == ("WEBP", (40, 30))
+
+
+def test_the_fullest_cards_fit_in_what_claude_shows(ana: User, claude: Claude) -> None:
+    photo = ("image/jpeg", noisy_photo())
+    recipes = [make_recipe(ana, f"dish-{n}", title="W" * 200, photo=photo) for n in range(8)]
+    result = show(claude, *recipes)
+    assert all("photo" in card for card in result["_meta"]["cepi/cards"]["recipes"])
+    assert len(json.dumps(result)) < 150_000
+    assert "at most 8" in claude.fails("show_recipes", ids=[str(recipes[0].id)] * 9)
+    assert "at least 1" in claude.fails("show_recipes", ids=[])
+
+
+def test_a_broken_photo_only_leaves_out_the_picture(ana: User, claude: Claude) -> None:
+    result = show(claude, make_recipe(ana, "soup", photo=("image/jpeg", b"nothing")))
+    assert "photo" not in result["_meta"]["cepi/cards"]["recipes"][0]
+
+
+def test_cards_show_only_what_the_person_can_read(web, ana, ben, claude: Claude) -> None:
+    mine, theirs = make_recipe(ana, "soup"), make_recipe(ben, "secret-stew")
+    for ids in ([str(theirs.id)], [str(mine.id), str(theirs.id)], ["nonsense"]):
+        assert "no recipe with this id" in claude.fails("show_recipes", ids=ids)
+    live_together(ana, ben)
+    [card] = claude("show_recipes", ids=[str(theirs.id)])["recipes"]
+    assert card["title"] == "Secret Stew" and card["owner"]
 
 
 # --- nutrition ------------------------------------------------------------------------------------

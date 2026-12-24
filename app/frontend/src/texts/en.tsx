@@ -613,7 +613,7 @@ export const en = {
         lines: [
           'The people in your household see your name or email address, your picture, your recipes and the groceries. Their AI assistants can read your preferences too.',
           'Whoever has a recipe’s link can read that recipe, until you turn the link off.',
-          'An AI app you connect reads what it needs to help you. What happens to it there is up to that app and its privacy policy.',
+          'An AI app you connect reads what it needs to help you, and gets small copies of the photos when it shows your recipes. What happens to it there is up to that app and its privacy policy.',
           'When you ask for a generated photo, the recipe goes to Google, which makes the picture. Your name doesn’t.',
           'Whoever runs this CEPI can technically reach what is stored on its server.',
         ],
