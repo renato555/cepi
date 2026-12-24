@@ -51,6 +51,21 @@ docker exec cepi-postgres pg_dump -U cepi -Fc --no-owner cepi_main | docker --co
 docker --context cepi compose -f deploy/compose.yaml up -d --wait
 ```
 
+## Public recipes
+
+They are in the database, in English and Croatian. Export them, change or add dishes in the file, and import it again;
+dishes that aren't in the file stay as they are. Keep the file out of git (`.dev/` is).
+
+```bash
+docker --context cepi compose -f deploy/compose.yaml exec -T api python -m cepi_api.collection export > .dev/public-recipes.json
+```
+
+```bash
+docker --context cepi compose -f deploy/compose.yaml exec -T api python -m cepi_api.collection import < .dev/public-recipes.json
+```
+
+`remove <key>` instead of `import` takes a dish out for good.
+
 ## Look after it
 
 - Logs: `docker --context cepi compose -f deploy/compose.yaml logs -f api`. There is no log of requests. A warning that

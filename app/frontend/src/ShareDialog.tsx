@@ -1,14 +1,5 @@
 import { useEffect, useState } from 'react'
-import {
-  fetchSharing,
-  publish,
-  SignedOutError,
-  turnLinkOff,
-  turnLinkOn,
-  unpublish,
-  type RecipeDetail,
-  type Sharing,
-} from './api'
+import { fetchSharing, SignedOutError, turnLinkOff, turnLinkOn, type RecipeDetail, type Sharing } from './api'
 import Copyable from './Copyable'
 import Modal from './Modal'
 import { describeProblem } from './problems'
@@ -79,20 +70,6 @@ export default function ShareDialog({ recipe, onClose, onSignedOut }: Props) {
             {t.share.create}
           </button>
         </>
-      )}
-      {sharing && sharing.public !== null && (
-        <label className="check share-public">
-          <input
-            type="checkbox"
-            checked={sharing.public}
-            disabled={busy}
-            onChange={({ target }) => void run(() => (target.checked ? publish : unpublish)(recipe.id))}
-          />
-          <span>
-            {t.share.public}
-            <span className="hint"> {t.share.publicText}</span>
-          </span>
-        </label>
       )}
       <div className="dialog-actions">
         <button type="button" onClick={onClose}>

@@ -3,7 +3,6 @@ import { Link, useNavigationType, useSearchParams } from 'react-router'
 import { MEAL_LABELS, type PublicCard, type RecipeCard } from './api'
 import type { CameFrom } from './came-from'
 import Icon from './Icon'
-import { useLanguage } from './language'
 import { plain } from './names'
 import { writeNutrition } from './nutrition'
 import {
@@ -161,7 +160,6 @@ type CardProps = {
 
 export function Card({ recipe, to, from, onOpen }: CardProps) {
   const t = useTexts()
-  const language = useLanguage()
   return (
     <article className="recipe-card">
       <div className="card-photo tinted" style={tintStyle(recipeTint(recipe.title))}>
@@ -186,10 +184,6 @@ export function Card({ recipe, to, from, onOpen }: CardProps) {
           </Link>
         </h2>
         {recipe.mine === false && <p className="recipe-owner">{t.gallery.from(recipe.owner_name ?? '')}</p>}
-        {/* Among the public ones, where they are for everyone. */}
-        {recipe.mine === undefined && recipe.language !== language && (
-          <p className="recipe-language">{t.inLanguage[recipe.language]}</p>
-        )}
         {recipe.description && (
           <p className="recipe-description" lang={recipe.language}>
             {recipe.description}

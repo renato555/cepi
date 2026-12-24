@@ -1,7 +1,6 @@
 // The filters on the Recipes page: what each asks of a recipe, and how they are written in the address.
 
 import { MEAL_LABELS, type PublicCard, type MealLabel } from './api'
-import type { Language } from './language'
 
 /** What a recipe may lack, so that a filter can't say whether it fits. */
 type Lacking = 'meals' | 'nutrition'
@@ -60,12 +59,6 @@ export function withoutFilters(params: URLSearchParams): URLSearchParams {
   for (const { key } of NUMBER_FILTERS) changed.delete(key)
   return changed
 }
-
-/** Those in the reader's language first, otherwise as they were. */
-export const byLanguage = <Card extends PublicCard>(recipes: Card[], language: Language): Card[] => [
-  ...recipes.filter((recipe) => recipe.language === language),
-  ...recipes.filter((recipe) => recipe.language !== language),
-]
 
 export type Filtered<Card> = {
   shown: Card[]

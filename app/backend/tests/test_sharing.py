@@ -83,7 +83,7 @@ def test_a_recipe_cant_be_shared_by_email_address(ana: User, ben: User, stew: Re
     body = {"email": ben.email}
     assert client.post(f"{url}/people", json=body).status_code == 404
     assert client.get("/api/shared-with-me").status_code == 404
-    assert client.get(url).json() == {"link": None, "public": False}
+    assert client.get(url).json() == {"link": None}
     assert statuses(signed_in_client(ben), stew) == (404, 404)
 
 
@@ -169,7 +169,7 @@ def test_a_link_stays_the_same_until_it_is_turned_off(ana: User, stew: Recipe) -
 
     off = signed_in_client(ana).delete(f"/api/recipes/{stew.id}/sharing/link")
 
-    assert off.json() == {"link": None, "public": False}
+    assert off.json() == {"link": None}
     missing = nobody.get("/api/shared/no-such-token")
     for url in (first, photo):
         response = nobody.get(url, headers={"If-None-Match": etag})

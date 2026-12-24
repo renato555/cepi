@@ -39,7 +39,6 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?}
       ALLOWED_EMAILS: ${ALLOWED_EMAILS:?}
       CONTACT_EMAIL: ${CONTACT_EMAIL:?}
-      RECIPE_PUBLISHERS: ${RECIPE_PUBLISHERS:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     networks: [edge, data]
     depends_on:

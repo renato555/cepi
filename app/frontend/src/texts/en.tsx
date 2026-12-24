@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import type { MealLabel, Nutrient, Section } from '../api'
-import type { Language } from '../language'
 
 /** Makes a link, a button or bold text of a part of a sentence. */
 type Wrap = (text: string) => ReactNode
@@ -35,7 +34,6 @@ const servings = (n: number) => `${n} ${n === 1 ? 'serving' : 'servings'}`
 const lacks: Record<Lacking, string> = { meals: 'meals', nutrition: 'nutrition' }
 const meals: Record<MealLabel, string> = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snack: 'Snack' }
 const nutrients: Record<Nutrient, string> = { calories: 'Calories', protein: 'Protein', carbs: 'Carbs', fat: 'Fat' }
-const inLanguage: Record<Language, string> = { en: 'In English', hr: 'In Croatian' }
 
 const sections: Record<Section, string> = {
   produce: 'Fruit and vegetables',
@@ -88,7 +86,6 @@ export const en = {
   meals,
   sections,
   shortSections,
-  inLanguage,
   nutrients,
   /** After its number: "43 g protein". */
   nutrientAmount: (nutrient: Nutrient, number: string) =>
@@ -307,8 +304,6 @@ export const en = {
     turnOff: 'Turn off the link',
     off: 'With a link, anyone can read the recipe without signing in, and sees your name. Whoever uses CEPI can save a copy. Your household reads it anyway.',
     create: 'Create a link',
-    public: 'Make it public',
-    publicText: 'Everyone who uses CEPI finds it under Public on the Recipes page, notes included, without your name.',
   },
 
   photo: {
@@ -592,7 +587,7 @@ export const en = {
         title: 'Who sees it',
         lines: [
           'The people in your household see your name or email address, your picture, your recipes and the groceries. Their AI assistants can read your preferences too.',
-          'Whoever has a recipe’s link can read that recipe, until you turn the link off. Recipes made public are readable by everyone who uses CEPI.',
+          'Whoever has a recipe’s link can read that recipe, until you turn the link off.',
           'An AI app you connect reads what it needs to help you. What happens to it there is up to that app and its privacy policy.',
           'When you ask for a generated photo, the recipe goes to Google, which makes the picture. Your name doesn’t.',
           'Whoever runs this CEPI can technically reach what is stored on its server.',

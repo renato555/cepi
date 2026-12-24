@@ -2,7 +2,6 @@
 // a man or a woman: hence "Dijeli: Ana" and "Uklonjeno: „mlijeko”". One word per thing: namirnice, recept, kućanstvo,
 // preferencije, uobičajeno, porcije, odjel, AI asistent.
 
-import type { Language } from '../language'
 import type { Texts } from './en'
 
 const LIST = new Intl.ListFormat('hr-HR', { type: 'conjunction' })
@@ -40,7 +39,6 @@ const UNITS: Record<string, [string, string, string]> = {
 /** "2027-01-01" → "1. siječnja". */
 const day = (iso: unknown) => DAY.format(new Date(`${iso}T00:00:00`))
 
-const inLanguage: Record<Language, string> = { en: 'Na engleskom', hr: 'Na hrvatskom' }
 
 export const hr: Texts = {
   // --- used in many places ---
@@ -86,7 +84,6 @@ export const hr: Texts = {
     'baby and pets': 'Bebe i ljubimci',
     other: 'Ostalo',
   },
-  inLanguage,
   nutrients: { calories: 'Kalorije', protein: 'Proteini', carbs: 'Ugljikohidrati', fat: 'Masti' },
   nutrientAmount: (nutrient, number) =>
     ({
@@ -304,8 +301,6 @@ export const hr: Texts = {
     turnOff: 'Isključi poveznicu',
     off: 'S poveznicom svatko može čitati recept bez prijave i vidi tvoje ime. Tko koristi CEPI, može spremiti kopiju. Tvoje kućanstvo recept vidi i bez nje.',
     create: 'Izradi poveznicu',
-    public: 'Objavi kao javni recept',
-    publicText: 'Svatko tko koristi CEPI može ga pronaći među javnim receptima, zajedno s bilješkama, ali bez tvog imena.',
   },
 
   photo: {
@@ -572,7 +567,7 @@ export const hr: Texts = {
         title: 'Tko to vidi',
         lines: [
           'Ljudi u tvom kućanstvu vide tvoje ime ili e-adresu, sliku, recepte i namirnice. Njihovi AI asistenti mogu čitati i tvoje preferencije.',
-          'Tko ima poveznicu na recept, može ga čitati dok je ne isključiš. Javne recepte mogu čitati svi koji koriste CEPI.',
+          'Tko ima poveznicu na recept, može ga čitati dok je ne isključiš.',
           'AI aplikacija koju povežeš čita ono što joj treba da ti pomogne. Što se tamo s time događa, ovisi o toj aplikaciji i njezinim pravilima privatnosti.',
           'Kad zatražiš generiranu fotografiju, recept se šalje Googleu, koji izrađuje sliku. Tvoje se ime ne šalje.',
           'Tko vodi ovaj CEPI, tehnički može pristupiti onome što je na njegovom poslužitelju.',

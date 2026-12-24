@@ -1,4 +1,4 @@
-"""Sharing a recipe by a link or as a public recipe, and saving a copy.
+"""Sharing a recipe by a link, and saving a copy.
 
 A shared recipe stays its owner's; the reader sees it live, read-only, and can save a copy that is
 theirs. See docs/plans/recipe-sharing.md. `recipes.can_read` is the rule for the household; here a
@@ -11,9 +11,9 @@ import secrets
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
+from fastapi import APIRouter, Depends, Header, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -49,19 +49,11 @@ class Sharing(BaseModel):
     """Whether people outside the owner's household can read a recipe."""
 
     link: str | None = Field(description="The public link; null while it is off.")
-    public: bool | None = Field(
-        description="Whether it is a public recipe; null for who can't publish."
-    )
 
 
-def _sharing(db: Session, recipe_id: uuid.UUID, user: User, settings: Settings) -> Sharing:
+def _sharing(db: Session, recipe_id: uuid.UUID, settings: Settings) -> Sharing:
     token = db.scalar(select(RecipeLink.token).where(RecipeLink.recipe_id == recipe_id))
-    published = db.scalar(select(Recipe.published_at).where(Recipe.id == recipe_id)) is not None
-    return Sharing(
-        link=f"{settings.public_origin}/shared/{token}" if token else None,
-        # Someone who may no longer put recipes there can still take theirs off.
-        public=published if published or settings.may_publish(user.email) else None,
-    )
+    return Sharing(link=f"{settings.public_origin}/shared/{token}" if token else None)
 
 
 @router.get("/recipes/{recipe_id}/sharing")
@@ -71,7 +63,7 @@ def get_sharing(
     owned = select(Recipe.id).where(Recipe.id == recipe_id, Recipe.owner_id == user.id)
     if db.scalar(owned) is None:
         raise RecipeNotFound
-    return _sharing(db, recipe_id, user, settings)
+    return _sharing(db, recipe_id, settings)
 
 
 @router.post("/recipes/{recipe_id}/sharing/link")
@@ -86,7 +78,7 @@ def turn_link_on(
         .on_conflict_do_nothing()
     )
     db.commit()
-    return _sharing(db, recipe_id, user, settings)
+    return _sharing(db, recipe_id, settings)
 
 
 @router.delete("/recipes/{recipe_id}/sharing/link")
@@ -97,32 +89,7 @@ def turn_link_off(
     saving.lock_recipe(db, user.id, recipe_id)
     db.execute(delete(RecipeLink).where(RecipeLink.recipe_id == recipe_id))
     db.commit()
-    return _sharing(db, recipe_id, user, settings)
-
-
-@router.put("/recipes/{recipe_id}/sharing/public")
-def publish(
-    recipe_id: RecipeId, user: CurrentUser, db: DbSession, settings: AppSettings
-) -> Sharing:
-    """Everyone who uses CEPI finds and reads it from now on, as it is at any time, without its
-    owner's name."""
-    recipe = saving.lock_recipe(db, user.id, recipe_id)
-    if not settings.may_publish(user.email):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "You can't publish recipes")
-    if recipe.published_at is None:
-        recipe.published_at = func.now()
-    db.commit()
-    return _sharing(db, recipe_id, user, settings)
-
-
-@router.delete("/recipes/{recipe_id}/sharing/public")
-def unpublish(
-    recipe_id: RecipeId, user: CurrentUser, db: DbSession, settings: AppSettings
-) -> Sharing:
-    """Copies that people saved stay theirs."""
-    saving.lock_recipe(db, user.id, recipe_id).published_at = None
-    db.commit()
-    return _sharing(db, recipe_id, user, settings)
+    return _sharing(db, recipe_id, settings)
 
 
 # --- copies ---------------------------------------------------------------------------------------

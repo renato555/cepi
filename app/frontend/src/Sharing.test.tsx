@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
 import type { RecipeCard, RecipeDetail, RecipeInFull, Sharing, User } from './api'
@@ -39,7 +39,7 @@ const OWN: RecipeDetail = {
 const CARD: RecipeCard = { ...ANAS }
 
 const LINK = 'http://localhost:3000/shared/the-token'
-const NO_SHARING: Sharing = { link: null, public: null }
+const NO_SHARING: Sharing = { link: null }
 
 type Answer = object | number | ((init?: RequestInit) => object | number)
 
@@ -121,11 +121,9 @@ async function openDialog(answers: Record<string, Answer>) {
 test('a link is created and turned off', async () => {
   const { dialog } = await openDialog({
     'GET /api/recipes/own-id/sharing': NO_SHARING,
-    'POST /api/recipes/own-id/sharing/link': { link: LINK, public: null },
+    'POST /api/recipes/own-id/sharing/link': { link: LINK },
     'DELETE /api/recipes/own-id/sharing/link': NO_SHARING,
   })
-  // Only by link; most people can't publish.
-  expect(dialog.queryByRole('checkbox')).not.toBeInTheDocument()
   expect(dialog.queryByLabelText('Email address')).not.toBeInTheDocument()
   fireEvent.click(await dialog.findByRole('button', { name: 'Create a link' }))
   expect(await dialog.findByText(LINK)).toBeInTheDocument()
@@ -136,20 +134,6 @@ test('a link is created and turned off', async () => {
 
   fireEvent.click(dialog.getByRole('button', { name: 'Done' }))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-})
-
-test('a publisher makes a recipe public and takes that back', async () => {
-  const { dialog } = await openDialog({
-    'GET /api/recipes/own-id/sharing': { link: null, public: false },
-    'PUT /api/recipes/own-id/sharing/public': { link: null, public: true },
-    'DELETE /api/recipes/own-id/sharing/public': { link: null, public: false },
-  })
-  const box = await dialog.findByRole('checkbox', { name: /Make it public/ })
-  expect(box).not.toBeChecked()
-  fireEvent.click(box)
-  await waitFor(() => expect(box).toBeChecked())
-  fireEvent.click(box)
-  await waitFor(() => expect(box).not.toBeChecked())
 })
 
 // --- the public page ------------------------------------------------------------------------------

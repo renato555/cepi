@@ -383,7 +383,7 @@ def test_the_public_link_stays_as_it_is_whoever_joins_or_leaves(
 
     def check() -> None:
         sharing = owner.get(f"/api/recipes/{stew.id}/sharing").json()
-        assert sharing == {"link": link, "public": False}
+        assert sharing == {"link": link}
         public = TestClient(app).get(link.replace("http://localhost/", "/api/"))
         assert public.status_code == 200
         # Without the link it is only for the household.

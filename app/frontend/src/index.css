@@ -1655,10 +1655,6 @@ section.empty::before {
   margin: 0;
 }
 
-.share-public {
-  margin-top: 1.25rem;
-}
-
 /* Under the title of a page or a section. */
 .public-sample > h2 {
   margin: 0 0 1rem;
@@ -1805,12 +1801,6 @@ section.empty::before {
 
 .recipe-nutrition {
   font-weight: 600;
-}
-
-.recipe-language {
-  color: var(--muted);
-  font-size: 0.9rem;
-  font-weight: 650;
 }
 
 @media (max-width: 40rem) {

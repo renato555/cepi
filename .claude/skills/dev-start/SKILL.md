@@ -105,7 +105,6 @@ its values:
 GOOGLE_CLIENT_ID=….apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=…
 ALLOWED_EMAILS=you@gmail.com            # comma-separated; these may sign in without an invite link
-RECIPE_PUBLISHERS=you@gmail.com         # comma-separated; these may make their recipes public
 ```
 
 Every `start` copies it into the environment's `.dev/env` and adds `SESSION_SECRET` (random, kept

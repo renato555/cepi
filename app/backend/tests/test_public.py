@@ -1,27 +1,56 @@
-"""Public recipes: who publishes them, and what everyone gets."""
+"""CEPI's public recipes: what everyone gets, and the command that writes them."""
+
+import copy
+import io
+import json
+import sys
 
 import pytest
 from fastapi.testclient import TestClient
 from helpers import make_recipe, signed_in_client
-from sqlalchemy import text
+from pydantic import ValidationError
+from sqlalchemy import select, text
 
-from cepi_api import config, db
+from cepi_api import collection, db, saving
+from cepi_api.collection import PublicDish
 from cepi_api.main import app
-from cepi_api.models import Recipe, User
-
-PHOTO = ("image/jpeg", b"a photo")
+from cepi_api.models import Recipe, RecipeImage, User
 
 
-@pytest.fixture
-def stew(ana: User) -> Recipe:
-    lines = [{"item": "bean", "amount": 400, "unit": "g"}]
-    return make_recipe(ana, "stew", photo=PHOTO, ingredients=lines, meals=["dinner"])
+def dish(key: str = "bean-stew", en: str = "Bean Stew", hr: str = "Varivo od graha") -> dict:
+    def version(language: str, title: str, item: str, heading: str) -> dict:
+        return {
+            "language": language,
+            "title": title,
+            "servings": 4,
+            "prep_minutes": 10,
+            "cook_minutes": 40,
+            "ingredients": [
+                {"item": item, "amount": 400, "unit": "g"},
+                {"group": heading, "items": [{"item": "sol" if language == "hr" else "salt"}]},
+            ],
+            "instructions": ["Cook it."],
+            "notes": ["Keeps for three days."],
+            "meals": ["lunch", "dinner"],
+            "nutrition": {"calories": 300, "protein": 20, "carbs": 40, "fat": 6},
+        }
+
+    return {
+        "key": key,
+        "en": version("en", en, "bean", "To serve"),
+        "hr": version("hr", hr, "grah", "Za posluživanje"),
+    }
 
 
-def sharing(user: User, method: str, recipe: Recipe, path: str = "/public") -> dict:
-    response = signed_in_client(user).request(method, f"/api/recipes/{recipe.id}/sharing{path}")
-    assert response.status_code == 200, response.text
-    return response.json()
+def publish(*dishes: dict) -> dict[str, int]:
+    with db.new_session() as s:
+        return dict(collection.import_dishes(s, [PublicDish.model_validate(d) for d in dishes]))
+
+
+def in_croatian(user: User) -> TestClient:
+    client = signed_in_client(user)
+    assert client.put("/api/me/language", json={"language": "hr"}).status_code == 200
+    return client
 
 
 def listed(client: TestClient) -> list[str]:
@@ -30,86 +59,170 @@ def listed(client: TestClient) -> list[str]:
     return [card["title"] for card in response.json()]
 
 
-def test_everyone_with_access_reads_a_public_recipe_and_not_whose_it_is(
-    ana: User, ben: User, stew: Recipe
-) -> None:
-    reader = signed_in_client(ben)
-    url = f"/api/public/{stew.address}"
-    assert listed(reader) == []
-    assert reader.get(url).status_code == reader.get(f"{url}/image").status_code == 404
+def test_everyone_gets_each_dish_once_in_their_language(ana: User, ben: User) -> None:
+    publish(dish())
+    english, croatian = signed_in_client(ana), in_croatian(ben)
+    assert (listed(english), listed(croatian)) == (["Bean Stew"], ["Varivo od graha"])
 
-    assert sharing(ana, "PUT", stew) == {"link": None, "public": True}
-    [card] = reader.get("/api/public").json()
-    recipe = reader.get(url).json()
-    for found in (card, recipe):
-        assert (found["address"], found["meals"]) == (stew.address, ["dinner"])
-        assert reader.get(found["image_url"]).content == PHOTO[1]
-        assert not {"id", "mine", "owner_name"} & found.keys()
-        assert "ana" not in str(found).lower()
-    assert recipe["ingredients"][0]["item"] == "bean"
-    # Its own page stays the household's.
-    assert reader.get(f"/api/recipes/{stew.address}").status_code == 404
+    [card] = english.get("/api/public").json()
+    assert (card["language"], card["meals"]) == ("en", ["lunch", "dinner"])
+    assert not {"id", "mine", "owner_name"} & card.keys()
 
-    assert sharing(ana, "DELETE", stew) == {"link": None, "public": False}
-    assert listed(reader) == []
-    assert reader.get(url).status_code == reader.get(f"{url}/image").status_code == 404
+    # The English version's address leads to theirs, and so does the copy.
+    recipe = croatian.get(f"/api/public/{card['address']}").json()
+    assert (recipe["title"], recipe["ingredients"][0]["item"]) == ("Varivo od graha", "grah")
+    copied = croatian.post(f"/api/public/{card['address']}/copy")
+    assert copied.status_code == 201
+    assert (copied.json()["title"], copied.json()["mine"]) == ("Varivo od graha", True)
+    assert copied.json()["address"] not in (card["address"], recipe["address"])
+    assert listed(croatian) == ["Varivo od graha"]
 
 
-def test_a_visitor_gets_no_public_recipe(ana: User, stew: Recipe) -> None:
-    sharing(ana, "PUT", stew)
+def test_the_photo_is_there_in_the_readers_language(ana: User) -> None:
+    publish(dish())
+    with db.new_session() as s:
+        for recipe in s.scalars(select(Recipe)):
+            recipe.image = RecipeImage(content_type="image/jpeg", data=recipe.language.encode())
+        s.commit()
+    client = signed_in_client(ana)
+    [card] = client.get("/api/public").json()
+    assert client.get(card["image_url"]).content == b"en"
+
+
+def test_a_visitor_gets_no_public_recipe(ana: User) -> None:
+    publish(dish())
+    [card] = signed_in_client(ana).get("/api/public").json()
     visitor = TestClient(app)
     # One that isn't there answers the same.
-    for path in ("", f"/{stew.address}", f"/{stew.address}/image", "/gone-k3v9x2"):
+    for path in ("", f"/{card['address']}", f"/{card['address']}/image", "/gone-k3v9x2"):
         response = visitor.get(f"/api/public{path}")
         assert response.status_code == 401
         assert "Stew" not in response.text
+    assert visitor.post(f"/api/public/{card['address']}/copy").status_code == 401
 
 
-def test_the_newest_comes_first_and_publishing_again_changes_nothing(ana: User) -> None:
-    recipes = [make_recipe(ana, name) for name in ("one", "two")]
-    for recipe in [*recipes, recipes[0]]:
-        sharing(ana, "PUT", recipe)
-    assert listed(signed_in_client(ana)) == ["Two", "One"]
+def test_peoples_recipes_and_public_ones_stay_apart(ana: User) -> None:
+    publish(dish())
+    own = make_recipe(ana, "toast")
+    client = signed_in_client(ana)
+    [card] = client.get("/api/public").json()
+    assert card["title"] == "Bean Stew"
+    for path in ("", "/image"):
+        assert client.get(f"/api/public/{own.address}{path}").status_code == 404
+    assert client.post(f"/api/public/{own.address}/copy").status_code == 404
+
+    assert [each["title"] for each in client.get("/api/recipes").json()] == ["Toast"]
+    assert client.get("/api/ingredient-items").json() == ["pasta"]
+    assert client.get(f"/api/recipes/{card['address']}").status_code == 404
+    with db.new_session() as s:
+        public = s.scalar(select(Recipe.id).where(Recipe.language == "en", Recipe.dish_key != ""))
+    assert client.delete(f"/api/recipes/{public}").status_code == 404
+    assert client.get(f"/api/recipes/{public}/sharing").status_code == 404
 
 
-def test_only_publishers_publish_and_only_their_own(
-    ana: User, ben: User, stew: Recipe, monkeypatch: pytest.MonkeyPatch
+def test_importing_again_changes_only_what_is_different(ana: User) -> None:
+    assert publish(dish(), dish("toast", "Toast", "Tost")) == {"added": 2}
+    client = signed_in_client(ana)
+    before = {card["title"]: card["address"] for card in client.get("/api/public").json()}
+    assert publish(dish(), dish("toast", "Toast", "Tost")) == {"unchanged": 2}
+
+    better = dish(en="Smoky Bean Stew")
+    for language in ("en", "hr"):
+        better[language]["ingredients"][0]["amount"] = 500
+    assert publish(better) == {"changed": 1}
+    after = {card["title"]: card["address"] for card in client.get("/api/public").json()}
+    assert after.keys() == {"Smoky Bean Stew", "Toast"}
+    # The code stays, so the old address works.
+    old = client.get(f"/api/public/{before['Bean Stew']}").json()
+    assert (old["title"], old["ingredients"][0]["amount"]) == ("Smoky Bean Stew", 500)
+    assert old["nutrition"]["outdated"] is False
+
+
+def test_an_import_is_all_or_nothing(ana: User, monkeypatch: pytest.MonkeyPatch) -> None:
+    save = saving.save_public_dish
+
+    def fails_at_the_second(s, key, versions) -> None:
+        if key == "toast":
+            raise RuntimeError
+        save(s, key, versions)
+
+    monkeypatch.setattr(saving, "save_public_dish", fails_at_the_second)
+    with pytest.raises(RuntimeError):
+        publish(dish(), dish("toast", "Toast", "Tost"))
+    assert listed(signed_in_client(ana)) == []
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda hr: hr.update(servings=2), "differ in servings"),
+        (lambda hr: hr.update(cook_minutes=45), "differ in times"),
+        (lambda hr: hr.update(meals=["lunch"]), "differ in meals"),
+        (lambda hr: hr["nutrition"].update(fat=7), "differ in nutrition"),
+        (lambda hr: hr["ingredients"][0].update(amount=300), "differ in amounts"),
+        (lambda hr: hr["ingredients"].reverse(), "ingredient groups"),
+        (lambda hr: hr["instructions"].append("Jedi."), "number of steps"),
+        (lambda hr: hr.update(notes=[]), "number of notes"),
+        (lambda hr: hr.update(language="en"), "another language"),
+        (lambda hr: hr.update(nutrition=None), "are missing"),
+    ],
+)
+def test_versions_that_do_not_say_the_same_are_refused(change, message: str) -> None:
+    wrong = copy.deepcopy(dish())
+    change(wrong["hr"])
+    with pytest.raises(ValidationError, match=message):
+        PublicDish.model_validate(wrong)
+
+
+def run(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, *args: str, given: str = ""
+) -> str:
+    monkeypatch.setattr(sys, "argv", ["collection", *args])
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(given.encode())))
+    collection.main()
+    return capsys.readouterr().out
+
+
+def test_the_command_imports_exports_and_removes(
+    ana: User, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
 ) -> None:
-    bens = make_recipe(ben, "toast")
-    assert sharing(ben, "GET", bens, "") == {"link": None, "public": None}
-    client = signed_in_client(ben)
-    assert client.put(f"/api/recipes/{bens.id}/sharing/public").status_code == 403
-    assert client.put(f"/api/recipes/{stew.id}/sharing/public").status_code == 404
-    publisher = signed_in_client(ana)
-    assert publisher.put(f"/api/recipes/{bens.id}/sharing/public").status_code == 404
-    assert TestClient(app).put(f"/api/recipes/{stew.id}/sharing/public").status_code == 401
+    given = json.dumps([dish(), dish("toast", "Toast", "Tost")])
+    assert run(monkeypatch, capsys, "check", given=given) == "2 dishes are fine.\n"
+    client = signed_in_client(ana)
     assert listed(client) == []
 
-    # Someone who was a publisher can still unpublish theirs.
-    sharing(ana, "PUT", stew)
-    monkeypatch.setattr(config.get_settings(), "recipe_publishers", "")
-    assert sharing(ana, "GET", stew, "")["public"] is True
-    assert sharing(ana, "DELETE", stew)["public"] is None
+    assert run(monkeypatch, capsys, "import", given=given) == "2 added\n"
+    exported = run(monkeypatch, capsys, "export")
+    assert [each["key"] for each in json.loads(exported)] == ["bean-stew", "toast"]
+    assert run(monkeypatch, capsys, "import", given=exported) == "2 unchanged\n"
+
+    [address] = [c["address"] for c in client.get("/api/public").json() if c["title"] == "Toast"]
+    copied = client.post(f"/api/public/{address}/copy").json()
+    with pytest.raises(SystemExit, match="gone"):
+        run(monkeypatch, capsys, "remove", "toast", "gone")
+    assert len(listed(client)) == 2
+    assert run(monkeypatch, capsys, "remove", "toast") == "1 removed\n"
+    assert listed(client) == ["Bean Stew"]
+    assert client.get(f"/api/public/{address}").status_code == 404
+    assert client.get(f"/api/recipes/{copied['address']}").status_code == 200
 
 
-def test_a_copy_is_the_readers_own_and_not_public(ana: User, ben: User, stew: Recipe) -> None:
-    sharing(ana, "PUT", stew)
-    url = f"/api/public/{stew.address}/copy"
-    assert TestClient(app).post(url).status_code == 401
-    client = signed_in_client(ben)
-    copied = client.post(url)
-    assert copied.status_code == 201
-    assert (copied.json()["mine"], copied.json()["meals"]) == (True, ["dinner"])
-    assert copied.json()["address"] != stew.address
-    assert listed(client) == ["Stew"]
-
-    sharing(ana, "DELETE", stew)
-    assert client.post(url).status_code == 404
-    assert client.get(f"/api/recipes/{copied.json()['address']}").status_code == 200
+def test_the_command_refuses_the_same_dish_twice_and_says_where_a_mistake_is(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    with pytest.raises(SystemExit, match="More than once: bean-stew"):
+        run(monkeypatch, capsys, "import", given=json.dumps([dish(), dish()]))
+    wrong = dish()
+    wrong["hr"]["servings"] = 0
+    with pytest.raises(SystemExit, match="Nothing was changed"):
+        run(monkeypatch, capsys, "import", given=json.dumps([wrong]))
+    assert "0.hr.servings" in capsys.readouterr().err
 
 
-def test_a_change_shows_at_once(ana: User, stew: Recipe) -> None:
-    sharing(ana, "PUT", stew)
-    with db.get_engine().begin() as c:
-        c.execute(text("UPDATE recipes SET title = 'Bean stew'"))
-    assert listed(signed_in_client(ana)) == ["Bean stew"]
+def test_every_recipe_is_a_persons_or_a_public_dish(ana: User) -> None:
+    recipe = make_recipe(ana, "toast")
+    publish(dish())
+    for change in ("owner_id = NULL", "dish_key = 'bean-stew'"):
+        with pytest.raises(Exception, match="ck_recipes_owner_or_dish"):
+            with db.get_engine().begin() as c:
+                c.execute(text(f"UPDATE recipes SET {change} WHERE id = '{recipe.id}'"))

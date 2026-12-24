@@ -2,10 +2,8 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'react-router'
 import { copyPublicRecipe, fetchPublic, fetchPublicRecipe, PUBLIC_LIST, publicPage, SignedOutError, type PublicCard } from './api'
 import BackLink from './BackLink'
-import { useLanguage } from './language'
 import OpenRecipe from './OpenRecipe'
 import { describeProblem } from './problems'
-import { byLanguage } from './recipe-filters'
 import RecipeGrid from './RecipeGrid'
 import SaveCopy from './SaveCopy'
 import { useTexts } from './texts'
@@ -20,7 +18,6 @@ type Props = {
 /** The public recipes, on the Recipes page. */
 export default function PublicRecipes({ onSignedOut }: Props) {
   const t = useTexts()
-  const language = useLanguage()
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
 
   useEffect(() => {
@@ -43,7 +40,7 @@ export default function PublicRecipes({ onSignedOut }: Props) {
     case 'error':
       return <p role="alert">{t.couldntLoadRecipes(describeProblem(t, load.error))}</p>
     case 'loaded':
-      if (load.recipes.length > 0) return <RecipeGrid recipes={byLanguage(load.recipes, language)} pageOf={publicPage} />
+      if (load.recipes.length > 0) return <RecipeGrid recipes={load.recipes} pageOf={publicPage} />
       return (
         <section className="empty">
           <h2>{t.gallery.noPublic}</h2>

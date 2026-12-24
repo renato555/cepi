@@ -34,12 +34,16 @@ can, by a public link that can be turned off. A reader who is signed in can **sa
 own recipe from then on. Every way to read a recipe or its photo goes through `can_read` in
 `cepi_api/recipes.py`, a link's token in `cepi_api/sharing.py`, or being public to everyone who uses CEPI.
 
-**Public recipes** (`cepi_api/public.py`) are those that everyone who uses CEPI can read and save a copy of;
-visitors can't. They are how people see what is possible; new accounts start empty, because Claude takes what is in
-them as their taste. They are on the same Recipes page: a switch shows the household's, just one's own (the same for
-someone who lives alone) or the public ones (`/recipes?public`). Only the people in the `RECIPE_PUBLISHERS` setting
-publish, their own recipes, in the **Share** dialog. A public recipe never says whose it is, and a change to it shows
-at once. An empty Recipes page says how to start with an AI assistant (`StartGuide.tsx`) and shows the newest few.
+**Public recipes** (`cepi_api/public.py`) are CEPI's own, nobody's in particular, for everyone who uses CEPI to read and
+save a copy of; visitors can't. They are how people see what is possible; new accounts start empty, because Claude
+takes what is in them as their taste. Each dish has a version in English and one in Croatian, and people get only the one
+in the language of their app, whichever version's address they open. They are on the same Recipes page: a switch shows
+the household's, just one's own (the same for someone who lives alone) or the public ones (`/recipes?public`). An empty
+Recipes page says how to start with an AI assistant (`StartGuide.tsx`) and shows a few.
+
+Only who runs CEPI writes public recipes, with the command `python -m cepi_api.collection` (`check`, `import`, `export`,
+`remove`); the app can't. To correct one, export, change both versions and import again. It refuses a dish whose versions
+differ in more than words. The steps for the server are in `deploy/README.md`.
 
 **Visitors**, who aren't signed in, see only the home page, at every address, and signing in leads to that address.
 Only the privacy page opens too, and what someone sent them: an invite link, and a recipe behind its link. Nothing leads them to a page they
@@ -72,7 +76,7 @@ visitor who chose, else the browser; the switch is in Settings and, as flags, at
 one its sign-in page was in. A recipe has its own `language`: its title, items, notes and steps are in it, and its lines
 are written the way that language does ("200 g flour", "Brašno, 200 g"). Claude writes new recipes and grocery names in
 the person's language unless they ask for another. Nothing is translated by CEPI, and "onion" and "luk" are two items.
-Public recipes in the reader's language come first; the others say theirs.
+Public recipes are the exception: they are written in both (see above).
 
 A recipe's address is `/recipes/<readable title>-<code>`; only the code counts (`cepi_api/addresses.py`).
 
@@ -244,7 +248,7 @@ one per epic on branch `epic/<slug>`. The `/dev-start` skill runs and manages th
 does the work and keeps a git-ignored registry in `.dev/environments.json`.
 
 - `/dev-start` starts the stack in the current worktree (also applies new dependencies and migrations).
-- Secrets (Google OAuth client, `ALLOWED_EMAILS`, `RECIPE_PUBLISHERS`, `GEMINI_API_KEY`) go in the git-ignored
+- Secrets (Google OAuth client, `ALLOWED_EMAILS`, `GEMINI_API_KEY`) go in the git-ignored
   `.dev/secrets.env` of the main checkout; `/dev-start` copies them into each environment's `.dev/env`.
   Never commit them. Tests fake Google and Gemini and don't need them.
 - `/dev-start create|list|start|stop|logs|delete <name>` manages environments, usually from one

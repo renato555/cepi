@@ -652,3 +652,41 @@ def test_0025_says_that_everything_so_far_is_in_english(
     command.downgrade(alembic_cfg, "0024")
 
     assert [query(table) for table in tables] == before
+
+
+def test_0026_leaves_recipes_to_their_owners_and_its_downgrade_drops_public_dishes(
+    old_database: None, alembic_cfg: Config
+) -> None:
+    for slug in ("toast", "stew"):
+        insert_old_recipe(slug, "2", [])
+    command.upgrade(alembic_cfg, "0025")
+    with db.get_engine().begin() as c:
+        # One of them was public.
+        c.execute(
+            text(
+                "UPDATE recipes SET published_at = now()"
+                " WHERE id = (SELECT id FROM recipes ORDER BY id LIMIT 1)"
+            )
+        )
+    recipes = "SELECT id, owner_id, title, code, version, updated_at FROM recipes ORDER BY id"
+    before = query(recipes)
+
+    command.upgrade(alembic_cfg, "0026")
+
+    assert query(recipes) == before
+    assert query("SELECT count(*) FROM public_dishes") == [(0,)]
+    with db.get_engine().begin() as c:
+        c.execute(text("INSERT INTO public_dishes (key) VALUES ('soup')"))
+        c.execute(
+            text(
+                "INSERT INTO recipes (id, dish_key, code, title, description, servings,"
+                " prep_minutes, cook_minutes, instructions)"
+                " VALUES (gen_random_uuid(), 'soup', 'sssss2', 'Soup', '', 2, 5, 10, '{Cook}')"
+            )
+        )
+
+    command.downgrade(alembic_cfg, "0025")
+
+    assert query(recipes) == before
+    assert query("SELECT DISTINCT published_at FROM recipes") == [(None,)]
+    assert query("SELECT to_regclass('public_dishes')::text") == [(None,)]

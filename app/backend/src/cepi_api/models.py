@@ -242,21 +242,41 @@ class NutritionColumns:
     fat: Mapped[float | None] = mapped_column(Numeric(8, 1, asdecimal=False))
 
 
+class PublicDish(Base):
+    """A dish that everyone who uses CEPI can read (`public`). What it says is in one `Recipe` per
+    language. Only `collection` writes them."""
+
+    __tablename__ = "public_dishes"
+
+    # A readable name that never changes, such as "shakshuka".
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    published_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class Recipe(NutritionColumns, Base):
-    """One row per recipe. It belongs to one person; `recipes.can_read` says who else may read it.
-    Recipes live only here, not in files."""
+    """One row per recipe. It belongs to one person, and `recipes.can_read` says who else may read
+    it, or it is a public dish in one language (`public`). Recipes live only here, not in files."""
 
     __tablename__ = "recipes"
-    # The nutrition of one serving: all four values, or none.
     __table_args__ = (
+        # The nutrition of one serving: all four values, or none.
         CheckConstraint(
             "num_nonnulls(calories, protein, carbs, fat) IN (0, 4)", name="ck_recipes_nutrition"
         ),
+        CheckConstraint("num_nonnulls(owner_id, dish_key) = 1", name="ck_recipes_owner_or_dish"),
+        UniqueConstraint("dish_key", "language", name="recipes_dish_key_language_key"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    owner_id: Mapped[uuid.UUID] = mapped_column(
+    # Empty for a public one, which is nobody's.
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    # The public dish that this is a version of; empty for a person's recipe.
+    dish_key: Mapped[str | None] = mapped_column(
+        ForeignKey("public_dishes.key", ondelete="CASCADE")
     )
     # Finds the recipe in its address (`addresses`); never changes. Knowing it gives no access.
     code: Mapped[str] = mapped_column(String(20), unique=True)
@@ -276,8 +296,6 @@ class Recipe(NutritionColumns, Base):
     meals: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list, server_default=text("'{}'"))
     # The ingredient lines or the servings changed after the nutrition was last set or confirmed.
     nutrition_outdated: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
-    # Since when it is public, for everyone who uses CEPI (`public`); empty when it isn't.
-    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # One more with every save of the content; the photo isn't part of it.
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

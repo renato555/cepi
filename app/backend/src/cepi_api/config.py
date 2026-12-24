@@ -36,8 +36,6 @@ class Settings(BaseSettings):
     google_client_secret: str = ""
     # Comma-separated emails that may sign in without an invite link, case-insensitive.
     allowed_emails: str = ""
-    # Comma-separated emails of who may publish recipes (`public`). Empty means nobody.
-    recipe_publishers: str = ""
     # Whom to write to about one's data; the privacy page shows it to everyone.
     contact_email: str = ""
     # Signs the short-lived OAuth `state` cookie.
@@ -53,9 +51,6 @@ class Settings(BaseSettings):
     @property
     def allowed_email_set(self) -> frozenset[str]:
         return _emails(self.allowed_emails)
-
-    def may_publish(self, email: str) -> bool:
-        return email.lower() in _emails(self.recipe_publishers)
 
     @property
     def google_configured(self) -> bool:

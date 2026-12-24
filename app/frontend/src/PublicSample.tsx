@@ -1,8 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { Link } from 'react-router'
 import { fetchPublic, PUBLIC_LIST, publicPage, type PublicCard } from './api'
-import { useLanguage } from './language'
-import { byLanguage } from './recipe-filters'
 import { Card } from './RecipeGrid'
 import { useTexts } from './texts'
 
@@ -13,7 +11,6 @@ type Props = { title: string }
 /** A few of the public recipes; nothing while there are none. */
 export default function PublicSample({ title }: Props) {
   const t = useTexts()
-  const language = useLanguage()
   const headingId = useId()
   const [recipes, setRecipes] = useState<PublicCard[]>([])
 
@@ -33,7 +30,7 @@ export default function PublicSample({ title }: Props) {
     <section className="public-sample" aria-labelledby={headingId}>
       <h2 id={headingId}>{title}</h2>
       <ul className="recipe-grid">
-        {byLanguage(recipes, language).slice(0, SHOWN).map((recipe) => (
+        {recipes.slice(0, SHOWN).map((recipe) => (
           <li key={recipe.address}>
             <Card recipe={recipe} to={publicPage(recipe.address)} from="sample" />
           </li>

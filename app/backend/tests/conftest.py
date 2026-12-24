@@ -29,7 +29,6 @@ TEST_SETTINGS = {
     "GOOGLE_CLIENT_SECRET": "test-client-secret",
     "SESSION_SECRET": "test-session-secret",
     "ALLOWED_EMAILS": "Ana@Example.com, ben@example.com",
-    "RECIPE_PUBLISHERS": "ANA@example.com",
     "CONTACT_EMAIL": "cepi@example.com",
     "GEMINI_API_KEY": "",
     "PHOTOS_PER_MONTH": "30",
@@ -72,7 +71,9 @@ def clean_tables() -> Iterator[None]:
     """Each test starts from empty tables."""
     yield
     with db.get_engine().begin() as connection:
-        connection.execute(text("TRUNCATE households, users, recipes, oauth_clients CASCADE"))
+        connection.execute(
+            text("TRUNCATE households, users, recipes, public_dishes, oauth_clients CASCADE")
+        )
 
 
 @pytest.fixture(autouse=True)

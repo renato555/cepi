@@ -319,8 +319,6 @@ export const fetchIngredientItems = () => load<string[]>('/api/ingredient-items'
 export type Sharing = {
   /** The public link; null while it is off. */
   link: string | null
-  /** Whether it is a public recipe; null for who can't publish. */
-  public: boolean | null
 }
 
 const sharing = async (method: string, id: string, path = ''): Promise<Sharing> =>
@@ -329,8 +327,6 @@ const sharing = async (method: string, id: string, path = ''): Promise<Sharing> 
 export const fetchSharing = (id: string) => sharing('GET', id)
 export const turnLinkOn = (id: string) => sharing('POST', id, '/link')
 export const turnLinkOff = (id: string) => sharing('DELETE', id, '/link')
-export const publish = (id: string) => sharing('PUT', id, '/public')
-export const unpublish = (id: string) => sharing('DELETE', id, '/public')
 
 /** Saves a recipe of someone else that the user can read as their own; returns the copy. */
 export async function copyRecipe(id: string): Promise<RecipeDetail> {
@@ -358,7 +354,7 @@ const publicUrl = (address: string) => `/api/public/${encodeURIComponent(address
 /** The list of them on the Recipes page. */
 export const PUBLIC_LIST = '/recipes?public'
 
-/** The newest published first. */
+/** Each dish once, in the user's language; the newest first. */
 export const fetchPublic = () => load<PublicCard[]>('/api/public')
 export const fetchPublicRecipe = (address: string) => load<PublicRecipe>(publicUrl(address))
 

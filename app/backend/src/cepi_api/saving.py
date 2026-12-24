@@ -6,7 +6,7 @@ recipes, and commits. See docs/plans/recipe-editor.md, Solution → API and save
 
 import json
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import IO, Annotated, Self
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
@@ -25,7 +25,7 @@ from cepi_api.ingredients import (
 )
 from cepi_api.language import Language
 from cepi_api.meals import SuitedMeals
-from cepi_api.models import Recipe, RecipeImage, RecipeIngredient
+from cepi_api.models import PublicDish, Recipe, RecipeImage, RecipeIngredient
 from cepi_api.nutrition import NUTRIENTS, Nutrition, values_of, write_values
 from cepi_api.photos import STORED_TYPE, prepare_photo
 
@@ -326,11 +326,16 @@ def _length(recipe: Recipe) -> int:
     return len(json.dumps([content, lines], ensure_ascii=False, separators=(",", ":")))
 
 
+def _free_code(db: Session) -> str:
+    """A code that no other recipe has."""
+    code = new_code()
+    while db.scalar(select(Recipe.id).where(Recipe.code == code)):
+        code = new_code()
+    return code
+
+
 def _add(db: Session, recipe: Recipe) -> Recipe:
-    """Save a new recipe under a code that no other recipe has."""
-    recipe.code = new_code()
-    while db.scalar(select(Recipe.id).where(Recipe.code == recipe.code)):
-        recipe.code = new_code()
+    recipe.code = _free_code(db)
     db.add(recipe)
     db.commit()
     return recipe
@@ -413,6 +418,29 @@ def update_recipe(
     recipe.updated_at = func.now()  # also when only the lines changed
     db.commit()
     return recipe
+
+
+def save_public_dish(db: Session, key: str, versions: Iterable[RecipeContent]) -> None:
+    """Save a public dish, with one version per language, or change what the one with this key says.
+    Its addresses, photos and place in the list stay. Unlike the others this doesn't commit, so
+    that `collection` can save many or none."""
+    db.execute(insert(PublicDish).values(key=key).on_conflict_do_nothing())
+    there = {
+        recipe.language: recipe
+        for recipe in db.scalars(select(Recipe).where(Recipe.dish_key == key).with_for_update())
+    }
+    for content in versions:
+        if recipe := there.get(content.language):
+            recipe.ingredients = []  # as in `update_recipe`
+            db.flush()
+            recipe.version += 1
+        else:
+            recipe = Recipe(dish_key=key, code=_free_code(db))
+        _fill(recipe, content)
+        if content.nutrition:
+            _set_nutrition(recipe, content.nutrition)
+        db.add(recipe)
+        db.flush()
 
 
 def delete_recipe(db: Session, owner_id: uuid.UUID, recipe_id: uuid.UUID) -> None:

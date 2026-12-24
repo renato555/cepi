@@ -1,23 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 import App from './App'
-import type { PublicCard, User } from './api'
+import type { User } from './api'
 import { currentLanguage, startLanguage } from './language'
 
 const ana: User = { id: 'ana', email: 'ana@example.com', name: 'Ana', picture_url: null, language: 'en' }
-
-const card = (title: string, language: 'en' | 'hr'): PublicCard => ({
-  address: `${title.toLowerCase().replaceAll(' ', '-')}-k3v9x2`,
-  language,
-  title,
-  description: '',
-  servings: 2,
-  prep_minutes: 10,
-  cook_minutes: 65,
-  meals: [],
-  image_url: null,
-  nutrition: null,
-})
 
 function serve(answers: Record<string, object | number>) {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
@@ -32,8 +19,6 @@ function open(path: string) {
   window.history.pushState(null, '', path)
   return render(<App />)
 }
-
-const titles = () => [...document.querySelectorAll('.card-link')].map((link) => link.textContent)
 
 test('a visitor switches the language, which is remembered and goes along to the sign-in', async () => {
   serve({ 'GET /api/me': 401 })
@@ -61,23 +46,6 @@ test('the home page has only the logo and the languages at the top', async () =>
   fireEvent.click(top.getByRole('button', { name: 'Hrvatski' }))
   expect(screen.getByRole('link', { name: 'Prijavi se putem Googlea' })).toBeInTheDocument()
   expect(top.getByRole('button', { name: 'Hrvatski' })).toHaveAttribute('aria-pressed', 'true')
-})
-
-test('public recipes in the language of the reader come first, the others say theirs', async () => {
-  const PUBLIC = [card('Juha', 'hr'), card('Stew', 'en'), card('Toast', 'en')]
-  const member = { 'GET /api/public': PUBLIC, 'GET /api/recipes': [], 'GET /api/invitations': [] }
-  serve({ ...member, 'GET /api/me': ana })
-  const page = open('/recipes?public')
-  await screen.findByText('Stew')
-  expect(titles()).toEqual(['Stew', 'Toast', 'Juha'])
-  page.unmount()
-
-  serve({ ...member, 'GET /api/me': { ...ana, language: 'hr' } })
-  open('/recipes?public')
-  await screen.findByText('Stew')
-  expect(titles()).toEqual(['Juha', 'Stew', 'Toast'])
-  expect(screen.getAllByText('Na engleskom')).toHaveLength(2)
-  expect(screen.getByText('Juha')).toHaveAttribute('lang', 'hr')
 })
 
 test('without a choice, the browser decides', () => {

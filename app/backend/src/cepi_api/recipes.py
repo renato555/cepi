@@ -116,7 +116,8 @@ class RecipeDetail(RecipeInFull):
 
 def can_read(user_id: uuid.UUID) -> ColumnElement[bool]:
     """The recipes this person may read: those of everyone who is in their household now, their own
-    included. The only other way in is a public link (`sharing`)."""
+    included. The only other ways in are a link (`sharing`) and being public (`public`), which
+    makes it nobody's."""
     return Recipe.owner_id.in_(household_of(user_id))
 
 
