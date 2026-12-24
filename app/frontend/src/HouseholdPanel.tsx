@@ -5,6 +5,7 @@ import Avatar from './Avatar'
 import { MemberList, OpenInvitations } from './Household'
 import { useHouseholdChanges } from './household-changes'
 import Icon from './Icon'
+import { WhatMembersSee } from './Invitations'
 import Modal from './Modal'
 import { listOf } from './names'
 
@@ -104,6 +105,10 @@ function HouseholdDialog({ household, onChange, onLeft, onSignedOut, onAdd, onCl
         </p>
       )}
       <OpenInvitations household={household} changes={changes} />
+      <details>
+        <summary>What a household shares</summary>
+        <WhatMembersSee />
+      </details>
       <div className="dialog-actions">
         <button type="button" className="button" disabled={changes.busy} onClick={onAdd}>
           <Icon name="plus" />

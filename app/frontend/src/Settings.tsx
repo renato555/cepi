@@ -3,7 +3,6 @@ import {
   disconnectApp,
   fetchConnectedApps,
   fetchHousehold,
-  fetchInvitations,
   fetchPreferences,
   MAX_PREFERENCES,
   savePreferences,
@@ -11,12 +10,9 @@ import {
   SignedOutError,
   type ConnectedApp,
   type ConnectedApps,
-  type Household as HouseholdData,
-  type Invitation,
 } from './api'
 import ConfirmDialog from './ConfirmDialog'
 import Copyable from './Copyable'
-import Household from './Household'
 import { useLeaveWarning } from './leave-warning'
 import LeaveQuestion from './LeaveQuestion'
 
@@ -27,7 +23,8 @@ type Load =
       kind: 'loaded'
       preferences: string
       connected: ConnectedApps
-      invitations: Invitation[]
+      /** Whether there is anyone else in the household: their Claudes read the preferences too. */
+      othersRead: boolean
     }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -35,7 +32,6 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 /** `/settings` */
 export default function Settings({ onSignedOut }: { onSignedOut: () => void }) {
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
-  const [household, setHousehold] = useState<HouseholdData | null>(null)
   const [preferencesDirty, setPreferencesDirty] = useState(false)
   const { leaving } = useLeaveWarning(preferencesDirty)
 
@@ -49,11 +45,10 @@ export default function Settings({ onSignedOut }: { onSignedOut: () => void }) {
 
   useEffect(() => {
     let active = true
-    Promise.all([fetchPreferences(), fetchConnectedApps(), fetchHousehold(), fetchInvitations()])
-      .then(([preferences, connected, home, invitations]) => {
+    Promise.all([fetchPreferences(), fetchConnectedApps(), fetchHousehold()])
+      .then(([preferences, connected, { members }]) => {
         if (!active) return
-        setHousehold(home)
-        setLoad({ kind: 'loaded', preferences, connected, invitations })
+        setLoad({ kind: 'loaded', preferences, connected, othersRead: members.length > 1 })
       })
       .catch((error: unknown) => {
         if (!active) return
@@ -70,14 +65,9 @@ export default function Settings({ onSignedOut }: { onSignedOut: () => void }) {
       <h1>Settings</h1>
       {load.kind === 'loading' && <p className="status">Loading your settings…</p>}
       {load.kind === 'error' && <p role="alert">Couldn't load your settings: {load.message}</p>}
-      {load.kind === 'loaded' && household && (
+      {load.kind === 'loaded' && (
         <>
-          <Preferences
-            initial={load.preferences}
-            othersRead={household.members.length > 1}
-            onDirty={setPreferencesDirty}
-          />
-          <Household household={household} onChange={setHousehold} invitations={load.invitations} />
+          <Preferences initial={load.preferences} othersRead={load.othersRead} onDirty={setPreferencesDirty} />
           <ConnectClaude url={load.connected.mcp_url} />
           <Apps initial={load.connected.apps} />
         </>

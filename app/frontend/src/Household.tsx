@@ -1,82 +1,15 @@
-import { useId, useState } from 'react'
-import {
-  inviteToHousehold,
-  removeMember,
-  withdrawInvitation,
-  type Household as HouseholdData,
-  type Invitation,
-} from './api'
+import { useState } from 'react'
+import { removeMember, withdrawInvitation, type Household } from './api'
 import ConfirmDialog from './ConfirmDialog'
 import { useGroceries } from './groceries-store'
-import { SIGNED_OUT, useHouseholdChanges, type HouseholdChanges } from './household-changes'
-import { Invitations, WhatMembersSee } from './Invitations'
+import type { HouseholdChanges } from './household-changes'
 
-type Member = HouseholdData['members'][number]
+type Member = Household['members'][number]
 
-type Props = {
-  household: HouseholdData
-  onChange: (household: HouseholdData) => void
-  /** Those for the user. */
-  invitations: Invitation[]
-}
-
-/** In Settings: who is in the user's household, inviting someone, and leaving. */
-export default function Household({ household, onChange, invitations }: Props) {
-  const emailId = useId()
-  const [email, setEmail] = useState('')
-  // Stays on the page even when signed out: the preferences may have unsaved changes.
-  const [signedOut, setSignedOut] = useState(false)
-  const changes = useHouseholdChanges(onChange)
-  const { busy, run } = changes
-  const problem = changes.problem ?? (signedOut ? SIGNED_OUT : null)
-  const alone = household.members.length === 1
-
-  return (
-    <section aria-labelledby="household-heading">
-      <h2 id="household-heading">Household</h2>
-      <Invitations invitations={invitations} onJoined={onChange} onSignedOut={() => setSignedOut(true)} />
-      {!alone && <MemberList household={household} changes={changes} />}
-      <p>{alone ? 'Do you cook with someone? Invite them to your household.' : 'Invite someone else:'}</p>
-      <details>
-        <summary>What a household shares</summary>
-        <WhatMembersSee />
-      </details>
-      <form
-        className="invite"
-        noValidate
-        onSubmit={async (event) => {
-          event.preventDefault()
-          if (await run(() => inviteToHousehold(email))) setEmail('')
-        }}
-      >
-        <div className="field">
-          <label htmlFor={emailId}>Email address</label>
-          <input
-            id={emailId}
-            type="email"
-            autoComplete="off"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-          />
-        </div>
-        <button type="submit" disabled={busy || email.trim() === ''}>
-          Invite
-        </button>
-      </form>
-      {problem && (
-        <p role="alert" className="problem">
-          {problem}
-        </p>
-      )}
-      <OpenInvitations household={household} changes={changes} />
-    </section>
-  )
-}
-
-type ListProps = { household: HouseholdData; changes: HouseholdChanges }
+type ListProps = { household: Household; changes: HouseholdChanges }
 
 /** Everyone in the household, with a button to leave or to remove them, which asks first. */
-export function MemberList({ household, changes, onLeft }: ListProps & { onLeft?: () => void }) {
+export function MemberList({ household, changes, onLeft }: ListProps & { onLeft: () => void }) {
   const { busy, run } = changes
   const [groceries] = useGroceries()
   const [asking, setAsking] = useState<Member | null>(null)
@@ -87,7 +20,7 @@ export function MemberList({ household, changes, onLeft }: ListProps & { onLeft?
     setAsking(null)
     if (!worked || !member.me) return
     void groceries.startOver()
-    onLeft?.()
+    onLeft()
   }
 
   return (

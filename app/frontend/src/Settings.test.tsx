@@ -3,7 +3,6 @@ import { createMemoryRouter, Link } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { ConnectedApp } from './api'
-import { GroceriesContext, GroceriesStore } from './groceries-store'
 import Settings from './Settings'
 
 const MCP_URL = 'https://cepi.example/mcp'
@@ -24,7 +23,6 @@ function fakeApi({ text = '', apps = [CLAUDE], failing }: { text?: string; apps?
     if (failing?.method === method) return new Response(null, { status: failing.status })
     if (method !== 'GET') return new Response(null, { status: 204 })
     if (url === '/api/household') return Response.json({ members: [{ id: 'me', name: 'Ana', me: true }], invitations: [] })
-    if (url === '/api/invitations') return Response.json([])
     return url === '/api/preferences' ? Response.json({ text }) : Response.json({ mcp_url: MCP_URL, apps })
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -45,11 +43,7 @@ function renderSettings(onSignedOut = () => {}) {
     ],
     { initialEntries: ['/settings'] },
   )
-  return render(
-    <GroceriesContext value={new GroceriesStore('ben')}>
-      <RouterProvider router={router} />
-    </GroceriesContext>,
-  )
+  return render(<RouterProvider router={router} />)
 }
 
 const preferences = () => screen.findByRole('textbox', { name: 'Preferences' })

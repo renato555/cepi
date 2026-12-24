@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
 import type { Household, Invitation, RecipeCard, RecipeDetail, User } from './api'
@@ -143,6 +143,7 @@ test('an invitation shows above the recipes, says what it means, and accepting b
   fireEvent.click(screen.getByRole('button', { name: 'See the invitation' }))
   fireEvent.click(screen.getByRole('button', { name: 'Accept' }))
   expect(await screen.findByText('You are in a household with Ana now.')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'See the groceries' })).toHaveAttribute('href', '/groceries')
   const [, sent] = fetchMock.mock.calls.find(([url]) => url === '/api/invitations/i1/accept')!
   expect(sent).toEqual({ method: 'POST' })
   expect(await screen.findByText('From Ana')).toBeInTheDocument()
@@ -165,7 +166,7 @@ test('an invitation that was withdrawn, or that has to wait, says so', async () 
   fireEvent.click(screen.getByRole('button', { name: 'Accept' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('This invitation is no longer there.')
 
-  const detail = 'You are in a household with others. Leave it first, in Settings, to accept this.'
+  const detail = 'You are in a household with others. Leave it first, on the Groceries page, to accept this.'
   vi.stubGlobal('fetch', async () => Response.json({ detail }, { status: 422 }))
   fireEvent.click(screen.getByRole('button', { name: 'Accept' }))
   await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(detail))
@@ -173,77 +174,18 @@ test('an invitation that was withdrawn, or that has to wait, says so', async () 
 
 // --- Settings -------------------------------------------------------------------------------------
 
-const section = async () => within(await screen.findByRole('region', { name: 'Household' }))
-
-test('someone alone can only invite, and reads what it means before', async () => {
-  const invited = { ...ALONE, invitations: [{ id: 'i2', email: 'cleo@example.com', invited_by: 'Ben' }] }
-  const fetchMock = fakeApi({
-    'POST /api/household/invitations': invited,
-    'DELETE /api/household/invitations/i2': ALONE,
-  })
+test('Settings only says that the household reads the preferences', async () => {
+  fakeApi({ 'GET /api/household': TOGETHER, 'GET /api/invitations': [FROM_ANA] })
   open('/settings')
-  const household = await section()
-  expect(household.queryByRole('list', { name: 'Members' })).not.toBeInTheDocument()
-  expect(household.queryByRole('button', { name: /Leave/ })).not.toBeInTheDocument()
-  expect(household.getByText(/sees all recipes of everyone in it/)).toBeInTheDocument()
-  expect(household.getByText(/Claude can read the preferences of everyone/)).toBeInTheDocument()
-  expect(household.getByText(/shares the groceries/)).toBeInTheDocument()
+  expect(await screen.findByText(/Claude of everyone in your household reads it too/)).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Household' })).not.toBeInTheDocument()
+  expect(screen.queryByText(/invites you/)).not.toBeInTheDocument()
+  cleanup()
 
-  expect(household.getByRole('button', { name: 'Invite' })).toBeDisabled()
-  fireEvent.change(household.getByLabelText('Email address'), { target: { value: 'cleo@example.com' } })
-  fireEvent.click(household.getByRole('button', { name: 'Invite' }))
-  expect(await household.findByText('cleo@example.com')).toBeInTheDocument()
-  expect(household.getByText(/tell them yourself/)).toBeInTheDocument()
-  expect(household.getByLabelText('Email address')).toHaveValue('')
-  const [, init] = fetchMock.mock.calls.find(([, i]) => i?.method === 'POST')!
-  expect(init?.body).toBe('{"email":"cleo@example.com"}')
-
-  fireEvent.click(household.getByRole('button', { name: 'Withdraw the invitation for cleo@example.com' }))
-  await waitFor(() => expect(household.queryByText('cleo@example.com')).not.toBeInTheDocument())
-})
-
-test('members are listed; removing one and leaving ask first', async () => {
-  const fetchMock = fakeApi({
-    'GET /api/household': { ...TOGETHER, members: [ME, ANA, { id: 'cleo', name: 'Cleo', me: false, picture_url: null }] },
-    'DELETE /api/household/members/cleo': TOGETHER,
-    'DELETE /api/household/members/ben': ALONE,
-  })
+  fakeApi({})
   open('/settings')
-  const household = await section()
-  expect(household.getByText('Ben').closest('li')).toHaveTextContent('Ben (you)')
-  expect(screen.getByText(/Claude of everyone in your household reads it too/)).toBeInTheDocument()
-
-  fireEvent.click(household.getByRole('button', { name: 'Remove Cleo' }))
-  expect(fetchMock.mock.calls.some(([, i]) => i?.method === 'DELETE')).toBe(false)
-  expect(screen.getByRole('dialog')).toHaveTextContent('The groceries stay with you: Cleo starts with empty ones.')
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
-  await waitFor(() => expect(household.queryByText('Cleo')).not.toBeInTheDocument())
-
-  fireEvent.click(household.getByRole('button', { name: 'Leave the household' }))
-  expect(screen.getByRole('dialog')).toHaveTextContent('The groceries stay with the others')
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Leave' }))
-  await waitFor(() => expect(household.queryByRole('list', { name: 'Members' })).not.toBeInTheDocument())
+  expect(await screen.findByRole('textbox', { name: 'Preferences' })).toBeInTheDocument()
   expect(screen.queryByText(/Claude of everyone in your household/)).not.toBeInTheDocument()
-})
-
-test('an invitation can be accepted in Settings too', async () => {
-  fakeApi({ 'GET /api/invitations': [FROM_ANA], 'POST /api/invitations/i1/accept': TOGETHER })
-  open('/settings')
-  const household = await section()
-  fireEvent.click(household.getByRole('button', { name: 'See the invitation' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Accept' }))
-  expect(await household.findByRole('button', { name: 'Remove Ana' })).toBeInTheDocument()
-  expect(household.queryByText(/invites you/)).not.toBeInTheDocument()
-})
-
-test('a change that fails says so and keeps what was typed', async () => {
-  fakeApi({ 'POST /api/household/invitations': 401 })
-  open('/settings')
-  const household = await section()
-  fireEvent.change(household.getByLabelText('Email address'), { target: { value: 'cleo@example.com' } })
-  fireEvent.click(household.getByRole('button', { name: 'Invite' }))
-  expect(await household.findByRole('alert')).toHaveTextContent('You have been signed out')
-  expect(household.getByLabelText('Email address')).toHaveValue('cleo@example.com')
 })
 
 // --- on the groceries -----------------------------------------------------------------------------
@@ -428,10 +370,79 @@ test('accepting an invitation on the groceries brings the household and its groc
   fireEvent.click(screen.getByRole('button', { name: 'Accept' }))
 
   expect(await screen.findByText('You are in a household with Ana now.')).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'See the groceries' })).not.toBeInTheDocument()
   expect((await panel()).getByText('You and Ana share this list')).toBeInTheDocument()
   expect(await screen.findByText('rice', { selector: 'li strong' })).toBeInTheDocument()
   expect(screen.queryByText('milk')).not.toBeInTheDocument()
   expect(localStorage.getItem('cepi-ticks-ben')).toBeNull()
   const after = fetchMock.mock.calls.map(([url]) => url)
   expect(after.slice(after.indexOf('/api/invitations/i1/accept'))).not.toContain('/api/groceries/ticks')
+})
+
+test('someone alone reads what a household shares, and has nothing to leave', async () => {
+  await openGroceries({})
+  await panel()
+  fireEvent.click(screen.getByRole('button', { name: 'Your household' }))
+  const dialog = within(screen.getByRole('dialog', { name: 'Your household' }))
+  expect(dialog.getByRole('list', { name: 'Members' })).toHaveTextContent('Ben (you)')
+  expect(dialog.queryByRole('button', { name: /Leave/ })).not.toBeInTheDocument()
+  expect(dialog.getByText('What a household shares')).toBeInTheDocument()
+  expect(dialog.getByText(/sees all recipes of everyone in it/)).toBeInTheDocument()
+  expect(dialog.getByText(/Claude can read the preferences of everyone/)).toBeInTheDocument()
+  expect(dialog.getByText(/shares the groceries/)).toBeInTheDocument()
+})
+
+test('removing a member asks first and says what it means, and so does leaving', async () => {
+  const cleo = { id: 'cleo', name: 'Cleo', me: false, picture_url: null }
+  const fetchMock = await openGroceries({
+    'GET /api/household': { ...TOGETHER, members: [ME, ANA, cleo] },
+    'DELETE /api/household/members/cleo': TOGETHER,
+  })
+  await panel()
+  fireEvent.click(screen.getByRole('button', { name: 'Your household' }))
+  const dialog = within(screen.getByRole('dialog', { name: 'Your household' }))
+  fireEvent.click(dialog.getByRole('button', { name: 'Remove Cleo' }))
+  expect(fetchMock.mock.calls.some(([, i]) => i?.method === 'DELETE')).toBe(false)
+  const question = screen.getByRole('dialog', { name: 'Remove Cleo from the household?' })
+  expect(question).toHaveTextContent('The groceries stay with you: Cleo starts with empty ones.')
+  fireEvent.click(within(question).getByRole('button', { name: 'Remove' }))
+  await waitFor(() => expect(dialog.queryByText('Cleo')).not.toBeInTheDocument())
+  // The list is still the same.
+  expect(screen.getByText('milk', { selector: 'li strong' })).toBeInTheDocument()
+
+  fireEvent.click(dialog.getByRole('button', { name: 'Leave the household' }))
+  expect(screen.getByRole('dialog', { name: 'Leave the household?' })).toHaveTextContent(
+    'The groceries stay with the others',
+  )
+})
+
+test('inviting someone after the session ended leads to signing in', async () => {
+  await openGroceries({ 'POST /api/household/invitations': 401 })
+  fireEvent.click((await panel()).getByRole('button', { name: 'Add member' }))
+  fireEvent.change(screen.getByLabelText('Their Google email address'), { target: { value: 'cleo@example.com' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Invite' }))
+  expect((await screen.findAllByRole('link', { name: /Sign in/ })).length).toBeGreaterThan(0)
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+test('a household and an invitation that failed to load come back by themselves', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    let down = true
+    await openGroceries({
+      'GET /api/household': () => (down ? 500 : ALONE),
+      'GET /api/invitations': () => (down ? 500 : [FROM_ANA]),
+    })
+    const missing = () => screen.queryByRole('region', { name: 'Who shares this list' })
+    expect(missing()).not.toBeInTheDocument()
+
+    down = false
+    await act(() => vi.advanceTimersByTimeAsync(10_000))
+    expect(await panel()).toBeTruthy()
+
+    fireEvent(window, new Event('online'))
+    expect(await screen.findByRole('button', { name: 'See the invitation' })).toBeInTheDocument()
+  } finally {
+    vi.useRealTimers()
+  }
 })

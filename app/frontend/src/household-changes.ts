@@ -10,10 +10,9 @@ export type HouseholdChanges = {
   run: (change: () => Promise<Household>) => Promise<boolean>
 }
 
-/** Without `onSignedOut` it says so and stays: the page may have unsaved changes. */
 export function useHouseholdChanges(
   onChange: (household: Household) => void,
-  onSignedOut?: () => void,
+  onSignedOut: () => void,
 ): HouseholdChanges {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
@@ -25,9 +24,8 @@ export function useHouseholdChanges(
       onChange(await change())
       return true
     } catch (error) {
-      if (!(error instanceof SignedOutError)) setProblem(error instanceof Error ? error.message : String(error))
-      else if (onSignedOut) onSignedOut()
-      else setProblem(SIGNED_OUT)
+      if (error instanceof SignedOutError) onSignedOut()
+      else setProblem(error instanceof Error ? error.message : String(error))
       return false
     } finally {
       setBusy(false)
@@ -36,8 +34,6 @@ export function useHouseholdChanges(
 
   return { busy, problem, run }
 }
-
-export const SIGNED_OUT = 'You have been signed out. Sign in again and try once more.'
 
 /** The household for a page that can do without it: null until it was loaded. When that fails, it stays as it was. */
 export function useHousehold() {

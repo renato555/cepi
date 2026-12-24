@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import {
   acceptInvitation,
   declineInvitation,
@@ -37,17 +37,26 @@ type NoticeProps = {
 
 /** Above the recipes and the groceries: who invites the user to their household. */
 export function InvitationNotice({ onJoined, onSignedOut }: NoticeProps) {
+  const { pathname } = useLocation()
   const [invitations, setInvitations] = useState<Invitation[]>([])
   const [joined, setJoined] = useState<Household | null>(null)
 
   useEffect(() => {
     let active = true
-    fetchInvitations()
-      .then((loaded) => active && setInvitations(loaded))
-      // The page is for something else, and says itself when something is wrong.
-      .catch(() => {})
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return
+      fetchInvitations()
+        .then((loaded) => active && setInvitations(loaded))
+        // The page is for something else, and says itself when something is wrong.
+        .catch(() => {})
+    }
+    refresh()
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('online', refresh)
     return () => {
       active = false
+      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('online', refresh)
     }
   }, [])
 
@@ -58,7 +67,7 @@ export function InvitationNotice({ onJoined, onSignedOut }: NoticeProps) {
           <span>
             You are in a household with {listOf(joined.members.filter((m) => !m.me).map((m) => m.name))} now.
           </span>
-          <Link to="/settings">Settings</Link>
+          {pathname !== '/groceries' && <Link to="/groceries">See the groceries</Link>}
         </p>
       )}
       <Invitations
@@ -81,7 +90,7 @@ type InvitationsProps = {
 }
 
 /** Each invitation with a button that opens it. */
-export function Invitations({ invitations, onJoined, onSignedOut }: InvitationsProps) {
+function Invitations({ invitations, onJoined, onSignedOut }: InvitationsProps) {
   const [groceries] = useGroceries()
   const [answered, setAnswered] = useState<string[]>([])
   const [open, setOpen] = useState<Invitation | null>(null)

@@ -238,7 +238,8 @@ def accept(invitation_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Househ
     left = user.household_id
     if len(_members(db, left)) > 1:
         raise HouseholdError(
-            "You are in a household with others. Leave it first, in Settings, to accept this."
+            "You are in a household with others. Leave it first, on the Groceries page, "
+            "to accept this."
         )
     theirs = select(literal(invitation.household_id), UsualItem.name).where(
         UsualItem.household_id == left
