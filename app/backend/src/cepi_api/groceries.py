@@ -526,9 +526,15 @@ def _wanted_amounts(
 
 
 def change_groceries(db: Session, user_id: uuid.UUID, changes: GroceryChanges) -> Changed:
-    """Makes all the changes, except to items to change, tick off or remove, or to take off what
-    is usual, that aren't there (any more)."""
     groceries = Groceries(db, user_id)
+    done = make_changes(groceries, changes)
+    groceries.save()
+    return done
+
+
+def make_changes(groceries: Groceries, changes: GroceryChanges) -> Changed:
+    """Makes all the changes, except to items to change, tick off or remove, or to take off what
+    is usual, that aren't there (any more). The caller saves."""
     items = groceries.items
     before = set(items)
     done = Changed([], [], [], [], [], [], [])
@@ -579,8 +585,6 @@ def change_groceries(db: Session, user_id: uuid.UUID, changes: GroceryChanges) -
             done.not_usual.append(name)
         elif name not in done.not_found:
             done.not_found.append(name)
-
-    groceries.save()
     return done
 
 

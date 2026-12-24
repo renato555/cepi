@@ -1,0 +1,14 @@
+/* What the pages in this folder share: the app's colours and type, or CEPI's. */
+:root {
+  color-scheme: light dark;
+  --ink: var(--color-text-primary, light-dark(#22201c, #f5f1ea));
+  --muted: var(--color-text-secondary, light-dark(#625b50, #b9b1a5));
+  --line: var(--color-border-tertiary, light-dark(#22201c1f, #f5f1ea26));
+  --surface: var(--color-background-primary, light-dark(#ffffff, #24211d));
+  font: 400 15px/1.4 var(--font-sans, system-ui, sans-serif);
+  color: var(--ink);
+  background: transparent;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+[hidden] { display: none !important; }

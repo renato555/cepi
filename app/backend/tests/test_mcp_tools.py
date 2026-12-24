@@ -58,6 +58,10 @@ STEW = {
 }
 
 
+# The page of the groceries, which every answer about them names.
+GROCERIES = "http://localhost/groceries"
+
+
 class Claude:
     """Calls tools as one person's connected Claude."""
 
@@ -135,6 +139,8 @@ def test_these_are_all_the_tools_and_none_deletes_or_shares_a_recipe(
         "search_recipes",
         "get_recipe",
         "show_recipes",
+        "show_checklist",
+        "save_checklist",
         "create_recipe",
         "save_copy",
         "update_recipe",
@@ -142,7 +148,13 @@ def test_these_are_all_the_tools_and_none_deletes_or_shares_a_recipe(
         "update_groceries",
     }  # and generate_photo, with a key
     read_only = {name for name, tool in tools.items() if tool["annotations"]["readOnlyHint"]}
-    assert read_only == {"get_overview", "search_recipes", "get_recipe", "show_recipes"}
+    assert read_only == {
+        "get_overview",
+        "search_recipes",
+        "get_recipe",
+        "show_recipes",
+        "show_checklist",
+    }
 
     # How to write a recipe comes from the one definition of it.
     content = tools["create_recipe"]["inputSchema"]["$defs"]
@@ -165,10 +177,10 @@ def test_claude_is_told_how_to_suggest_meals_and_buy_for_them(
     web: TestClient, claude: Claude
 ) -> None:
     told = initialize(web, claude)["instructions"]
-    steps = ("call get_overview", "ask in one go", "Propose them", "From a recipe to groceries")
+    steps = ("call get_overview", "ask in one go", "Propose them", "ingredients on the groceries")
     places = [told.index(step) for step in steps]
     assert places == sorted(places)
-    assert "the same ingredients in several" in told and "scale it to the servings" in told
+    assert "the same ingredients in several" in told and "call show_checklist" in told
 
 
 # --- recipes --------------------------------------------------------------------------------------
@@ -400,17 +412,21 @@ def show(claude: Claude, *recipes: Recipe) -> dict:
     return call_mcp(claude.web, claude.token, "tools/call", params).json()["result"]
 
 
-def test_the_page_of_the_cards_belongs_to_the_tool(web: TestClient, claude: Claude) -> None:
-    tools = tools_of(web, claude)
-    uri = tools["show_recipes"]["_meta"]["ui"]["resourceUri"]
-    assert [name for name, tool in tools.items() if "_meta" in tool] == ["show_recipes"]
-    [page] = call_mcp(web, claude.token, "resources/read", {"uri": uri}).json()["result"][
-        "contents"
-    ]
-    assert page["mimeType"] == "text/html;profile=mcp-app"
-    assert "ui/initialize" in page["text"]
-    # The sandbox loads nothing from elsewhere.
-    assert not re.search(r'(src|href)="|@import|url\(', page["text"])
+def test_the_pages_belong_to_their_tools(web: TestClient, claude: Claude) -> None:
+    shown = {
+        name: tool["_meta"]["ui"] for name, tool in tools_of(web, claude).items() if "_meta" in tool
+    }
+    assert set(shown) == {"show_recipes", "show_checklist", "save_checklist"}
+    # Only the checklist's button may use it: apps keep it from the model.
+    assert {name for name, ui in shown.items() if "visibility" in ui} == {"save_checklist"}
+    assert shown["save_checklist"]["visibility"] == ["app"]
+    for uri in {ui["resourceUri"] for ui in shown.values()}:
+        read = call_mcp(web, claude.token, "resources/read", {"uri": uri}).json()["result"]
+        [page] = read["contents"]
+        assert page["mimeType"] == "text/html;profile=mcp-app"
+        assert "ui/initialize" in page["text"] and "--surface:" in page["text"]
+        # The sandbox loads nothing from elsewhere.
+        assert not re.search(r'(src|href)="|@import|url\(', page["text"])
 
 
 def test_only_the_cards_get_the_photos(ana: User, claude: Claude) -> None:
@@ -925,7 +941,7 @@ def test_one_call_gives_what_a_suggestion_needs(
     assert claude("get_overview") == {
         "language": "en",
         "preferences": {"version": 0, "text": ""},
-        "groceries": {"to_buy": {}, "usual": [], "left_out": []},
+        "groceries": {"to_buy": {}, "usual": [], "left_out": [], "url": GROCERIES},
     }
     live_together(ana, ben)
     claude("update_preferences", version=0, text="- More fish")
@@ -950,6 +966,7 @@ def test_one_call_gives_what_a_suggestion_needs(
             },
             "usual": ["milk", "coffee"],
             "left_out": ["leek", "salt"],
+            "url": GROCERIES,
         },
     }
     assert claude("get_overview") == {
@@ -990,7 +1007,7 @@ def groceries_of(claude: Claude) -> dict[str, str | None]:
 def test_claude_says_what_was_bought(ana: User, claude: Claude) -> None:
     claude("update_groceries", to_buy=[{"name": "leek"}, {"name": "rice"}])
     done = claude("update_groceries", bought=["Leek", "sugar"])
-    assert done == {"bought": ["leek"], "not_found": ["sugar"]}
+    assert done == {"bought": ["leek"], "not_found": ["sugar"], "url": GROCERIES}
     assert groceries_of(claude) == {"rice": None}
     items = signed_in_client(ana).get("/api/groceries").json()["items"]
     assert {each["name"]: each["to_buy"] for each in items} == {"leek": False, "rice": True}
@@ -1012,6 +1029,7 @@ def test_claude_changes_several_groceries_in_one_call(ana: User, claude: Claude)
             {"name": "egg", "amount": "6 piece", "note": "free range"},
             {"name": "gift wrap"},
         ],
+        "url": GROCERIES,
     }
     amounts = [{"amount": 200, "unit": "g"}, {"amount": 1, "unit": "piece"}]
     changed = claude(
@@ -1029,6 +1047,7 @@ def test_claude_changes_several_groceries_in_one_call(ana: User, claude: Claude)
         ],
         "removed": ["gift wrap"],
         "not_found": ["sugar", "saffron"],
+        "url": GROCERIES,
     }
     expected = {"leek": "200 g + 1 piece", "egg": "10 piece", "rice": None}
     assert groceries_of(claude) == expected
@@ -1046,7 +1065,12 @@ def test_claude_changes_what_is_usual(claude: Claude) -> None:
     claude("update_groceries", to_buy=[{"name": "milk"}], usual=["Milk", "coffee"])
     assert claude("get_overview")["groceries"]["usual"] == ["milk", "coffee"]
     changed = claude("update_groceries", usual=["egg"], not_usual=["milk", "tea"])
-    assert changed == {"usual": ["egg"], "not_usual": ["milk"], "not_found": ["tea"]}
+    assert changed == {
+        "usual": ["egg"],
+        "not_usual": ["milk"],
+        "not_found": ["tea"],
+        "url": GROCERIES,
+    }
     assert claude("get_overview")["groceries"]["usual"] == ["egg", "coffee"]
     assert groceries_of(claude) == {"milk": None}
 
@@ -1057,7 +1081,10 @@ def test_claude_uses_the_groceries_of_the_household_its_person_is_in(
     bens = Claude(web, ben)
     claude("update_groceries", to_buy=[{"name": "rice"}])
     assert groceries_of(bens) == {}
-    assert bens("update_groceries", remove=["rice"]) == {"not_found": ["rice"]}
+    assert bens("update_groceries", remove=["rice"]) == {
+        "not_found": ["rice"],
+        "url": GROCERIES,
+    }
     live_together(ana, ben)
     bens("update_groceries", to_buy=[{"name": "leek"}])
     assert groceries_of(claude) == groceries_of(bens) == {"leek": None, "rice": None}
@@ -1089,3 +1116,173 @@ def test_the_fullest_groceries_fit_in_what_claude_takes(claude: Claude) -> None:
     claude("update_groceries", to_buy=many, usual=usual)
     # Claude Code takes 25,000 tokens; a token is 3 characters or more in such text.
     assert len(claude._call("get_overview", {"only": ["groceries"]})[1]) < 90_000
+
+
+# --- recipes on the groceries ---------------------------------------------------------------------
+
+
+def test_claude_adds_what_recipes_need_in_one_call(ana: User, claude: Claude) -> None:
+    stew = claude("create_recipe", recipe=STEW)["id"]  # for 4
+    publish(dish())  # for 4: 400 g of bean, and salt
+    done = claude(
+        "update_groceries",
+        recipes=[{"id": stew, "servings": 2}, {"id": public_id("Bean Stew")}],
+        leave=["salt"],
+        to_buy=[{"name": "milk"}],
+    )
+    assert groceries_of(claude) == {"bean": "650 g", "onion": "0.75 piece", "milk": None}
+    assert sorted(done["added"]) == ["bean", "milk", "onion"]
+    assert done["not_added"] == ["salt"]
+
+    # What was at home the last time stays out, unless they need it.
+    again = {"recipes": [{"id": public_id("Bean Stew")}]}
+    assert claude("update_groceries", **again)["not_added"] == ["salt"]
+    assert "not_added" not in claude("update_groceries", **again, take=["salt"])
+    assert "salt" in groceries_of(claude)
+    assert "not_added" not in claude("update_groceries", **again)
+
+
+def test_recipes_and_other_changes_are_made_together_or_not_at_all(ben, claude: Claude) -> None:
+    theirs = str(make_recipe(ben, "soup").id)
+    message = claude.fails("update_groceries", recipes=[{"id": theirs}], to_buy=[{"name": "tea"}])
+    assert "no recipe with this id" in message
+    claude("update_groceries", to_buy=[{"name": f"thing {n}"} for n in range(299)])
+    stew = claude("create_recipe", recipe=STEW)["id"]
+    assert "at most 300" in claude.fails("update_groceries", recipes=[{"id": stew}])
+    assert len(groceries_of(claude)) == 299
+
+
+# --- the checklist --------------------------------------------------------------------------------
+
+
+def save(claude: Claude, shown: dict, **ticked) -> dict:
+    """Presses the button of a checklist."""
+    recipes = [{"id": each["id"], "servings": each["servings"]} for each in shown["recipes"]]
+    saved = claude("save_checklist", checklist=shown["id"], recipes=recipes, **ticked)
+    assert saved.pop("url") == GROCERIES
+    return saved
+
+
+def seen(shown: dict, *names: str) -> list[dict]:
+    """These items of the list, unticked."""
+    return [
+        {"name": each["name"], "version": each["version"]}
+        for each in shown["on_list"]
+        if each["name"] in names
+    ]
+
+
+def test_the_checklist_has_all_that_could_be_to_buy(ana: User, claude: Claude) -> None:
+    stew = claude("create_recipe", recipe=STEW)["id"]  # for 4
+    publish(dish())  # for 4: 400 g of bean, and salt
+    claude(
+        "update_groceries",
+        to_buy=[{"name": "onion", "amount": 200, "unit": "g"}, {"name": "milk"}, {"name": "tea"}],
+        usual=["milk", "coffee", "onion"],
+    )
+    claude("update_groceries", bought=["tea"])
+    recipes = [{"id": stew, "servings": 2}, {"id": public_id("Bean Stew")}]
+    shown = claude("show_checklist", recipes=recipes)
+    assert [(each["title"], each["servings"]) for each in shown["recipes"]] == [
+        ("Bean Stew", 2),
+        ("Bean Stew", 4),
+    ]
+    assert shown["on_list"] == [
+        {"name": "onion", "amounts": [{"amount": 200, "unit": "g"}], "version": 1},
+        {"name": "milk", "version": 1},
+    ]
+    assert shown["needed"] == [
+        {"name": "bean", "amounts": [{"amount": 650, "unit": "g"}]},
+        {"name": "onion", "amounts": [{"amount": 0.75, "unit": "piece"}]},
+        {"name": "salt"},  # one recipe can do without, the other can't
+    ]
+    assert shown["usual"] == ["coffee"]  # the others are there already
+    assert (shown["language"], shown["url"]) == ("en", GROCERIES)
+    assert set(groceries_of(claude)) == {"milk", "onion"}  # showing it changes nothing
+
+
+def test_saving_adds_what_is_ticked_and_takes_off_the_rest(claude: Claude) -> None:
+    stew = claude("create_recipe", recipe=STEW)["id"]
+    claude("update_groceries", to_buy=[{"name": "egg"}, {"name": "milk"}], usual=["coffee"])
+    recipes = [{"id": stew, "servings": 8}]
+    shown = claude("show_checklist", recipes=recipes)
+    saved = save(
+        claude,
+        shown,
+        take=["bean"],
+        leave=["onion", "salt"],
+        usual=["coffee"],
+        at_home=seen(shown, "egg"),
+    )
+    assert saved == {"added": ["bean", "coffee"], "removed": ["egg"], "to_buy": 3}
+    assert groceries_of(claude) == {"bean": "1000 g", "coffee": None, "milk": None}
+
+    again = claude("show_checklist", recipes=recipes)
+    left_out = [each["name"] for each in again["needed"] if each.get("left_out")]
+    assert left_out == ["onion"]  # salt is optional anyway
+    # What was taken off the list is at home too.
+    assert "egg" in claude("get_overview")["groceries"]["left_out"]
+
+
+def test_an_item_on_the_list_that_a_recipe_needs_too(claude: Claude) -> None:
+    stew = claude("create_recipe", recipe=STEW)["id"]
+    claude("update_groceries", to_buy=[{"name": "bean", "amount": 100, "unit": "g"}])
+    shown = claude("show_checklist", recipes=[{"id": stew}])
+    save(claude, shown, take=["bean"], leave=["onion", "salt"])
+    assert groceries_of(claude) == {"bean": "600 g"}
+    shown = claude("show_checklist", recipes=[{"id": stew}])
+    saved = save(claude, shown, leave=["bean", "onion", "salt"], at_home=seen(shown, "bean"))
+    assert saved == {"removed": ["bean"], "to_buy": 0}
+    assert groceries_of(claude) == {}
+
+
+def test_what_someone_needs_since_the_checklist_was_shown_stays(claude: Claude) -> None:
+    claude("update_groceries", to_buy=[{"name": "egg"}, {"name": "milk"}, {"name": "tea"}])
+    shown = claude("show_checklist")
+    claude("update_groceries", to_buy=[{"name": "egg", "amount": 6, "unit": "piece"}])
+    claude("update_groceries", bought=["tea"])
+    saved = save(claude, shown, at_home=seen(shown, "egg", "milk", "tea"))
+    assert saved == {"removed": ["milk"], "to_buy": 1}
+    assert groceries_of(claude) == {"egg": "6 piece"}
+
+
+def test_a_checklist_is_saved_only_once(claude: Claude) -> None:
+    stew = claude("create_recipe", recipe=STEW)["id"]
+    shown = claude("show_checklist", recipes=[{"id": stew}])
+    ticked = {"take": ["bean", "onion"], "leave": ["salt"]}
+    save(claude, shown, **ticked)
+    before = groceries_of(claude)
+    assert save(claude, shown, **ticked) == {"saved_before": True, "to_buy": 2}
+    assert groceries_of(claude) == before
+
+
+def test_a_refused_checklist_can_be_saved_later(claude: Claude) -> None:
+    claude("update_groceries", to_buy=[{"name": f"thing {n}"} for n in range(300)], usual=["tea"])
+    shown = claude("show_checklist")
+    message = claude.fails("save_checklist", checklist=shown["id"], usual=["tea"])
+    assert "at most 300 items" in message
+    saved = save(claude, shown, usual=["tea"], at_home=seen(shown, "thing 1"))
+    assert saved == {"added": ["tea"], "removed": ["thing 1"], "to_buy": 300}
+
+
+def test_a_checklist_has_only_what_the_person_can_read(web, ana, ben, claude: Claude) -> None:
+    theirs = [{"id": str(make_recipe(ben, "soup").id), "servings": 2}]
+    Claude(web, ben)("update_groceries", to_buy=[{"name": "secret truffle"}])
+    some_id = "00000000-0000-4000-8000-000000000000"
+    assert "no recipe with this id" in claude.fails("show_checklist", recipes=theirs)
+    assert "no recipe with this id" in claude.fails(
+        "save_checklist", checklist=some_id, recipes=theirs, take=["pasta"]
+    )
+    home = [{"name": "secret truffle", "version": 1}]
+    assert claude("save_checklist", checklist=some_id, at_home=home)["to_buy"] == 0
+    assert set(groceries_of(Claude(web, ben))) == {"secret truffle"}
+    live_together(ana, ben)
+    assert claude("show_checklist", recipes=theirs)["needed"]
+
+
+def test_an_empty_or_endless_checklist_isnt_shown(ana: User, claude: Claude) -> None:
+    assert "nothing to go through" in claude.fails("show_checklist")
+    for part in range(3):
+        names = [f"{part} {n} {'x' * 90}" for n in range(300)]
+        claude("update_groceries", usual=names)
+    assert "too long for one checklist" in claude.fails("show_checklist")

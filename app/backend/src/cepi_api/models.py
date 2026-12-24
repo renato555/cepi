@@ -205,6 +205,19 @@ class LeftOutItem(Base):
     name: Mapped[str] = mapped_column(Text, primary_key=True)
 
 
+class UsedChecklist(Base):
+    """A grocery checklist from a conversation (`show_checklist` of the MCP) that was saved. It can
+    be sent again, by someone who got no answer or opens the conversation later, and changes nothing
+    then."""
+
+    __tablename__ = "used_checklists"
+
+    household_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("households.id", ondelete="CASCADE"), primary_key=True
+    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+
+
 class ItemSection(Base):
     """Where the household says the shop has an item, when that isn't where CEPI would look for it
     (`sections`). It goes by the name, so it is there again the next time the item is needed."""
@@ -499,6 +512,7 @@ __all__ = [
     "RecipeImage",
     "RecipeIngredient",
     "RecipeLink",
+    "UsedChecklist",
     "User",
     "UserSession",
     "UsualItem",

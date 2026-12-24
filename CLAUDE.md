@@ -103,23 +103,32 @@ page filters by one meal and by Quick (at most 20 min), Light (at most 450 kcal)
 which follow from the recipe's numbers and are not saved: `app/frontend/src/recipe-filters.ts` has the limits. The
 filters are in the address. Recipes that lack what a filter asks about are left out and counted in a line.
 
-**The CEPI MCP** (server name `cepi`) has 10 tools. `get_overview` reads what a suggestion needs in one call:
-everyone's preferences and the groceries, what is usual included. The others find, read, add and change recipes
-(`search_recipes` filters by words, time, meal, calories, protein and what is missing; `update_recipe` changes only the
-parts that are sent, meals and nutrition included), show them and start generated photos; change the person's
-preferences, one markdown text that the app's Settings page edits too; and change the household's groceries. It can't
-delete or share recipes. It also reads the recipes and preferences of the other members of the person's household, and
-says whose they are, but can't change them. Public recipes it finds only when asked for them (`public` in
-`search_recipes`), so that they are never taken for the person's taste. `save_copy` makes a public or a member's recipe
-the person's own. What it tells Claude at the start (`_INSTRUCTIONS` in `cepi_api/mcp_server.py`) is cut off at 4,096
-characters. Create or change something only when the user asked for it, then give the link. The MCP's address and links
-to how AI apps add it are on the Settings page (click your name in the app). Without it a recipe agreed in a
-conversation stays there.
+**The CEPI MCP** (server name `cepi`) has 12 tools, one of them only for a button. `get_overview` reads what a
+suggestion needs in one call: everyone's preferences and the groceries, what is usual included. The others find, read,
+add and change recipes (`search_recipes` filters by words, time, meal, calories, protein and what is missing;
+`update_recipe` changes only the parts that are sent, meals and nutrition included), show them and start generated
+photos; change the person's preferences, one markdown text that the app's Settings page edits too; and change the
+household's groceries. It can't delete or share recipes. It also reads the recipes and preferences of the other members
+of the person's household, and says whose they are, but can't change them. Public recipes it finds only when asked for
+them (`public` in `search_recipes`), so that they are never taken for the person's taste. `save_copy` makes a public or
+a member's recipe the person's own. What it tells Claude at the start (`_INSTRUCTIONS` in `cepi_api/mcp_server.py`) is
+cut off at 4,096 characters. Create or change something only when the user asked for it, then give the link. The MCP's
+address and links to how AI apps add it are on the Settings page (click your name in the app). Without it a recipe
+agreed in a conversation stays there.
 
 `show_recipes` puts up to 8 recipes into the conversation as cards with their photos, in AI apps that support MCP Apps;
-others get the text. The cards are one page that stands on its own, `cepi_api/recipe_cards.html`, texts included. The
-photos are small copies in the answer's `_meta`, which the model doesn't get, and must stay within `MAX_CARD_PHOTOS`:
-Claude shows no cards when an answer is too long.
+others get the text. The photos are small copies in the answer's `_meta`, which the model doesn't get, and must stay
+within `MAX_CARD_PHOTOS`: Claude shows no cards when an answer is too long.
+
+`show_checklist` is for going through what to buy before an order or a shop: what is on the groceries, what recipes
+that weren't added yet need besides, and what is usual, to untick what is at home and tick what is needed. Its button
+calls `save_checklist`, which apps keep from the model; it adds by the rules of a recipe's page (`grocery_needs.py`)
+and removes what was unticked, unless more of it was needed since. A checklist is saved once (`used_checklists`), so
+that a second press, or an old conversation, changes nothing. Only a recipe's ingredients go on the groceries without
+it: `recipes` in `update_groceries`, which leaves out what a recipe's page wouldn't select.
+
+What these look like is in `cepi_api/cards/`: a page for each, and what they share, which `_page` puts into them,
+because an AI app gets one file that loads nothing. Their texts are in them.
 
 Recipe content (titles, ingredient lines, photos), preferences, what is in the groceries, the email addresses
 households invite, and the tokens of share and invite links never go into git or logs.
@@ -142,7 +151,8 @@ is to buy, and taken off; the form that edits an item has it too. There is no li
 The page is filled from recipes, from what is usual and by hand; then what is at home after all is ticked off or
 removed. A recipe's page shows first what the recipe needs, to untick what the household has. What was left out is
 remembered (`left_out_items`), such as salt, and isn't selected the next time, until someone selects it; neither is
-what is optional. Adding a recipe again adds it again.
+what is optional. Unticking something in the checklist of a conversation counts as leaving it out, too. Adding a recipe
+again adds it again.
 A tick means bought, or at home already. The item stays in sight under **Done** for a few hours, and unticking brings
 its amounts back; then it is gone. That it was ticked off is kept, with the amounts and when (`bought_items`), so that
 CEPI can later suggest what is bought again and again as usual; nothing reads it yet. Unticking takes that back, and
@@ -227,7 +237,7 @@ cepi/
   pictures, and the pictures and the film in `public/art/` are of made-up dishes and of some of CEPI's own public
   recipes, a few of whose names are in the texts: the one exception to keeping recipe content out of git.
 - Every text a person sees is in `app/frontend/src/texts/`, in `en.tsx` and `hr.tsx`, never in a component (but for the
-  MCP's recipe cards); a text
+  pages the MCP shows); a text
   missing in Croatian fails the build. Components take them with `useTexts()`. Croatian says "ti", uses one word per
   thing (listed at the top of `hr.tsx`), never inflects a name or value that is filled in, and doesn't assume
   anyone's gender. The backend sends no texts for people: a refusal is a code with values (`cepi_api/refusals.py`),

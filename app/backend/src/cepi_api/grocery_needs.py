@@ -1,7 +1,8 @@
-"""What a recipe needs, and adding that to the groceries. What the household leaves out, because it
+"""What recipes need, and adding that to the groceries. What the household leaves out, because it
 has it, is remembered and isn't selected at first the next time. See docs/plans/simplify.md."""
 
 import uuid
+from collections.abc import Collection, Iterable, Sequence
 from typing import Annotated, NamedTuple
 
 from fastapi import APIRouter, Depends, Query
@@ -16,17 +17,20 @@ from cepi_api.groceries import (
     AllGroceries,
     Amount,
     Amounts,
+    Changed,
     Groceries,
+    GroceryChanges,
     ItemName,
     add_up,
     as_list,
     by_name,
     everything,
     item_name,
+    make_changes,
     read_left_out,
 )
 from cepi_api.ingredients import WRITE_CONFIG
-from cepi_api.models import LeftOutItem, Recipe, User
+from cepi_api.models import LeftOutItem, Recipe, UsedChecklist, User
 from cepi_api.recipes import can_read
 from cepi_api.saving import RecipeNotFound, Servings
 
@@ -75,31 +79,40 @@ class Line(NamedTuple):
 Needs = dict[Line, Amounts]
 
 
-def _needs_of(recipe: Recipe, servings: int) -> Needs:
-    """What cooking so many servings takes. A range counts with its upper number."""
+class ToCook(NamedTuple):
+    recipe: Recipe
+    servings: int
+
+
+def _needs_of(cooking: Iterable[ToCook]) -> Needs:
+    """What cooking all of it takes. A range counts with its upper number."""
     needs: Needs = {}
-    for row in recipe.ingredients:
-        line = Line(item_name(row.item), row.optional)
-        amounts = {}
-        if row.amount is not None:
-            amount = (row.amount_max or row.amount) * servings / recipe.servings
-            amounts = {row.unit: round(amount, 6)}
-        needs[line] = add_up(needs.get(line, {}), amounts)
+    for recipe, servings in cooking:
+        for row in recipe.ingredients:
+            line = Line(item_name(row.item), row.optional)
+            amounts = {}
+            if row.amount is not None:
+                amount = (row.amount_max or row.amount) * servings / recipe.servings
+                amounts = {row.unit: round(amount, 6)}
+            needs[line] = add_up(needs.get(line, {}), amounts)
     return needs
 
 
-def _add(groceries: Groceries, needs: Needs, picks: Picks, left_out: set[str]) -> set[str]:
-    """Returns what the recipe can't do without and wasn't added."""
+def _add(
+    groceries: Groceries, needs: Needs, picks: Picks, left_out: set[str]
+) -> tuple[set[str], set[str]]:
+    """Returns what was added, and what the recipes can't do without and wasn't added."""
     take = {Line(pick.name, pick.optional) for pick in picks.take}
     leave = {Line(pick.name, pick.optional) for pick in picks.leave}
-    left = set()
+    added, left = set(), set()
     for line, amounts in needs.items():
         wanted = line in take or not (line.optional or line.name in left_out)
         if wanted and line not in leave:
             groceries.need(line.name, amounts)
+            added.add(line.name)
         elif not line.optional:
             left.add(line.name)
-    return left
+    return added, left
 
 
 def _remember(groceries: Groceries, needs: Needs, left: set[str], left_out: set[str]) -> None:
@@ -125,8 +138,9 @@ def _readable(db: Session, user: User, recipe_id: uuid.UUID) -> Recipe:
     return recipe
 
 
-def recipe_needs(db: Session, user: User, recipe_id: uuid.UUID, servings: int) -> list[Need]:
-    needs = _needs_of(_readable(db, user, recipe_id), servings)
+def needs_for(db: Session, user: User, cooking: Iterable[ToCook]) -> list[Need]:
+    """What all of it takes together, by name."""
+    needs = _needs_of(cooking)
     left_out = set(read_left_out(db, user.id))
     return [
         Need(
@@ -139,14 +153,109 @@ def recipe_needs(db: Session, user: User, recipe_id: uuid.UUID, servings: int) -
     ]
 
 
+def _add_needs(groceries: Groceries, user: User, cooking: Iterable[ToCook], picks: Picks):
+    needs = _needs_of(cooking)
+    left_out = set(read_left_out(groceries.db, user.id))
+    added, left = _add(groceries, needs, picks, left_out)
+    _remember(groceries, needs, left, left_out)
+    return added
+
+
 def add_recipe(db: Session, user: User, recipe_id: uuid.UUID, servings: int, picks: Picks) -> None:
     """Adds what the recipe needs, every time."""
     groceries = Groceries(db, user.id)
-    needs = _needs_of(_readable(db, user, recipe_id), servings)
-    left_out = set(read_left_out(db, user.id))
-    left = _add(groceries, needs, picks, left_out)
-    _remember(groceries, needs, left, left_out)
+    _add_needs(groceries, user, [ToCook(_readable(db, user, recipe_id), servings)], picks)
     groceries.save()
+
+
+class RecipesAdded(NamedTuple):
+    added: set[str]
+    # What the recipes need and wasn't added: it is optional, or was left out.
+    not_added: set[str]
+
+
+def add_recipes(
+    db: Session,
+    user: User,
+    cooking: Sequence[ToCook],
+    changes: GroceryChanges,
+    *,
+    take: Collection[str],
+    leave: Collection[str],
+) -> tuple[RecipesAdded, Changed]:
+    """Adds what the recipes need, but for what was left out the last time or is optional and isn't
+    in `take`, and makes these changes, in one go."""
+    groceries = Groceries(db, user.id)
+    needed = {line.name for line in _needs_of(cooking)}
+    added = _add_needs(groceries, user, cooking, _picks(take, leave))
+    done = make_changes(groceries, changes)
+    groceries.save()
+    return RecipesAdded(added, needed - added), done
+
+
+def _picks(take: Collection[str], leave: Collection[str]) -> Picks:
+    """By name alone, whether the recipes can do without or not."""
+
+    def lines(names: Collection[str]) -> list[Pick]:
+        return [Pick(name=name, optional=optional) for name in names for optional in (False, True)]
+
+    # Not checked again: twice as many as names.
+    return Picks.model_construct(take=lines(take), leave=lines(leave))
+
+
+class AtHome(BaseModel):
+    """An item on the list that the household has after all."""
+
+    model_config = WRITE_CONFIG
+
+    name: ItemName
+    version: int = Field(description="The item's, when it was shown.")
+
+
+class SavedChecklist(NamedTuple):
+    added: list[str]
+    removed: list[str]
+
+
+def save_checklist(
+    db: Session,
+    user: User,
+    checklist_id: uuid.UUID,
+    cooking: Sequence[ToCook],
+    *,
+    take: Collection[str],
+    leave: Collection[str],
+    usual: Collection[str],
+    at_home: Sequence[AtHome],
+) -> SavedChecklist | None:
+    """Adds what the recipes need and these usual items, and removes what is at home, in one go and
+    only once: None when this checklist was saved before. What is at home counts as left out."""
+    groceries = Groceries(db, user.id)
+    key = (groceries.household_id, checklist_id)
+    if db.get(UsedChecklist, key) is not None:
+        return None
+    db.add(UsedChecklist(household_id=key[0], id=key[1]))
+    # First, so that nothing that is added now is removed.
+    removed = set()
+    for each in at_home:
+        item = groceries.items.get(each.name)
+        # Someone needs more of it since, or it was ticked off: that stays.
+        if item is not None and item.to_buy and item.version == each.version:
+            groceries.remove(each.name)
+            removed.add(each.name)
+    left_out = set(read_left_out(db, user.id))
+    db.add_all(
+        LeftOutItem(household_id=groceries.household_id, name=name) for name in removed - left_out
+    )
+    db.flush()
+    added = _add_needs(groceries, user, cooking, _picks(take, leave))
+    for name in usual:
+        # To buy already, there is no more needed of it: nobody said how much.
+        if not (name in groceries.items and groceries.items[name].to_buy):
+            groceries.need(name, {})
+            added.add(name)
+    groceries.save()
+    return SavedChecklist(sorted(added, key=by_name), sorted(removed, key=by_name))
 
 
 # --- routes ---------------------------------------------------------------------------------------
@@ -163,7 +272,7 @@ def get_recipe_needs(
     user: CurrentUser,
     db: DbSession,
 ) -> list[Need]:
-    return recipe_needs(db, user, recipe_id, servings)
+    return needs_for(db, user, [ToCook(_readable(db, user, recipe_id), servings)])
 
 
 @router.post("/recipes/{recipe_id}")

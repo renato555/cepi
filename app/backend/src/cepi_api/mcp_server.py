@@ -44,12 +44,21 @@ from cepi_api.groceries import (
     ItemChange,
     ItemName,
     ToBuy,
-    change_groceries,
+    add_up,
+    as_list,
     read_groceries,
     read_left_out,
     read_usual,
 )
-from cepi_api.ingredients import IngredientGroup, IngredientLine
+from cepi_api.grocery_needs import (
+    AtHome,
+    Need,
+    ToCook,
+    add_recipes,
+    needs_for,
+    save_checklist,
+)
+from cepi_api.ingredients import WRITE_CONFIG, IngredientGroup, IngredientLine
 from cepi_api.language import Language, has_word
 from cepi_api.meals import MealName
 from cepi_api.models import PublicDish, Recipe, RecipeImage, RecipeIngredient, User
@@ -71,6 +80,7 @@ from cepi_api.saving import (
     RecipeNotFound,
     RecipePatch,
     RecipeTooLong,
+    Servings,
 )
 from cepi_api.sections import Section
 
@@ -81,7 +91,7 @@ and what they usually have). Use it whenever they talk about what to cook, buy o
 have, or what they bought or ran out of.
 
 - Create or change something only when the person asked for it or said yes; offering is fine. Do \
-it in one call, never from a guess, and say what changed, with the link of a recipe you saved.
+it in one call, never from a guess, and say what changed, with its link (`url`).
 - Before suggesting meals, call get_overview and search_recipes. Mind the preferences of \
 everyone who eats (ask who if unclear). CEPI doesn't know what is at home: ask what needs using \
 up, and favour that.
@@ -97,14 +107,15 @@ To keep one: save_copy.
 - For several meals at once, ask in one go only what is still open: how many, who eats, how much \
 time, what they feel like. Propose them with links to saved recipes, and use the same ingredients \
 in several so that there is less to buy. CEPI keeps no meal plan: what lasts is the groceries.
-- From a recipe to groceries: read it (get_recipe), scale it to the servings they cook, and ask in \
-one go what of it they have. Leave that out, and what is optional; count on having what is in \
-`left_out`, but say so. Add the rest with update_groceries after a yes. For several recipes, add \
-up what they need first.
-- When they want to order groceries or stock up: first the recipes they want to cook, then go \
-through the `usual` items that aren't to buy and ask which they need. Then read out what is to buy \
-and remove what they have after all. With store tools, offer prices, deals and the cart. Make an \
-item usual, or not any more, only when asked or after a yes; buying or removing it doesn't.
+- When they want a recipe's ingredients on the groceries, add them at once: update_groceries with \
+`recipes`, for the servings they cook. Say what it left out (`not_added`).
+- Before they order or stock up, or to pick what to buy: call show_checklist. It has all that is \
+to buy and usual, so pass only recipes they will cook that weren't added yet; ask when unclear. \
+There they untick what is at home, tick what they need and save it with a button: don't ask that \
+in text, and wait until they are done. Then read what is to buy with \
+get_overview, give its link to adjust it, and with store tools offer prices, deals and \
+the cart.
+- Make an item usual, or not any more, only when asked or after a yes; buying it doesn't.
 - Bought: say so in `bought`, which keeps it for later. At home already or not wanted any more: \
 `remove` it. A filled cart isn't bought yet. CEPI has no products or prices; if the person has \
 store tools, find products there, fill the cart only after a yes, and never place an order.
@@ -731,6 +742,10 @@ def update_preferences(
 # --- the groceries --------------------------------------------------------------------------------
 
 
+def _groceries_url() -> str:
+    return f"{get_settings().public_origin}/groceries"
+
+
 class GroceryEntry(BaseModel):
     """What there is none of is left out."""
 
@@ -748,10 +763,36 @@ class GroceriesResult(BaseModel):
     # Names, also of items that are to buy.
     usual: list[str]
     left_out: list[str]
+    # The page where they can change all of that.
+    url: str
+
+
+# Two weeks of dinners.
+MAX_TO_COOK = 14
+
+
+class RecipeToCook(BaseModel):
+    model_config = WRITE_CONFIG
+
+    id: RecipeId
+    servings: Servings | None = Field(
+        default=None, description="How many they cook. Left out: as many as the recipe is for."
+    )
+
+
+def _to_cook(db: Session, user: User, recipes: list[RecipeToCook]) -> list[ToCook]:
+    cooking = []
+    for each in recipes:
+        recipe = _read(db, user, _parse_id(each.id))
+        cooking.append(ToCook(recipe, each.servings or recipe.servings))
+    return cooking
 
 
 class GroceryUpdate(BaseModel):
     """What a change did; what it didn't do is left out."""
+
+    # What the recipes need and wasn't added.
+    not_added: list[str] | None
 
     # The names that weren't there before.
     added: list[str] | None
@@ -763,6 +804,7 @@ class GroceryUpdate(BaseModel):
     # The names that are usual now, and that aren't any more.
     usual: list[str] | None
     not_usual: list[str] | None
+    url: str
 
 
 def _write_amounts(amounts: list[Amount]) -> str | None:
@@ -774,13 +816,37 @@ def _grocery(item: Item) -> GroceryEntry:
 
 
 def update_groceries(
+    recipes: Annotated[
+        list[RecipeToCook],
+        Field(
+            description="Recipes, saved or public, whose ingredients to add, scaled and added up. "
+            "What is optional, or was at home the last time, isn't added: `not_added` names it.",
+            max_length=MAX_TO_COOK,
+        ),
+    ] = [],  # noqa: B006 - never changed
+    take: Annotated[
+        list[ItemName],
+        Field(
+            description="Only with `recipes`: what of them to add also when it is optional or was "
+            "at home the last time, because the person needs it.",
+            max_length=MAX_ITEMS,
+        ),
+    ] = [],  # noqa: B006
+    leave: Annotated[
+        list[ItemName],
+        Field(
+            description="Only with `recipes`: what of them not to add, because the person has it. "
+            "CEPI remembers that for the next recipe.",
+            max_length=MAX_ITEMS,
+        ),
+    ] = [],  # noqa: B006
     to_buy: Annotated[
         list[ToBuy],
         Field(
             description="Items to buy. An amount is added to what is to buy of the item already.",
             max_length=MAX_ITEMS,
         ),
-    ] = [],  # noqa: B006 - never changed
+    ] = [],  # noqa: B006
     change: Annotated[
         list[ItemChange],
         Field(
@@ -834,22 +900,194 @@ def update_groceries(
         not_usual=not_usual,
     )
     with new_session() as db:
-        user_id = _user_id()
+        user = _user(db)
+        cooking = _to_cook(db, user, recipes)
+        before = {item.name for item in read_groceries(db, user.id)}
         try:
-            done = change_groceries(db, user_id, changes)
+            of_recipes, done = add_recipes(db, user, cooking, changes, take=take, leave=leave)
         except GroceriesError as error:
             raise ToolError(str(error)) from None
-        about = {*done.added, *done.changed}
-        now = [item for item in read_groceries(db, user_id) if item.name in about]
+        about = {*of_recipes.added, *done.added, *done.changed}
+        now = [item for item in read_groceries(db, user.id) if item.name in about]
+        new = sorted(of_recipes.added - before)
     return _json(
         GroceryUpdate(
-            added=done.added or None,
+            not_added=sorted(of_recipes.not_added) or None,
+            added=[*done.added, *new] or None,
             to_buy=[_grocery(item) for item in now if item.to_buy] or None,
             bought=done.bought or None,
             removed=[item.name for item in done.removed] or None,
             not_found=done.not_found or None,
             usual=done.usual or None,
             not_usual=done.not_usual or None,
+            url=_groceries_url(),
+        )
+    )
+
+
+# --- the checklist --------------------------------------------------------------------------------
+
+
+class CookedRecipe(BaseModel):
+    id: uuid.UUID
+    title: str
+    servings: int
+
+
+class ListedItem(BaseModel):
+    """Something that is to buy already."""
+
+    name: str
+    amounts: list[Amount] | None
+    version: int
+
+
+class NeededItem(BaseModel):
+    name: str
+    amounts: list[Amount] | None
+    # Said only when it is so.
+    optional: Literal[True] | None
+    left_out: Literal[True] | None
+
+
+class Checklist(BaseModel):
+    id: uuid.UUID
+    language: Language
+    url: str
+    on_list: list[ListedItem]
+    recipes: list[CookedRecipe]
+    needed: list[NeededItem]
+    # Names, but for what is on the list or needed.
+    usual: list[str]
+
+
+class ChecklistSaved(BaseModel):
+    added: list[str] | None
+    removed: list[str] | None
+    # How many items are to buy now.
+    to_buy: int
+    saved_before: Literal[True] | None
+    url: str
+
+
+ToCookList = Annotated[
+    list[RecipeToCook],
+    Field(
+        description="Recipes they are going to cook, saved or public, whose ingredients aren't on "
+        "the groceries yet. Leave it out when there are none.",
+        max_length=MAX_TO_COOK,
+    ),
+]
+
+
+def _by_item(needs: list[Need]) -> list[NeededItem]:
+    """Each item once, also when one recipe can do without it and another can't."""
+    lines: dict[str, list[Need]] = {}
+    for need in needs:
+        lines.setdefault(need.name, []).append(need)
+    return [
+        NeededItem(
+            name=name,
+            amounts=as_list(
+                add_up(*({each.unit: each.amount for each in need.amounts} for need in same))
+            )
+            or None,
+            optional=all(need.optional for need in same) or None,
+            left_out=any(need.left_out for need in same) or None,
+        )
+        for name, same in lines.items()
+    ]
+
+
+def show_checklist(recipes: ToCookList = []) -> str:  # noqa: B006 - never changed
+    """Show the person a checklist in the conversation, to go through what to buy before they order
+    or shop: what is on the groceries already, what these recipes need besides, and what is usual in
+    their household. They untick what they have at home, tick what else they need, and save it with
+    its button: that adds and removes it all, so don't do any of it yourself. Nothing changes before
+    that. To only add a recipe's ingredients, use update_groceries.
+    You get what is on it. `on_list` and `needed` are ticked at first, but not what is `optional` or
+    `left_out` (they had it the last time), unless it is on the list; nothing `usual` is. An app
+    that can't show the checklist shows nothing: when the person doesn't see it, ask them in text
+    instead what of it they have and which of `usual` they need, and change that with
+    update_groceries, or give them the link."""
+    with new_session() as db:
+        user = _user(db)
+        cooking = _to_cook(db, user, recipes)
+        on_list = [
+            ListedItem(name=item.name, amounts=item.amounts or None, version=item.version)
+            for item in read_groceries(db, user.id)
+            if item.to_buy
+        ]
+        needed = _by_item(needs_for(db, user, cooking))
+        there = {item.name for item in (*on_list, *needed)}
+        checklist = Checklist(
+            id=uuid.uuid4(),
+            language=user.language,
+            url=_groceries_url(),
+            on_list=on_list,
+            recipes=[
+                CookedRecipe(id=recipe.id, title=recipe.title, servings=servings)
+                for recipe, servings in cooking
+            ],
+            needed=needed,
+            usual=[each.name for each in read_usual(db, user.id) if each.name not in there],
+        )
+    if not there and not checklist.usual:
+        raise ToolError(
+            "There is nothing to go through: nothing is to buy or usual yet, and no recipes were "
+            "named."
+        )
+    text = _json(checklist)
+    if len(text) > MAX_ANSWER or len(needed) > MAX_ITEMS:
+        raise ToolError(
+            "This is too long for one checklist: name fewer recipes, or give the person the link "
+            f"to their groceries, {_groceries_url()}."
+        )
+    return text
+
+
+def save_checklist_choices(
+    checklist: Annotated[uuid.UUID, Field(description="The checklist's id.")],
+    recipes: ToCookList = [],  # noqa: B006
+    take: Annotated[
+        list[ItemName], Field(description="What of `needed` is ticked.", max_length=MAX_ITEMS)
+    ] = [],  # noqa: B006
+    leave: Annotated[
+        list[ItemName], Field(description="What of `needed` isn't.", max_length=MAX_ITEMS)
+    ] = [],  # noqa: B006
+    usual: Annotated[
+        list[ItemName], Field(description="What of `usual` is ticked.", max_length=MAX_ITEMS)
+    ] = [],  # noqa: B006
+    at_home: Annotated[
+        # There can be more than MAX_ITEMS from before there was that limit.
+        list[AtHome], Field(description="What of `on_list` isn't ticked.", max_length=1000)
+    ] = [],  # noqa: B006
+) -> str:
+    """What the button of show_checklist's checklist does; only that calls it. To change the
+    groceries yourself, use update_groceries."""
+    with new_session() as db:
+        user = _user(db)
+        try:
+            saved = save_checklist(
+                db,
+                user,
+                checklist,
+                _to_cook(db, user, recipes),
+                take=take,
+                leave=leave,
+                usual=usual,
+                at_home=at_home,
+            )
+        except GroceriesError as error:
+            raise ToolError(str(error)) from None
+        to_buy = sum(item.to_buy for item in read_groceries(db, user.id))
+    return _json(
+        ChecklistSaved(
+            added=(saved and saved.added) or None,
+            removed=(saved and saved.removed) or None,
+            to_buy=to_buy,
+            saved_before=True if saved is None else None,
+            url=_groceries_url(),
         )
     )
 
@@ -901,6 +1139,7 @@ def _read_groceries(db: Session, user_id: uuid.UUID) -> GroceriesResult:
         to_buy={},
         usual=[each.name for each in read_usual(db, user_id)],
         left_out=read_left_out(db, user_id),
+        url=_groceries_url(),
     )
     for item in read_groceries(db, user_id):
         if item.to_buy:
@@ -947,6 +1186,9 @@ def get_overview(
 
 READS = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 ADDS = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
+SAVES_ONCE = ToolAnnotations(
+    read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False
+)
 REPLACES = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
 
 # Each one's description is its docstring.
@@ -963,23 +1205,48 @@ TOOLS = (
 )
 
 CARDS_URI = "ui://cepi/recipe-cards.html"
+CHECKLIST_URI = "ui://cepi/grocery-checklist.html"
+
+
+def _page(name: str) -> str:
+    """One of the pages in `cards/`, with what they share put into it: an AI app gets one file."""
+    folder = Path(__file__).parent / "cards"
+    page = (folder / f"{name}.html").read_text("utf-8")
+    for shared in ("shared.css", "shared.js"):
+        page = page.replace(f"/* {shared} */", (folder / shared).read_text("utf-8"))
+    return page
 
 
 def _cards() -> Apps:
-    """`show_recipes` and the page that an AI app shows its answer in (MCP Apps)."""
+    """The tools whose answer an AI app shows in a page of ours (MCP Apps), and those pages."""
     apps = Apps()
     apps.tool(
-        resource_uri=CARDS_URI,
-        title="Show recipes",
+        resource_uri=CARDS_URI, title="Show recipes", annotations=READS, structured_output=False
+    )(show_recipes)
+    apps.tool(
+        resource_uri=CHECKLIST_URI,
+        title="Show a grocery checklist",
         annotations=READS,
         structured_output=False,
-    )(show_recipes)
+    )(show_checklist)
+    # Apps don't offer this one to the model.
+    apps.tool(
+        resource_uri=CHECKLIST_URI,
+        visibility=["app"],
+        name="save_checklist",
+        title="Save the grocery checklist",
+        annotations=SAVES_ONCE,
+        structured_output=False,
+    )(save_checklist_choices)
     apps.add_html_resource(
-        CARDS_URI,
-        (Path(__file__).parent / "recipe_cards.html").read_text("utf-8"),
-        name="recipe-cards",
-        title="Recipe cards",
-        prefers_border=False,
+        CARDS_URI, _page("recipes"), name="recipe-cards", title="Recipe cards", prefers_border=False
+    )
+    apps.add_html_resource(
+        CHECKLIST_URI,
+        _page("checklist"),
+        name="grocery-checklist",
+        title="Grocery checklist",
+        prefers_border=True,
     )
     return apps
 

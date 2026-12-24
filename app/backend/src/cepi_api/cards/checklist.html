@@ -1,0 +1,234 @@
+<!doctype html>
+<!-- The grocery checklist in a conversation: what `show_checklist` of the MCP looks like in an AI app that shows MCP Apps.
+     Its button calls the tool `save_checklist`. It is made like `recipes.html`; the hints and units say the same as the
+     app's (`shopFor` and `unit` in the frontend's texts). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CEPI</title>
+<style>
+  /* shared.css */
+  main:not(:empty) { padding: 16px; }
+  h1 { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.25; letter-spacing: -.015em; }
+  fieldset { min-width: 0; margin: 18px 0 0; padding: 0; border: 0; }
+  legend { padding: 0; font-weight: 700; }
+  fieldset p { margin-top: 0; }
+  .items { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(136px, 100%), 1fr)); gap: 6px; margin-top: 10px; }
+  label { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); line-height: 1.2; cursor: pointer; }
+  label span { min-width: 0; overflow-wrap: anywhere; }
+  label small { display: block; color: var(--muted); font-size: 13px; }
+  input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+  .box { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border: 1.5px solid var(--muted); border-radius: 50%; color: transparent; }
+  .box svg { width: 14px; height: 14px; stroke-width: 2.6; }
+  label:has(:checked) { border-color: var(--picked); background: color-mix(in srgb, var(--picked) 16%, var(--surface)); }
+  :checked + .box { border-color: var(--picked); background: var(--picked); color: #fff; }
+  label:has(:focus-visible) { outline: 2px solid var(--color-ring-primary, currentColor); outline-offset: 2px; }
+  label:has(:disabled), :disabled { cursor: default; }
+  .end { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-top: 20px; }
+  button { min-height: 44px; padding: 10px 20px; border: 0; border-radius: 22px; background: var(--ink); color: var(--surface); font: inherit; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  a { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink); font-weight: 600; text-underline-offset: .2em; }
+  a:focus-visible, button:focus-visible { outline: 2px solid var(--color-ring-primary, currentColor); outline-offset: 2px; }
+  main { --picked: light-dark(#2f7d4f, #4c9f6d); }
+</style>
+</head>
+<body>
+<main></main>
+<script>
+  /* shared.js */
+
+  const TEXTS = {
+    en: {
+      title: 'What do you need to buy?',
+      onList: 'On your list', haveHint: 'Untick what you have.',
+      toBuy: 'For the recipes', serves: (n) => `for ${n}`, onListToo: (amounts) => `and ${amounts} on your list`, there: 'on your list',
+      had: 'You had these last time', hadHint: 'Tick what you’re out of.',
+      optional: 'Optional',
+      usual: 'Usual', usualHint: 'Tick what you need.',
+      save: (n) => `Save the list (${n})`, saving: 'Saving…',
+      failed: 'This wasn’t saved. Try again, or change the list in CEPI.',
+      saved: (n) => `Saved. To buy: ${n}`, before: 'This list was saved before.',
+      added: (names) => `Added: ${names}`, removed: (names) => `Taken off: ${names}`,
+      open: 'Open groceries',
+    },
+    hr: {
+      title: 'Što treba kupiti?',
+      onList: 'Na popisu', haveHint: 'Makni kvačicu s onoga što imaš.',
+      toBuy: 'Za recepte', serves: (n) => `za ${n}`, onListToo: (amounts) => `i ${amounts} na popisu`, there: 'na popisu',
+      had: 'Ovo je prošli put bilo kod kuće', hadHint: 'Označi ako je nečega ponestalo.',
+      optional: 'Po želji',
+      usual: 'Uobičajeno', usualHint: 'Označi što treba kupiti.',
+      save: (n) => `Spremi popis (${n})`, saving: 'Spremanje…',
+      failed: 'Ovo nije spremljeno. Pokušaj ponovno ili promijeni popis u CEPI-ju.',
+      saved: (n) => `Spremljeno. Za kupnju: ${n}`, before: 'Ovaj je popis već spremljen.',
+      added: (names) => `Dodano: ${names}`, removed: (names) => `Uklonjeno: ${names}`,
+      open: 'Otvori namirnice',
+    },
+  }
+  // After 1; after 2 to 4 and fractions; after 5. English has only the first two.
+  const UNITS = {
+    en: { cup: ['cup', 'cups'], clove: ['clove', 'cloves'], can: ['can', 'cans'], sheet: ['sheet', 'sheets'], handful: ['handful', 'handfuls'], pinch: ['pinch', 'pinches'], bunch: ['bunch', 'bunches'], piece: ['piece', 'pieces'] },
+    hr: { tsp: ['žličica', 'žličice', 'žličica'], tbsp: ['žlica', 'žlice', 'žlica'], cup: ['šalica', 'šalice', 'šalica'], piece: ['kom', 'kom', 'kom'], clove: ['češanj', 'češnja', 'češnjeva'], can: ['konzerva', 'konzerve', 'konzervi'], sheet: ['list', 'lista', 'listova'], handful: ['šaka', 'šake', 'šaka'], pinch: ['prstohvat', 'prstohvata', 'prstohvata'], bunch: ['vezica', 'vezice', 'vezica'] },
+  }
+  const FRACTIONS = [['⅛', 1 / 8], ['⅙', 1 / 6], ['¼', 1 / 4], ['⅓', 1 / 3], ['⅜', 3 / 8], ['½', 1 / 2], ['⅝', 5 / 8], ['⅔', 2 / 3], ['¾', 3 / 4], ['⅚', 5 / 6], ['⅞', 7 / 8]]
+  const CHECK = '<path d="m5 12.5 4.5 4.5L19 7.5"/>'
+  // How long to wait before the button can be pressed again. A late answer still counts, and nothing is saved twice.
+  const PATIENCE = 20_000
+  const root = document.querySelector('main')
+  let language = 'en'
+  let shown = false
+
+  function unit(name, amount) {
+    const forms = UNITS[language][name]
+    if (!forms) return name
+    if (language === 'en') return forms[amount > 1 ? 1 : 0]
+    const form = Number.isInteger(amount) ? new Intl.PluralRules('hr').select(amount) : 'few'
+    return forms[form === 'one' ? 0 : form === 'few' ? 1 : 2]
+  }
+  function number(amount, name) {
+    const whole = Math.floor(amount)
+    const fraction = name !== 'g' && name !== 'ml' && FRACTIONS.find(([, size]) => Math.abs(amount - whole - size) < 0.001)
+    if (fraction) return `${whole || ''}${fraction[0]}`
+    const written = String(Math.round(amount * 1000) / 1000)
+    return language === 'hr' ? written.replace('.', ',') : written
+  }
+  const write = (amounts) => (amounts ?? []).map((each) => `${number(each.amount, each.unit)} ${unit(each.unit, each.amount)}`).join(' + ')
+
+  function chip(name, details, checked, onChange) {
+    const input = element('input')
+    input.type = 'checkbox'
+    input.checked = checked
+    input.addEventListener('change', onChange)
+    const words = element('span', '', name)
+    if (details) words.append(' ', element('small', '', details)) // the space is for screen readers
+    return { input, label: element('label', '', input, element('span', 'box', icon(CHECK)), words) }
+  }
+  function group(title, hint, labels) {
+    const made = element('fieldset', '', element('legend', '', title))
+    if (hint) made.append(element('p', '', hint))
+    made.append(element('div', 'items', ...labels))
+    return made
+  }
+  function link(url, text) {
+    const made = element('a', '', text)
+    made.href = url
+    made.target = '_blank'
+    made.rel = 'noopener'
+    made.addEventListener('click', (event) => {
+      event.preventDefault()
+      ask('ui/open-link', { url }).catch(() => window.open(url, '_blank', 'noopener'))
+    })
+    return made
+  }
+  const read = (result) => JSON.parse(result.content.find((part) => part.type === 'text').text)
+
+  function show(result) {
+    // The app can send the same answer again: that would take the ticks away.
+    if (shown || result?.isError) return
+    let list
+    try {
+      list = read(result)
+    } catch {
+      return // it failed, and the assistant says why
+    }
+    shown = true
+    language = TEXTS[list.language] ? list.language : 'en'
+    document.documentElement.lang = language
+    const texts = TEXTS[language]
+    const button = element('button')
+    button.type = 'button'
+    const status = element('p')
+    status.setAttribute('role', 'status')
+    let busy = false
+    let finished = false
+
+    const count = () => {
+      const ticked = [...onList, ...needed, ...usual].filter(({ input }) => input.checked).length
+      button.textContent = busy ? texts.saving : texts.save(ticked)
+      button.disabled = busy
+    }
+    const there = new Map(list.on_list.map((item) => [item.name, item]))
+    const needed = list.needed.map((item) => {
+      const same = there.get(item.name)
+      there.delete(item.name) // once is enough
+      const also = same && (same.amounts ? texts.onListToo(write(same.amounts)) : texts.there)
+      const made = chip(item.name, [write(item.amounts), also].filter(Boolean).join(' '), Boolean(same) || !(item.left_out || item.optional), count)
+      return { item, same, ...made }
+    })
+    const onList = [...there.values()].map((item) => ({ item, same: item, ...chip(item.name, write(item.amounts), true, count) }))
+    const usual = list.usual.map((name) => ({ item: { name }, ...chip(name, '', false, count) }))
+
+    const sure = ({ item, same }) => Boolean(same) || !(item.left_out || item.optional)
+    const parts = [
+      [texts.toBuy, texts.haveHint, needed.filter(sure)],
+      [texts.had, texts.hadHint, needed.filter((each) => !sure(each) && each.item.left_out)],
+      [texts.optional, '', needed.filter((each) => !sure(each) && !each.item.left_out)],
+      [texts.onList, texts.haveHint, onList],
+      [texts.usual, texts.usualHint, usual],
+    ]
+    const cooking = list.recipes.map(({ title, servings }) => `${title} (${texts.serves(servings)})`).join(', ')
+    root.replaceChildren(
+      element('h1', '', texts.title),
+      ...(cooking ? [element('p', '', cooking)] : []),
+      ...parts.filter(([, , chips]) => chips.length).map(([title, hint, chips]) => group(title, hint, chips.map(({ label }) => label))),
+      element('div', 'end', button, status),
+    )
+    count()
+
+    function done(answer) {
+      if (finished) return
+      finished = true
+      const names = (which) => (answer[which] ?? []).join(', ')
+      const parts = [['added', texts.added], ['removed', texts.removed]].filter(([which]) => answer[which])
+      root.replaceChildren(
+        element('h1', '', answer.saved_before ? texts.before : texts.saved(answer.to_buy)),
+        ...parts.map(([which, write]) => element('p', '', write(names(which)))),
+        element('div', 'end', link(answer.url, texts.open)),
+      )
+      root.setAttribute('role', 'status')
+      const text = answer.saved_before
+        ? 'The person had saved this grocery checklist before; nothing was changed now.'
+        : `The person saved the grocery checklist. Added: ${names('added') || 'nothing'}. Taken off, because it is at home: ${names('removed') || 'nothing'}. Items to buy now: ${answer.to_buy}. They can see and adjust the list at ${answer.url}: give them this link.`
+      ask('ui/update-model-context', { content: [{ type: 'text', text }] }).catch(() => {})
+    }
+    button.addEventListener('click', async () => {
+      const names = (chips, checked) => chips.filter(({ input }) => input.checked === checked).map(({ item }) => item.name)
+      const inputs = [...onList, ...needed, ...usual].map(({ input }) => input)
+      const wait = (now) => {
+        busy = now
+        for (const input of inputs) input.disabled = now
+        count()
+      }
+      const sent = {
+        checklist: list.id,
+        recipes: list.recipes.map(({ id, servings }) => ({ id, servings })),
+        take: names(needed, true),
+        leave: names(needed, false),
+        usual: names(usual, true),
+        at_home: [...onList, ...needed].filter(({ input, same }) => same && !input.checked).map(({ same: { name, version } }) => ({ name, version })),
+      }
+      const failed = () => {
+        if (!busy || finished) return
+        wait(false)
+        status.replaceChildren(`${texts.failed} `, link(list.url, texts.open))
+      }
+      wait(true)
+      status.replaceChildren()
+      const timer = setTimeout(failed, PATIENCE)
+      try {
+        const answer = await ask('tools/call', { name: 'save_checklist', arguments: sent })
+        if (answer.isError) throw answer
+        done(read(answer))
+      } catch {
+        failed()
+      } finally {
+        clearTimeout(timer)
+      }
+    })
+  }
+
+  hello('cepi-checklist')
+</script>
+</body>
+</html>
