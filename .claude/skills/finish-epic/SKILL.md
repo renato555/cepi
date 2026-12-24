@@ -75,7 +75,7 @@ must show exactly one.
   along, also in files without a conflict.
 - Rules about who may read or change what: keep the stricter combination that still meets both plans, and
   check every new way to read data against it.
-- Docs (`CLAUDE.md`, the roadmap, skills): describe the state with both epics in it.
+- Docs (`CLAUDE.md`, skills): describe the state with both epics in it.
 - Lockfiles: resolve the manifest, then regenerate the lockfile with its tool.
 - When both can't be true at once, that is a product decision: ask with `AskUserQuestion`, your
   recommendation first, and record the answer in the plan.
