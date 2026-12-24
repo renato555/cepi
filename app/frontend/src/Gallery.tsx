@@ -211,6 +211,7 @@ function Card({ recipe }: { recipe: RecipeCard }) {
       <div className="card-photo tinted" style={tintStyle(recipeTint(recipe.title))}>
         <RecipePhoto url={recipe.image_url} />
         <p className="recipe-time">
+          <Icon name="clock" />
           <span className="visually-hidden">Total time: </span>
           {recipe.total_time}
         </p>

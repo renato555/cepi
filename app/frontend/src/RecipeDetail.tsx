@@ -200,20 +200,32 @@ export function RecipeView({
         {ownerLine && <p className="detail-owner">{ownerLine}</p>}
         <dl className="detail-facts">
           <div>
-            <dt>Servings</dt>
+            <dt>
+              <Icon name="people" />
+              Servings
+            </dt>
             <dd>{recipe.servings}</dd>
           </div>
           <div>
-            <dt>Prep</dt>
+            <dt>
+              <Icon name="knife" />
+              Prep
+            </dt>
             <dd>{recipe.prep_time}</dd>
           </div>
           <div>
-            <dt>Cook</dt>
+            <dt>
+              <Icon name="pot" />
+              Cook
+            </dt>
             <dd>{recipe.cook_time}</dd>
           </div>
           {meals.length > 0 && (
             <div>
-              <dt>Good for</dt>
+              <dt>
+                <Icon name="sun" />
+                Good for
+              </dt>
               <dd>{meals.map((meal) => LABEL_NAMES[meal]).join(', ')}</dd>
             </div>
           )}

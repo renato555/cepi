@@ -1,4 +1,5 @@
 import type { Section } from './api'
+import type { IconName } from './Icon'
 
 export const SECTION_NAMES: Record<Section, string> = {
   produce: 'Fruit and vegetables',
@@ -13,4 +14,19 @@ export const SECTION_NAMES: Record<Section, string> = {
   frozen: 'Frozen',
   household: 'Household',
   other: 'Other',
+}
+
+export const SECTION_ICONS: Record<Section, IconName> = {
+  produce: 'apple',
+  'meat and fish': 'fish',
+  'dairy and eggs': 'milk',
+  bakery: 'bread',
+  'pasta, rice and baking': 'wheat',
+  'tins and jars': 'can',
+  'oils, sauces and spices': 'drop',
+  'snacks and sweets': 'cookie',
+  drinks: 'glass',
+  frozen: 'snow',
+  household: 'spray',
+  other: 'groceries',
 }

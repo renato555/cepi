@@ -23,7 +23,7 @@ import { useGroceries } from './groceries-store'
 import Icon from './Icon'
 import { formatAmount, parseAmount, UNITS, writeAmounts } from './line'
 import { asName } from './names'
-import { SECTION_NAMES } from './section-names'
+import { SECTION_ICONS, SECTION_NAMES } from './section-names'
 
 /** How often the page looks for what the others changed. */
 const REFRESH_MS = 10_000
@@ -239,7 +239,10 @@ export default function Groceries({ onSignedOut }: Props) {
               if (here.length === 0) return null
               return (
                 <section key={section} className="grocery-section" aria-label={SECTION_NAMES[section]}>
-                  <h2>{SECTION_NAMES[section]}</h2>
+                  <h2>
+                    <Icon name={SECTION_ICONS[section]} />
+                    {SECTION_NAMES[section]}
+                  </h2>
                   <ul className="grocery-list">{here}</ul>
                 </section>
               )
@@ -419,6 +422,7 @@ function UsualRow({ name, toBuy, onBuy, onTakeOff }: UsualRowProps) {
         </div>
         {!toBuy && (
           <button type="button" aria-label={`Add ${name} to buy`} onClick={onBuy}>
+            <Icon name="plus" />
             Add
           </button>
         )}

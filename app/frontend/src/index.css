@@ -1139,7 +1139,15 @@ section.empty::before {
 }
 
 .grocery-section h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
   margin: 2.25rem 0 0.4rem;
+}
+
+.grocery-section h2 .icon {
+  width: 1.1em;
+  height: 1.1em;
 }
 
 .grocery-section > .hint {
@@ -1500,6 +1508,9 @@ section.empty::before {
 }
 
 .recipe-time {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
   position: absolute;
   bottom: 0.9rem;
   left: 0.9rem;
@@ -1654,6 +1665,9 @@ section.empty::before {
 }
 
 .detail-facts dt {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
   font-size: 0.92rem;
   font-weight: 550;
 }
