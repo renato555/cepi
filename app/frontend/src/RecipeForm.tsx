@@ -52,6 +52,7 @@ import {
 } from './recipe-form'
 import PhotoOffer from './PhotoOffer'
 import RecipePhoto from './RecipePhoto'
+import { shrinkPhoto } from './shrink-photo'
 
 const PHOTO_TYPES = 'image/jpeg,image/png,image/webp'
 const MAX_PHOTO_BYTES = 20 * 1024 * 1024
@@ -217,7 +218,7 @@ function RecipeForm({ recipe }: { recipe: RecipeDetail }) {
     setSavedContent(JSON.stringify(content))
 
     try {
-      if (photo.kind === 'new') await setPhoto(recipe.id, photo.file)
+      if (photo.kind === 'new') await setPhoto(recipe.id, await shrinkPhoto(photo.file))
       if (photo.kind === 'removed') await removePhoto(recipe.id)
     } catch (error) {
       const message = "The recipe is saved, but the change to its photo isn't."

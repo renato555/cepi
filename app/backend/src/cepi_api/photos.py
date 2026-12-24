@@ -4,19 +4,32 @@ See docs/plans/recipe-editor.md, Solution → Photos.
 """
 
 import io
+from concurrent.futures import ThreadPoolExecutor
+from typing import IO
 
 from PIL import Image, ImageCms, ImageOps
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
-# Decoded in memory at about 4 bytes each. Enough for what phone cameras make.
-MAX_PIXELS = 64_000_000
+# What phone cameras make (50 megapixels). Such a JPEG is decoded at a fraction of its size.
+MAX_PIXELS = 52_000_000
+# For files that can only be unpacked whole, at 4 to 16 bytes a pixel: PNG, WebP, progressive JPEG.
+MAX_PIXELS_UNPACKED = 17_000_000
 MAX_SIDE = 1600
 JPEG_QUALITY = 85
 STORED_TYPE = "image/jpeg"
 
+# Unpacked photos are by far the most memory the API needs, so there is only ever one. Always on
+# the same thread: freed memory stays with its thread for the next photo, so many would add up.
+_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="photo")
+MAX_WAIT_SECONDS = 10
+
 
 class PhotoError(ValueError):
     """The file can't become a photo; the message says why, for the user."""
+
+
+class PhotosBusy(Exception):
+    """Other photos took too long; this one can be sent again."""
 
 
 def _to_srgb(image: Image.Image) -> Image.Image:
@@ -45,30 +58,57 @@ def _on_white(image: Image.Image) -> Image.Image:
     return clean
 
 
-def prepare_photo(upload: bytes) -> bytes:
-    """The upload as the JPEG to store: upright, at most MAX_SIDE long, without hidden data."""
-    if len(upload) > MAX_UPLOAD_BYTES:
+def _shrink(image: Image.Image) -> Image.Image:
+    """At most MAX_SIDE long, with as little as possible unpacked at full size."""
+    longest = max(image.size)
+    if longest > MAX_SIDE:
+        # A JPEG can be decoded at 1/2, 1/4 or 1/8 of its size. In the photo's own proportions:
+        # Pillow keeps both sides at least this long.
+        width, height = (max(1, side * MAX_SIDE // longest) for side in image.size)
+        image.draft("RGB", (width, height))
+    image.load()
+    if image.mode not in ("RGB", "RGBA", "CMYK", "L", "LA"):  # others don't shrink smoothly
+        image = image.convert("RGBA" if image.has_transparency_data else "RGB")
+    image.thumbnail((MAX_SIDE, MAX_SIDE), Image.Resampling.LANCZOS)
+    return image
+
+
+def prepare_photo(upload: bytes | IO[bytes], max_wait: float = MAX_WAIT_SECONDS) -> bytes:
+    """The upload as the JPEG to store: upright, at most MAX_SIDE long, without hidden data.
+
+    Raises `PhotoError`, or `PhotosBusy` when it isn't its turn within `max_wait` seconds.
+    """
+    file = io.BytesIO(upload) if isinstance(upload, bytes) else upload
+    if file.seek(0, io.SEEK_END) > MAX_UPLOAD_BYTES:
         raise PhotoError("The photo is larger than 20 MB.")
+    file.seek(0)
+    photo = _worker.submit(_prepare, file)
+    try:
+        return photo.result(timeout=max_wait)
+    except TimeoutError:
+        if photo.cancel():  # it hasn't started
+            raise PhotosBusy("CEPI is busy with other photos. Try again in a moment.") from None
+        return photo.result()
+
+
+def _prepare(file: IO[bytes]) -> bytes:
     too_many_pixels = PhotoError("The photo has too many pixels. Use a smaller version of it.")
     try:
-        image = Image.open(io.BytesIO(upload), formats=("JPEG", "PNG", "WEBP"))
+        image = Image.open(file, formats=("JPEG", "PNG", "WEBP"))  # reads only what it is
     except Image.DecompressionBombError:
         raise too_many_pixels from None
     except Exception:  # Pillow raises all sorts of things for files that aren't images
         raise PhotoError("This file isn't a JPEG, PNG or WebP image.") from None
-    if image.width * image.height > MAX_PIXELS:
+    whole = image.format in ("PNG", "WEBP") or "progressive" in image.info
+    if image.width * image.height > (MAX_PIXELS_UNPACKED if whole else MAX_PIXELS):
         raise too_many_pixels
 
     try:
-        # Lets the JPEG decoder skip detail that shrinking would drop anyway.
-        image.draft("RGB", (MAX_SIDE, MAX_SIDE))
-        image.load()
-        image = ImageOps.exif_transpose(image)
+        image = ImageOps.exif_transpose(_shrink(image))
         image = _on_white(_to_srgb(image))
     except Exception:  # damaged or cut off
         raise PhotoError("The photo can't be read; the file may be damaged.") from None
 
-    image.thumbnail((MAX_SIDE, MAX_SIDE), Image.Resampling.LANCZOS)
     out = io.BytesIO()
     image.save(out, "JPEG", quality=JPEG_QUALITY, optimize=True, progressive=True)
     return out.getvalue()

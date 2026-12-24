@@ -9,10 +9,11 @@ from helpers import image_file, make_recipe, signed_in_client
 from PIL import Image
 from sqlalchemy import func, select
 
-from cepi_api import db
+from cepi_api import db, saving
 from cepi_api.addresses import slugify
 from cepi_api.main import app
 from cepi_api.models import Recipe, RecipeImage, RecipeIngredient, User
+from cepi_api.photos import PhotosBusy
 from cepi_api.saving import RecipeChange
 
 STEW = {
@@ -304,6 +305,23 @@ def test_a_refused_photo_keeps_the_old_one(ana: User, monkeypatch: pytest.Monkey
     assert too_big.status_code == 422
     assert "20 MB" in too_big.json()["detail"]
     assert client.get(url).content == b"photo"
+
+
+def test_a_photo_sent_while_others_take_too_long_can_be_sent_again(
+    ana: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recipe = make_recipe(ana, "stew")
+    client = signed_in_client(ana)
+    url = f"/api/recipes/{recipe.id}/image"
+
+    def busy(_upload) -> bytes:
+        raise PhotosBusy("Busy.")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(saving, "prepare_photo", busy)
+        response = client.put(url, content=image_file())
+    assert (response.status_code, response.json()) == (503, {"detail": "Busy."})
+    assert client.put(url, content=image_file()).status_code == 204
 
 
 # --- other users --------------------------------------------------------------------------------

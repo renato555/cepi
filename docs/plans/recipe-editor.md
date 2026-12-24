@@ -230,7 +230,7 @@ The epic is done when:
     (`NewIngredientLine`, one problem per field). `saving.py`: `RecipeContent` with the writing
     guidance, slugs, and `create_recipe`, `update_recipe`, `delete_recipe`, `set_photo`,
     `remove_photo`; each takes the owner and commits, for the MCP to call. `photos.py`: Pillow (new
-    dependency), at most 64 megapixels. The photo upload's body is the file itself, not a form.
+    dependency), at most 52 megapixels (17 for what can only be unpacked whole), one at a time. The photo upload's body is the file itself, not a form.
     Migration 0005 adds `note` and makes `text` optional.
   - **Frontend.** `line.ts` replaces `scale.ts`: writes, scales and reads amounts. `recipe-form.ts`
     turns a recipe into form rows and back and places the API's problems; `RecipeForm.tsx` is the

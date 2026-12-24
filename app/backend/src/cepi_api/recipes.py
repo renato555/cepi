@@ -6,10 +6,11 @@ rule for reading; writing is for the owner alone. `sharing` has the public links
 """
 
 import uuid
-from collections.abc import Iterable
+from collections.abc import AsyncIterator, Iterable
 from datetime import datetime
 from itertools import groupby
-from typing import Annotated, Any
+from tempfile import SpooledTemporaryFile
+from typing import IO, Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, Request, Response, status
 from pydantic import BaseModel, Field
@@ -316,14 +317,18 @@ def delete_recipe(recipe_id: RecipeId, user: CurrentUser, db: DbSession) -> None
     saving.delete_recipe(db, user.id, recipe_id)
 
 
-async def _uploaded_photo(request: Request, _user: CurrentUser) -> bytes:
+# Photos the app has shrunk stay in memory; larger ones wait for their turn on disk.
+_IN_MEMORY_BYTES = 2 * 1024 * 1024
+
+
+async def _uploaded_photo(request: Request, _user: CurrentUser) -> AsyncIterator[IO[bytes]]:
     """The request's body, read only for signed-in users and only up to the size limit."""
-    body = bytearray()
-    async for chunk in request.stream():
-        body += chunk
-        if len(body) > MAX_UPLOAD_BYTES:
-            break  # `prepare_photo` refuses it by its size
-    return bytes(body)
+    with SpooledTemporaryFile(max_size=_IN_MEMORY_BYTES) as body:
+        async for chunk in request.stream():
+            body.write(chunk)
+            if body.tell() > MAX_UPLOAD_BYTES:
+                break  # `prepare_photo` refuses it by its size
+        yield body
 
 
 @router.put("/recipes/{recipe_id}/image", status_code=status.HTTP_204_NO_CONTENT)
@@ -331,7 +336,7 @@ def set_recipe_image(
     recipe_id: RecipeId,
     user: CurrentUser,
     db: DbSession,
-    upload: Annotated[bytes, Depends(_uploaded_photo)],
+    upload: Annotated[IO[bytes], Depends(_uploaded_photo)],
 ) -> None:
     """The body is the image file itself: JPEG, PNG or WebP."""
     saving.set_photo(db, user.id, recipe_id, upload)

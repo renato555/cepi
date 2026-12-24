@@ -7,7 +7,7 @@ recipes, and commits. See docs/plans/recipe-editor.md, Solution → API and save
 import json
 import uuid
 from collections.abc import Sequence
-from typing import Annotated, Self
+from typing import IO, Annotated, Self
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 from pydantic_core import PydanticCustomError
@@ -409,11 +409,13 @@ def delete_recipe(db: Session, owner_id: uuid.UUID, recipe_id: uuid.UUID) -> Non
     db.commit()
 
 
-def set_photo(db: Session, owner_id: uuid.UUID, recipe_id: uuid.UUID, upload: bytes) -> None:
+def set_photo(db: Session, owner_id: uuid.UUID, recipe_id: uuid.UUID, upload: IO[bytes]) -> None:
     """Store the uploaded image as the recipe's photo, in place of any earlier one.
 
-    Raises `photos.PhotoError` when the file can't be used.
+    Raises `photos.PhotoError` when the file can't be used, and `photos.PhotosBusy` when others
+    take too long.
     """
+    db.commit()  # gives the connection back while the photo waits for its turn
     photo = prepare_photo(upload)
     lock_recipe(db, owner_id, recipe_id)
     values = {"content_type": STORED_TYPE, "data": photo}
@@ -432,7 +434,7 @@ def add_photo(db: Session, owner_id: uuid.UUID, recipe_id: uuid.UUID, image: byt
 
     Raises `photos.PhotoError` when the image can't be used.
     """
-    photo = prepare_photo(image)
+    photo = prepare_photo(image, max_wait=60)  # it was paid for, and nobody waits for an answer
     lock_recipe(db, owner_id, recipe_id)
     added = db.scalar(
         insert(RecipeImage)

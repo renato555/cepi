@@ -26,7 +26,7 @@ from cepi_api.db import get_session
 from cepi_api.generation import GenerationRefused, PhotoGenerationOff, PhotoQuotaUsedUp
 from cepi_api.groceries import GroceriesError
 from cepi_api.households import HouseholdError
-from cepi_api.photos import PhotoError
+from cepi_api.photos import PhotoError, PhotosBusy
 from cepi_api.saving import RecipeNotFound
 
 
@@ -64,6 +64,11 @@ def not_found(_request: Request, _error: Exception) -> JSONResponse:
 @app.exception_handler(PhotoError)
 def refused(_request: Request, error: Exception) -> JSONResponse:
     return JSONResponse({"detail": str(error)}, status.HTTP_422_UNPROCESSABLE_CONTENT)
+
+
+@app.exception_handler(PhotosBusy)
+def photos_busy(_request: Request, error: PhotosBusy) -> JSONResponse:
+    return JSONResponse({"detail": str(error)}, status.HTTP_503_SERVICE_UNAVAILABLE)
 
 
 @app.exception_handler(GenerationRefused)
