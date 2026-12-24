@@ -89,7 +89,7 @@ class HouseholdInvitation(Base):
 
 
 class Grocery(Base):
-    """Something the household has at home or has to buy (`groceries`)."""
+    """Something the household has to buy, or was just done with (`groceries`)."""
 
     __tablename__ = "groceries"
     __table_args__ = (
@@ -102,7 +102,7 @@ class Grocery(Base):
             postgresql_where=text("removed_at IS NULL"),
         ),
         CheckConstraint(
-            "CASE WHEN to_buy THEN bought IS NULL ELSE amounts = '{}' END",
+            "CASE WHEN to_buy THEN bought IS NULL ELSE bought IS NOT NULL AND amounts = '{}' END",
             name="ck_groceries_amounts",
         ),
         CheckConstraint("(bought IS NULL) = (bought_at IS NULL)", name="ck_groceries_bought"),
@@ -113,9 +113,9 @@ class Grocery(Base):
     household_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("households.id", ondelete="CASCADE"))
     # Written like `RecipeIngredient.item`, always in lower case.
     name: Mapped[str] = mapped_column(Text)
-    # Otherwise it is at home.
+    # Otherwise it was ticked off, and goes soon.
     to_buy: Mapped[bool] = mapped_column(Boolean)
-    # How much to buy, by unit; empty when nobody said, and for what is at home.
+    # How much to buy, by unit; empty when nobody said, and once it is ticked off.
     amounts: Mapped[dict[str, float]] = mapped_column(JSONB)
     # Empty when there is none.
     note: Mapped[str] = mapped_column(Text)
@@ -123,9 +123,7 @@ class Grocery(Base):
     section: Mapped[str | None] = mapped_column(String(30))
     # One more whenever more is needed: a tick from before doesn't count then.
     version: Mapped[int] = mapped_column(Integer)
-    # When someone last changed or confirmed it.
-    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    # Only for what is at home because it was bought: `amounts` as they were, to undo that.
+    # Only for what was ticked off: `amounts` as they were, to undo that.
     bought: Mapped[dict[str, float] | None] = mapped_column(JSONB(none_as_null=True))
     bought_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # A removed item is nowhere any more; it is kept for a while to undo that.
@@ -134,9 +132,22 @@ class Grocery(Base):
 
 class UsualItem(Base):
     """Something the household always wants to have (`groceries`), wherever it is now: it stays when
-    the item is bought, used up or removed."""
+    the item is bought or removed."""
 
     __tablename__ = "usual_items"
+
+    household_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("households.id", ondelete="CASCADE"), primary_key=True
+    )
+    # Written like `Grocery.name`.
+    name: Mapped[str] = mapped_column(Text, primary_key=True)
+
+
+class LeftOutItem(Base):
+    """Something the household left out when it last added a recipe that needs it, because it had
+    it, like salt. Next time it isn't selected at first (`grocery_needs`)."""
+
+    __tablename__ = "left_out_items"
 
     household_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("households.id", ondelete="CASCADE"), primary_key=True
@@ -392,6 +403,7 @@ __all__ = [
     "Grocery",
     "Household",
     "HouseholdInvitation",
+    "LeftOutItem",
     "OAuthClient",
     "OAuthCode",
     "OAuthToken",

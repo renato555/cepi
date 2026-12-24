@@ -1,8 +1,9 @@
-"""The household's groceries: what it has to buy, what it has at home and what it usually has, for
-every member to read and change.
+"""The household's groceries: what it has to buy and what it usually has, for every member to read
+and change.
 
-An item goes by its name and is there once, either to buy or at home. What is usual is a list of
-names next to that, which only `usual` and `not_usual` change. The API's routes and the MCP's
+An item goes by its name and is there once. Ticked off, it stays for a few hours to undo that, and
+then it is gone: CEPI doesn't know what is at home. What is usual is a list of names next to that,
+which only `usual` and `not_usual` change. The API's routes and the MCP's
 tools call the same functions, and every change goes through `Groceries`. What recipes
 need is in `grocery_needs`. See docs/plans/simplify.md.
 """
@@ -25,7 +26,7 @@ from cepi_api.auth import CurrentUser
 from cepi_api.db import get_session
 from cepi_api.households import hold_household_alone
 from cepi_api.ingredients import UNITS, WRITE_CONFIG, IngredientLine, Name, Storable, Unit
-from cepi_api.models import Grocery, Recipe, RecipeIngredient, User, UsualItem
+from cepi_api.models import Grocery, LeftOutItem, Recipe, RecipeIngredient, User, UsualItem
 from cepi_api.recipes import can_read
 from cepi_api.sections import SECTIONS, Section, section_of
 
@@ -36,7 +37,7 @@ DbSession = Annotated[Session, Depends(get_session)]
 # Together these keep all of them below what Claude Code takes from a tool (25,000 tokens).
 MAX_ITEMS = 300
 MAX_NOTE = 100
-# How long what was bought is shown with what is to buy, so that a wrong tick can be taken back.
+# How long what was ticked off is still shown, so that a wrong tick can be taken back.
 JUST_BOUGHT = timedelta(hours=3)
 # How long a removed item can be brought back, at least.
 KEEP_REMOVED = timedelta(hours=1)
@@ -99,6 +100,12 @@ class Groceries:
         self.db = db
         self.household_id = hold_household_alone(db, user_id)
         self.now = datetime.now(UTC)
+        db.execute(
+            delete(Grocery).where(
+                Grocery.household_id == self.household_id,
+                Grocery.bought_at <= self.now - JUST_BOUGHT,
+            )
+        )
         rows = db.scalars(
             select(Grocery)
             .where(Grocery.household_id == self.household_id, Grocery.removed_at.is_(None))
@@ -117,7 +124,7 @@ class Groceries:
         # There can be more from before there was one limit for everything; then no more fit.
         if len(self.items) > max(MAX_ITEMS, self._at_first):
             raise GroceriesError(
-                f"The groceries can have at most {MAX_ITEMS} items, to buy and at home together. "
+                f"The groceries can have at most {MAX_ITEMS} items. "
                 "Nothing was changed; remove some first."
             )
         self.db.commit()
@@ -129,40 +136,36 @@ class Groceries:
                 id=uuid.uuid4(),
                 household_id=self.household_id,
                 name=name,
-                to_buy=False,
+                to_buy=True,
                 amounts={},
                 note="",
                 version=0,
             )
             self.db.add(item)
             self.items[name] = item
-        item.changed_at = self.now
         return item
 
     def need(self, name: str, amounts: Mapping[str, float]) -> Grocery:
         """It has to be bought, or more of it: nobody has all of that in the basket yet."""
         item = self._item(name)
-        # At home it has no amounts, so this is all there is to buy.
+        # Ticked off it has no amounts, so this is all there is to buy.
         item.amounts = add_up(item.amounts, amounts)
         item.to_buy = True
         item.bought = item.bought_at = None
         item.version += 1
         return item
 
-    def have(self, name: str) -> Grocery:
-        """It is at home: it was bought, or someone says so."""
-        item = self._item(name)
+    def tick_off(self, item: Grocery) -> None:
+        """It was bought, or it is at home already."""
         if item.to_buy:
             item.bought, item.bought_at = item.amounts, self.now
             item.to_buy, item.amounts = False, {}
-        return item
 
     def put_back(self, item: Grocery) -> None:
-        """It wasn't bought after all: it is to buy as it was."""
+        """It wasn't ticked off rightly: it is to buy as it was."""
         if item.bought is not None:
             item.to_buy, item.amounts = True, item.bought
             item.bought = item.bought_at = None
-            item.changed_at = self.now
 
     def set_amounts(self, name: str, wanted: Mapping[str, float]) -> None:
         """Makes the whole amount to buy this."""
@@ -227,23 +230,22 @@ class Amount(BaseModel):
 class Item(BaseModel):
     id: uuid.UUID
     name: str
-    to_buy: bool = Field(description="Otherwise it is at home.")
+    to_buy: bool = Field(description="Otherwise it was ticked off a short while ago.")
     amounts: list[Amount] = Field(
         description="How much to buy. They stand next to each other: units aren't converted. Empty "
-        "when nobody said how much, and for what is at home."
+        "when nobody said how much, and for what was ticked off."
     )
     bought: list[Amount] | None = Field(
-        description="For what was bought a short while ago, `amounts` as they were: a tick can "
-        "still be taken back. Null for everything else."
+        description="For what was ticked off, `amounts` as they were: that can still be taken "
+        "back. Null for what is to buy."
     )
     note: str = Field(description="Empty when there is none.")
     section: Section
     version: int = Field(description="Goes up when more is needed; a tick names it.")
-    changed_at: datetime = Field(description="When it was last changed or confirmed.")
 
 
 class Usual(BaseModel):
-    """An item the household always wants to have. `items` says where it is now, if anywhere."""
+    """An item the household always wants to have, whether or not it is in `items`."""
 
     name: str
     section: Section
@@ -258,13 +260,16 @@ def household_items(user_id: uuid.UUID):
     return (
         select(Grocery)
         .join(User, User.household_id == Grocery.household_id)
-        .where(User.id == user_id, Grocery.removed_at.is_(None))
+        .where(
+            User.id == user_id,
+            Grocery.removed_at.is_(None),
+            Grocery.to_buy | (Grocery.bought_at > datetime.now(UTC) - JUST_BOUGHT),
+        )
     )
 
 
 def read_groceries(db: Session, user_id: uuid.UUID) -> list[Item]:
-    """What the person's household has to buy and has at home, by section and name."""
-    just_now = datetime.now(UTC) - JUST_BOUGHT
+    """What the person's household has to buy and has just ticked off, by section and name."""
     rows = db.scalars(household_items(user_id).execution_options(populate_existing=True))
     items = [
         Item(
@@ -272,11 +277,10 @@ def read_groceries(db: Session, user_id: uuid.UUID) -> list[Item]:
             name=row.name,
             to_buy=row.to_buy,
             amounts=as_list(row.amounts),
-            bought=as_list(row.bought) if row.bought_at and row.bought_at > just_now else None,
+            bought=None if row.bought is None else as_list(row.bought),
             note=row.note,
             section=row.section or section_of(row.name),
             version=row.version,
-            changed_at=row.changed_at,
         )
         for row in rows
     ]
@@ -300,27 +304,34 @@ def read_usual(db: Session, user_id: uuid.UUID) -> list[Usual]:
     return sorted(usual, key=lambda each: (SECTIONS.index(each.section), each.name))
 
 
+def read_left_out(db: Session, user_id: uuid.UUID) -> list[str]:
+    """What the person's household left out when it last added a recipe that needs it."""
+    return list(
+        db.scalars(
+            select(LeftOutItem.name)
+            .join(User, User.household_id == LeftOutItem.household_id)
+            .where(User.id == user_id)
+            .order_by(LeftOutItem.name)
+        )
+    )
+
+
 # --- changing -------------------------------------------------------------------------------------
 
 _NAME = IngredientLine.model_fields["item"].description
-_NOTE = "Anything short worth knowing, such as a brand to buy, or 'open, use soon'."
+_NOTE = "Anything short worth knowing, such as a brand to buy."
 _SECTION = "Where the shop has it. It stays with the item."
 _FOUND = "Left out, CEPI finds it for common items."
 
 
-class AtHome(BaseModel):
-    """An item the household has. One that was to buy is bought; one that isn't there is added."""
+class ToBuy(BaseModel):
+    """An item to buy: a new one, or more of one that is to buy already."""
 
     model_config = WRITE_CONFIG
 
-    name: ItemName = Field(description=_NAME, examples=["egg", "leftover bean stew"])
+    name: ItemName = Field(description=_NAME, examples=["egg", "dish soap"])
     note: Note | None = Field(default=None, description=f"{_NOTE} An empty text removes it.")
     section: Section | None = Field(default=None, description=f"{_SECTION} {_FOUND}")
-
-
-class ToBuy(AtHome):
-    """An item to buy: a new one, more of one that is to buy already, or one that is used up."""
-
     amount: float | None = Field(
         default=None,
         strict=True,
@@ -380,7 +391,6 @@ class GroceryChanges(BaseModel):
     model_config = WRITE_CONFIG
 
     to_buy: list[ToBuy] = Field(default=[], max_length=MAX_ITEMS)
-    at_home: list[AtHome] = Field(default=[], max_length=MAX_ITEMS)
     change: list[ItemChange] = Field(default=[], max_length=MAX_ITEMS)
     remove: list[ItemName] = Field(default=[], max_length=MAX_ITEMS)
     # Apart from the others: an item can become usual and be to buy in one go. There can be any
@@ -391,8 +401,8 @@ class GroceryChanges(BaseModel):
     @model_validator(mode="after")
     def _check_names(self) -> Self:
         # The same item can be needed twice, for two dishes; anything else is said once.
-        said = [*{each.name for each in self.to_buy}, *(each.name for each in self.at_home)]
-        said += [*(each.name for each in self.change), *self.remove]
+        said = [*{each.name for each in self.to_buy}, *(each.name for each in self.change)]
+        said += self.remove
         usual = [*self.usual, *self.not_usual]
         if len(set(said)) < len(said) or len(set(usual)) < len(usual):
             raise PydanticCustomError("item_twice", "Say only one thing about each item")
@@ -453,9 +463,7 @@ def change_groceries(db: Session, user_id: uuid.UUID, changes: GroceryChanges) -
     for new in changes.to_buy:
         amounts = {new.unit: new.amount} if new.unit and new.amount else {}
         _describe(groceries.need(new.name, amounts), new)
-    for new in changes.at_home:
-        _describe(groceries.have(new.name), new)
-    for name in dict.fromkeys(each.name for each in (*changes.to_buy, *changes.at_home)):
+    for name in dict.fromkeys(each.name for each in changes.to_buy):
         (done.changed if name in before else done.added).append(name)
 
     for change in changes.change:
@@ -467,7 +475,6 @@ def change_groceries(db: Session, user_id: uuid.UUID, changes: GroceryChanges) -
             wanted = _wanted_amounts(item.amounts, change.amounts, seen)
             groceries.set_amounts(change.name, wanted)
         _describe(item, change)
-        item.changed_at = groceries.now
         done.changed.append(change.name)
 
     for name in changes.usual:
@@ -484,7 +491,7 @@ def change_groceries(db: Session, user_id: uuid.UUID, changes: GroceryChanges) -
     return done
 
 
-def _describe(item: Grocery, said: AtHome | ItemChange) -> None:
+def _describe(item: Grocery, said: ToBuy | ItemChange) -> None:
     if said.note is not None:
         item.note = said.note
     if said.section is not None:
@@ -499,7 +506,7 @@ def restore_item(db: Session, user_id: uuid.UUID, item_id: uuid.UUID) -> None:
 
 
 class Tick(BaseModel):
-    """An item was bought, or not after all, maybe a while ago."""
+    """An item was ticked off, or not after all, maybe a while ago."""
 
     model_config = WRITE_CONFIG
 
@@ -518,7 +525,7 @@ def tick_items(db: Session, user_id: uuid.UUID, ticks: Iterable[Tick]) -> None:
         if item is None or item.version != tick.version:
             continue
         if tick.ticked:
-            groceries.have(item.name)
+            groceries.tick_off(item)
         else:
             groceries.put_back(item)
     groceries.save()

@@ -14,7 +14,6 @@ const item = (name: string, more: Partial<Grocery> = {}): Grocery => ({
   to_buy: true,
   bought: null,
   version: 1,
-  changed_at: new Date().toISOString(),
   ...more,
 })
 
@@ -29,7 +28,6 @@ const FULL = [
     note: 'ripe ones',
   }),
   item('milk', { section: 'dairy and eggs', to_buy: false, bought: [{ amount: 2, unit: 'l' }] }),
-  item('rice', { to_buy: false, section: 'pasta, rice and baking', note: 'brown' }),
   item('dish soap', { section: 'household' }),
 ]
 
@@ -37,11 +35,11 @@ const need = (name: string, more: Partial<Need> = {}): Need => ({
   name,
   amounts: [{ amount: 100, unit: 'g' }],
   optional: false,
-  at_home: false,
+  left_out: false,
   ...more,
 })
 
-const NEEDS = [need('leek'), need('rice', { at_home: true }), need('parsley', { optional: true })]
+const NEEDS = [need('leek'), need('rice', { left_out: true }), need('parsley', { optional: true })]
 
 /** The backend's groceries, as far as the page can tell. */
 function fakeApi(start: Grocery[]) {
@@ -102,7 +100,6 @@ function fakeApi(start: Grocery[]) {
       }
       for (const { name, amount, unit } of body.to_buy ?? [])
         put(name, { to_buy: true, amounts: amount ? [{ amount, unit }] : [] })
-      for (const { name } of body.at_home ?? []) put(name, { to_buy: false, amounts: [] })
       for (const { name, seen: _, ...change } of body.change ?? []) {
         if (!api.items.some((each) => each.name === name)) not_found.push(name)
         api.items = api.items.map((each) => (each.name === name ? { ...each, ...change } : each))
@@ -150,88 +147,32 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-test('what is to buy is grouped by shop section, and what was just bought is out of the way', async () => {
+test('what is to buy is grouped by shop section, and what is ticked off is out of the way', async () => {
   await open()
   expect(screen.getByRole('link', { name: 'Groceries' })).toHaveAttribute('aria-current', 'page')
   expect(names('Fruit and vegetables')).toEqual(['leek', 'tomato'])
   expect(names('Household')).toEqual(['dish soap'])
-  expect(names('Just bought')).toEqual(['milk'])
+  expect(names('Done')).toEqual(['milk'])
   expect(screen.queryByRole('region', { name: 'Dairy and eggs' })).not.toBeInTheDocument()
   expect(rowOf('leek')).toHaveTextContent('leek 3 pieces')
   expect(rowOf('tomato')).toHaveTextContent('tomato 200 g + 1 piece')
   expect(within(rowOf('tomato')).getByText('ripe ones')).toBeInTheDocument()
   expect(rowOf('milk')).toHaveTextContent('milk 2 l')
-  // What is at home already is in the other part.
-  expect(screen.queryByText('rice')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'To buy (3)' })).toHaveAttribute('aria-pressed', 'true')
 })
 
-test('what is at home has its own part, which the address remembers', async () => {
-  await open()
-  press('At home (2)')
-  expect(names('Pasta, rice and baking')).toEqual(['rice'])
-  expect(names('Dairy and eggs')).toEqual(['milk'])
-  expect(rowOf('rice')).toHaveTextContent('rice · brownUpdated today')
-  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
-  expect(window.location.search).toBe('?home=')
-
-  type('Find an item', 'RI')
-  expect(screen.queryByText('milk')).not.toBeInTheDocument()
-  type('Find an item', 'x')
-  expect(screen.getByText('No item with this name.')).toBeInTheDocument()
-
-  cleanup()
-  render(<App />)
-  expect(await screen.findByRole('button', { name: 'At home (2)' })).toHaveAttribute('aria-pressed', 'true')
-})
-
-test('what is used up is to buy, and a wrong tap can be taken back', async () => {
-  const api = await open()
-  press('At home (2)')
-  press('Used up rice')
-  expect(await screen.findByText('“rice” is to buy now.')).toBeInTheDocument()
-  expect(screen.queryByText('rice', { selector: 'strong' })).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'To buy (4)' })).toBeInTheDocument()
-  press('Undo')
-  await waitFor(() => expect(names('Pasta, rice and baking')).toEqual(['rice']))
-  expect(api.sent).toEqual([
-    ['PATCH ', { to_buy: [{ name: 'rice' }] }],
-    ['PATCH ', { at_home: [{ name: 'rice' }] }],
-  ])
-})
-
-test('something at home is added without an amount, and has only a note and a section to edit', async () => {
-  const api = await open()
-  press('At home (2)')
-  expect(screen.queryByLabelText('Amount')).not.toBeInTheDocument()
-  type('Add an item', 'leek')
-  expect(screen.getByText(/It is to buy \(3 pieces\)/)).toBeInTheDocument()
-  press('Add')
-  await waitFor(() => expect(names('Fruit and vegetables')).toEqual(['leek']))
-
-  const form = edit('rice')
-  expect(form.queryByLabelText('Amount')).not.toBeInTheDocument()
-  type('Note', 'open', form)
-  fireEvent.click(form.getByRole('button', { name: 'Save' }))
-  await waitFor(() => expect(rowOf('rice')).toHaveTextContent('open'))
-  expect(api.sent).toEqual([
-    ['PATCH ', { at_home: [{ name: 'leek' }] }],
-    ['PATCH ', { change: [{ name: 'rice', note: 'open' }] }],
-  ])
-})
-
-test('what is usual has its own part, says where each item is, and puts it on what is to buy', async () => {
+test('what is usual has its own part, says what is to buy already, and puts the rest there', async () => {
   window.history.replaceState(null, '', '/groceries?usual')
   const api = await open(FULL, (api) => {
     api.usual = [
       { name: 'leek', section: 'produce' },
       { name: 'coffee', section: 'drinks' },
-      { name: 'rice', section: 'pasta, rice and baking' },
+      { name: 'milk', section: 'dairy and eggs' },
     ]
   })
   expect(screen.getByRole('button', { name: 'Usual (3)' })).toHaveAttribute('aria-pressed', 'true')
   expect(rowOf('leek')).toHaveTextContent(/^leekto buy$/)
-  expect(rowOf('rice')).toHaveTextContent(/^riceat homeAdd$/)
+  expect(rowOf('milk')).toHaveTextContent(/^milkAdd$/) // ticked off
   expect(rowOf('coffee')).toHaveTextContent(/^coffeeAdd$/)
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
 
@@ -240,15 +181,9 @@ test('what is usual has its own part, says where each item is, and puts it on wh
   expect(rowOf('coffee')).toHaveTextContent(/^coffeeto buy$/)
   press('Undo')
   await waitFor(() => expect(rowOf('coffee')).toHaveTextContent(/^coffeeAdd$/))
-  press('Add rice to buy')
-  await screen.findByText('“rice” is to buy now.')
-  press('Undo')
-  await waitFor(() => expect(rowOf('rice')).toHaveTextContent('at home'))
   expect(api.sent.map(([, body]) => body)).toEqual([
     { to_buy: [{ name: 'coffee' }] },
     { remove: ['coffee'] },
-    { to_buy: [{ name: 'rice' }] },
-    { at_home: [{ name: 'rice' }] },
   ])
 })
 
@@ -304,7 +239,7 @@ test('an item is made usual where it is edited, and stays so when it is bought',
   fireEvent.click(within(rowOf('leek')).getByRole('checkbox'))
   await screen.findByText(/No connection/)
   press('Usual (1)')
-  expect(rowOf('leek')).toHaveTextContent('at home')
+  expect(rowOf('leek')).toHaveTextContent(/^leekAdd$/)
 })
 
 test('an empty page says how to fill it, and takes an item with an amount', async () => {
@@ -326,8 +261,8 @@ test('typing something that is there says so', async () => {
   await open()
   type('Add an item', 'Leek')
   expect(screen.getByText(/It is to buy already \(3 pieces\)/)).toBeInTheDocument()
-  type('Add an item', 'rice')
-  expect(screen.getByText(/You have it at home/)).toBeInTheDocument()
+  type('Add an item', 'milk') // ticked off
+  expect(screen.queryByText(/It is to buy/)).not.toBeInTheDocument()
 })
 
 test('a change that fails says why and keeps what was typed', async () => {
@@ -388,11 +323,11 @@ test('a removed item can be brought back', async () => {
 test('a tick moves an item at once and is sent with the version it was made for', async () => {
   const api = await open()
   fireEvent.click(box('leek'))
-  expect(names('Just bought')).toEqual(['leek', 'milk'])
+  expect(names('Done')).toEqual(['leek', 'milk'])
   await waitFor(() => expect(api.items[0].to_buy).toBe(false))
   expect(api.sent).toEqual([['POST /ticks', { ticks: [{ id: 'id-leek', version: 1, ticked: true }] }]])
   await waitFor(() => expect(localStorage).toHaveLength(0))
-  expect(screen.getByRole('button', { name: 'At home (3)' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'To buy (2)' })).toBeInTheDocument()
 
   // Unticked, it is to buy as it was.
   fireEvent.click(box('leek'))
@@ -409,7 +344,7 @@ test('without a connection ticks show, survive closing the page, and are sent la
   fireEvent.click(box('tomato'))
   fireEvent.click(box('tomato'))
   expect(await screen.findByText(/You can go on ticking/)).toBeInTheDocument()
-  expect(names('Just bought')).toEqual(['leek', 'milk'])
+  expect(names('Done')).toEqual(['leek', 'milk'])
   expect(api.items[0].to_buy).toBe(true)
 
   // Leaving the page and coming back keeps it.
@@ -417,7 +352,7 @@ test('without a connection ticks show, survive closing the page, and are sent la
   await waitFor(() => expect(window.location.pathname).toBe('/recipes'))
   fireEvent.click(screen.getByRole('link', { name: 'Groceries' }))
   expect(await screen.findByText('leek', { selector: 'li strong' })).toBeInTheDocument()
-  expect(names('Just bought')).toEqual(['leek', 'milk'])
+  expect(names('Done')).toEqual(['leek', 'milk'])
 
   cleanup()
   api.offline = false
@@ -500,6 +435,8 @@ test("a recipe's page adds its ingredients for the chosen servings", async () =>
   fireEvent.click(await screen.findByRole('button', { name: 'Add to groceries' }))
   const dialog = within(await screen.findByRole('dialog'))
   expect(await dialog.findByRole('checkbox', { name: /leek/ })).toBeChecked()
+  const last = within(dialog.getByRole('group', { name: 'You had these last time' }))
+  expect(last.getByRole('checkbox', { name: /rice/ })).not.toBeChecked()
   fireEvent.click(dialog.getByRole('button', { name: 'One serving more' }))
   const add = dialog.getByRole('button', { name: 'Add to groceries' })
   expect(add).toBeDisabled()
@@ -527,27 +464,21 @@ const suggested = () => {
 
 test('the field suggests at once what is missing, what is used most first', async () => {
   await open(FULL, (api) => {
-    api.known = ['salt', 'rice', 'leek', 'oat', 'thyme'].map((name) => ({ name, unit: null }))
+    api.known = ['salt', 'milk', 'leek', 'oat', 'thyme'].map((name) => ({ name, unit: null }))
   })
   const field = screen.getByLabelText('Add an item')
   expect(suggested()).toEqual([])
   fireEvent.focus(field)
-  await waitFor(() => expect(suggested()).toEqual(['salt', 'oat', 'thyme']))
+  await waitFor(() => expect(suggested()).toEqual(['salt', 'milk', 'oat', 'thyme']))
   // More of what is there can be needed.
   type('Add an item', 'e')
-  expect(suggested()).toEqual(['rice', 'leek', 'thyme'])
+  expect(suggested()).toEqual(['leek', 'thyme'])
   type('Add an item', '')
   fireEvent.keyDown(field, { key: 'Escape' })
   expect(suggested()).toEqual([])
   fireEvent.click(field)
   fireEvent.click(screen.getByRole('option', { name: 'salt' }))
   expect(field).toHaveValue('salt')
-  fireEvent.blur(field)
-
-  press('At home (2)')
-  fireEvent.focus(screen.getByLabelText('Add an item'))
-  // What is to buy may be at home after all.
-  expect(suggested()).toEqual(['salt', 'leek', 'oat', 'thyme'])
 })
 
 test('the unit is the one the item usually has, until someone chooses another', async () => {

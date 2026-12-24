@@ -1,4 +1,4 @@
-"""The groceries through the API: to buy and at home, from recipes, ticking, and
+"""The groceries through the API: to buy, usual, from recipes, ticking, and
 joining and leaving."""
 
 import uuid
@@ -22,7 +22,7 @@ from sqlalchemy import func, select, update
 from cepi_api import db, groceries, households
 from cepi_api.groceries import shown
 from cepi_api.main import app
-from cepi_api.models import Grocery, Household, Recipe, User, UsualItem
+from cepi_api.models import Grocery, Household, LeftOutItem, Recipe, User, UsualItem
 from cepi_api.sections import section_of
 
 URL = "/api/groceries"
@@ -61,7 +61,7 @@ def to_buy(user: User) -> dict[str, str]:
     return {name: write(each["amounts"]) for name, each in full(user).items() if each["to_buy"]}
 
 
-def at_home(user: User) -> set[str]:
+def ticked_off(user: User) -> set[str]:
     return {name for name, each in full(user).items() if not each["to_buy"]}
 
 
@@ -88,22 +88,21 @@ def stored() -> int:
         return s.scalar(select(func.count()).select_from(Grocery)) or 0
 
 
-# --- to buy and at home ---------------------------------------------------------------------------
+# --- to buy ---------------------------------------------------------------------------------------
 
 
 def test_adding_changing_and_removing(ana: User) -> None:
     assert full(ana) == {}
     change(ana, to_buy=[new("Dish  Soap", note="lemon"), new("egg", 6, "piece")])
-    change(ana, at_home=[new(" RICE", note="brown")])
-    assert to_buy(ana) == {"egg": "6 piece", "dish soap": ""}
-    assert at_home(ana) == {"rice"}
+    change(ana, to_buy=[new(" RICE", note="brown")])
+    assert to_buy(ana) == {"egg": "6 piece", "dish soap": "", "rice": ""}
     assert (full(ana)["dish soap"]["note"], full(ana)["rice"]["note"]) == ("lemon", "brown")
 
     change(ana, change=[{"name": "egg", "amounts": [{"amount": 10, "unit": "piece"}]}])
     change(ana, change=[{"name": "egg", "note": "free range"}, {"name": "rice", "note": ""}])
     egg = full(ana)["egg"]
     assert (write(egg["amounts"]), egg["note"]) == ("10 piece", "free range")
-    assert full(ana)["rice"]["note"] == "" and at_home(ana) == {"rice"}
+    assert full(ana)["rice"]["note"] == ""
     change(ana, change=[{"name": "egg", "amounts": [], "note": ""}])
     assert (to_buy(ana)["egg"], full(ana)["egg"]["note"]) == ("", "")
 
@@ -111,21 +110,6 @@ def test_adding_changing_and_removing(ana: User) -> None:
     assert [each["name"] for each in answer["items"]] == ["dish soap"]
     assert [each["name"] for each in answer["removed"]] == ["egg", "rice"]
     assert answer["not_found"] == ["oat", "leek"]
-
-
-def test_an_item_is_either_to_buy_or_at_home(ana: User) -> None:
-    change(ana, at_home=[new("rice", note="brown", section="other")])
-    change(ana, to_buy=[new("Rice")])
-    assert (to_buy(ana), at_home(ana)) == ({"rice": ""}, set())
-    change(ana, to_buy=[new("rice", 500, "g")])
-    change(ana, at_home=[new("rice")])
-    assert (to_buy(ana), at_home(ana)) == ({}, {"rice"})
-    rice = full(ana)["rice"]
-    assert (rice["amounts"], rice["note"], rice["section"]) == ([], "brown", "other")
-    # What was bought before doesn't count again.
-    change(ana, to_buy=[new("rice", 1, "piece")])
-    assert to_buy(ana) == {"rice": "1 piece"}
-    assert stored() == 1
 
 
 def test_amounts_add_up_by_unit(ana: User) -> None:
@@ -156,19 +140,8 @@ def test_amounts_are_shown_rounded_up(amount: float, unit: str, read: float) -> 
     assert shown(amount, unit) == read
 
 
-def test_when_an_item_was_changed_or_confirmed(ana: User) -> None:
-    change(ana, at_home=[new("rice"), new("salt")])
-    with db.new_session() as s:
-        s.execute(update(Grocery).values(changed_at="2026-01-01T00:00:00Z"))
-        s.commit()
-    change(ana, at_home=[new("rice")])
-    changed = {name: each["changed_at"][:4] for name, each in full(ana).items()}
-    assert changed == {"rice": str(datetime.now(UTC).year), "salt": "2026"}
-    assert full(ana)["rice"]["changed_at"] > full(ana)["salt"]["changed_at"]
-
-
 def test_a_removal_can_be_undone_for_a_while(ana: User, ben: User) -> None:
-    change(ana, to_buy=[new("leek", 100, "g", note="thin")], at_home=[new("rice", note="brown")])
+    change(ana, to_buy=[new("leek", 100, "g", note="thin"), new("rice", note="brown")])
     before = full(ana)
     removed = {r["name"]: r["id"] for r in change(ana, remove=["leek", "rice"])["removed"]}
 
@@ -206,16 +179,16 @@ def test_a_removal_can_be_undone_for_a_while(ana: User, ben: User) -> None:
     [
         {"to_buy": [new("  ")]},
         {"to_buy": [new("x" * 101)]},
-        {"at_home": [new("nul\x00")]},
-        {"at_home": [new("egg", note="x" * 101)]},
-        {"at_home": [new("egg", 2, "piece")]},
+        {"to_buy": [new("nul\x00")]},
+        {"to_buy": [new("egg", note="x" * 101)]},
+        {"at_home": [new("egg")]},
         {"to_buy": [{"name": "egg", "amount": 2}]},
         {"to_buy": [{"name": "egg", "unit": "piece"}]},
         {"to_buy": [new("egg", 2, "kg")]},
         {"to_buy": [new("egg", -2, "piece")]},
         {"to_buy": [new("egg", section="garden")]},
         {"to_buy": [new("Rice")], "remove": ["rice"]},
-        {"to_buy": [new("rice")], "at_home": [new("rice")]},
+        {"to_buy": [new("rice")], "change": [{"name": "rice"}]},
         {"change": [{"name": "rice"}, {"name": "Rice"}]},
         {"usual": ["egg"], "not_usual": ["Egg"]},
         {"usual": ["egg", "Egg"]},
@@ -233,11 +206,10 @@ def test_a_change_with_something_wrong_changes_nothing(ana: User, body: dict) ->
 def test_groceries_have_a_limit(ana: User, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(groceries, "MAX_ITEMS", 3)
     pie = make_recipe(ana, "pie", ingredients=[line("leek"), line("flour")])
-    change(ana, to_buy=[new("a"), new("b")], at_home=[new("c")])
+    change(ana, to_buy=[new("a"), new("b"), new("c")])
     client = signed_in_client(ana)
     for response in (
         client.patch(URL, json={"to_buy": [new("d")]}),
-        client.patch(URL, json={"at_home": [new("d")]}),
         client.post(f"{URL}/recipes/{pie.id}", json={"servings": 2}),
     ):
         assert response.status_code == 422
@@ -248,7 +220,7 @@ def test_groceries_have_a_limit(ana: User, monkeypatch: pytest.MonkeyPatch) -> N
 
     # Whoever has more, from before, can still change them, but not add any.
     monkeypatch.setattr(groceries, "MAX_ITEMS", 1)
-    change(ana, at_home=[new("a")], remove=["d"])
+    change(ana, to_buy=[new("a")], remove=["d"])
     assert client.patch(URL, json={"to_buy": [new("e"), new("f")]}).status_code == 422
 
 
@@ -344,7 +316,7 @@ def test_common_items_have_a_section(name: str, section: str) -> None:
 
 
 def test_items_come_by_section_and_a_changed_one_stays(ana: User) -> None:
-    change(ana, to_buy=[new("gift wrap"), new("milk"), new("leek")], at_home=[new("apple")])
+    change(ana, to_buy=[new("gift wrap"), new("milk"), new("leek"), new("apple")])
     assert list(full(ana)) == ["apple", "leek", "milk", "gift wrap"]
     change(ana, change=[{"name": "gift wrap", "section": "household"}])
     tick(ana, "gift wrap")
@@ -362,7 +334,7 @@ def test_suggestions_are_what_the_household_uses_most_with_its_usual_unit(
     make_recipe(ana, "stew", ingredients=[line("leek", 300, "g"), line("leek", 1, "piece")])
     make_recipe(cleo, "cake", ingredients=[line("flour"), line("flour", 1, "g")])
     change(cleo, to_buy=[new("sugar")])
-    change(ana, to_buy=[new("dish soap", 2, "piece")], at_home=[new("salt"), new("oat")])
+    change(ana, to_buy=[new("dish soap", 2, "piece"), new("salt"), new("oat")])
     change(ana, remove=["oat"], usual=["rice", "washing powder"])
     suggested = ok(signed_in_client(ana).get(f"{URL}/suggestions"))
     assert [(item["name"], item["unit"]) for item in suggested] == [
@@ -377,22 +349,56 @@ def test_suggestions_are_what_the_household_uses_most_with_its_usual_unit(
 # --- from a recipe --------------------------------------------------------------------------------
 
 
-def test_what_is_at_home_or_optional_is_added_only_when_selected(ana: User) -> None:
-    lines = [
-        line("rice", 100, "g"),
-        line("chive", 1, "bunch", optional=True),
-        line("leek", 1, "piece"),
-        line("leek", 1, "piece", optional=True),
-        line("oil", 1, "tbsp"),
-    ]
+def left_out(user: User, recipe: Recipe) -> list[str]:
+    """What isn't selected at first because it was left out before."""
+    url = f"{URL}/recipes/{recipe.id}"
+    needs = ok(signed_in_client(user).get(url, params={"servings": 2}))
+    return [need["name"] for need in needs if need["left_out"]]
+
+
+def test_what_was_left_out_of_a_recipe_is_left_out_of_the_next(ana: User, ben: User) -> None:
+    lines = [line("Salt"), line("rice", 100, "g"), line("leek", 1, "piece")]
+    bowl = make_recipe(ana, "bowl", ingredients=[*lines, line("chive", optional=True)])
+    soup = make_recipe(ana, "soup", ingredients=[line("salt"), line("carrot")])
+    bens = make_recipe(ben, "stew", ingredients=[line("salt")])
+    add_recipe(ana, bowl, leave=[{"name": "salt"}, {"name": "rice"}])
+    assert to_buy(ana) == {"leek": "1 piece"}
+    assert (left_out(ana, bowl), left_out(ana, soup)) == (["rice", "salt"], ["salt"])
+    assert left_out(ben, bens) == []
+
+    # They are left out without saying so again, until someone selects them.
+    add_recipe(ana, soup)
+    add_recipe(ana, bowl, take=[{"name": "rice"}])
+    assert to_buy(ana) == {"carrot": "", "leek": "2 piece", "rice": "100 g"}
+    assert left_out(ana, bowl) == ["salt"]
+    add_recipe(ana, soup, take=[{"name": "salt"}])
+    assert "salt" in to_buy(ana) and left_out(ana, bowl) == []
+
+
+def test_what_is_optional_is_added_only_when_selected_and_not_remembered(ana: User) -> None:
+    leek = line("leek", 1, "piece")
+    lines = [line("chive", 1, "bunch", optional=True), leek, leek | {"optional": True}]
     bowl = make_recipe(ana, "bowl", ingredients=lines)
-    change(ana, at_home=[new("rice"), new("oil")])
+    pie = make_recipe(ana, "pie", ingredients=[line("chive"), leek])
     add_recipe(ana, bowl)
     assert to_buy(ana) == {"leek": "1 piece"}
-    take = [{"name": "rice"}, {"name": "chive", "optional": True}]
-    add_recipe(ana, bowl, take=take, leave=[{"name": "leek"}])
-    assert to_buy(ana) == {"chive": "1 bunch", "leek": "1 piece", "rice": "100 g"}
-    assert at_home(ana) == {"oil"}
+    assert left_out(ana, pie) == []
+    add_recipe(ana, bowl, take=[{"name": "chive", "optional": True}], leave=[{"name": "leek"}])
+    assert to_buy(ana) == {"chive": "1 bunch", "leek": "1 piece"}
+    assert left_out(ana, pie) == ["leek"]
+
+
+def test_what_is_left_out_belongs_to_the_household(ana: User, ben: User) -> None:
+    bowl = make_recipe(ana, "bowl", ingredients=[line("salt"), line("oil")])
+    toast = make_recipe(ben, "toast", ingredients=[line("oil")])
+    add_recipe(ana, bowl, leave=[{"name": "salt"}])
+    add_recipe(ben, toast, leave=[{"name": "oil"}])
+    live_together(ana, ben)
+    assert left_out(ana, bowl) == left_out(ben, bowl) == ["salt"]
+    move_out(ben)
+    assert left_out(ben, toast) == []
+    with db.new_session() as s:
+        assert list(s.scalars(select(LeftOutItem.name))) == ["salt"]
 
 
 def test_a_recipe_is_added_for_chosen_servings_and_again(ana: User, ben: User) -> None:
@@ -403,9 +409,11 @@ def test_a_recipe_is_added_for_chosen_servings_and_again(ana: User, ben: User) -
     assert client.get(url, params={"servings": 2}).status_code == 404
     assert client.post(url, json={"servings": 2}).status_code == 404
     live_together(ana, ben)
-    change(ana, at_home=[new("rice")])
+    ok(client.post(url, json={"servings": 2, "leave": [{"name": "rice"}, {"name": "leek"}]}))
+    ok(client.post(url, json={"servings": 2, "take": [{"name": "leek"}]}))
+    change(ana, remove=["leek"])
     preview = ok(client.get(url, params={"servings": 6}))
-    assert [(n["name"], write(n["amounts"]), n["optional"], n["at_home"]) for n in preview] == [
+    assert [(n["name"], write(n["amounts"]), n["optional"], n["left_out"]) for n in preview] == [
         ("chive", "", True, False),
         ("leek", "3 piece", False, False),
         ("rice", "300 g", False, True),
@@ -420,11 +428,11 @@ def test_a_recipe_is_added_for_chosen_servings_and_again(ana: User, ben: User) -
 # --- ticking --------------------------------------------------------------------------------------
 
 
-def test_a_tick_moves_an_item_home_and_unticking_brings_its_amounts_back(ana: User) -> None:
+def test_a_tick_takes_an_item_off_and_unticking_brings_its_amounts_back(ana: User) -> None:
     change(ana, to_buy=[new("leek", 2, "piece", note="thin"), new("leek", 100, "g"), new("egg")])
     before = full(ana)
     tick(ana, "leek", "egg")
-    assert (to_buy(ana), at_home(ana)) == ({}, {"leek", "egg"})
+    assert (to_buy(ana), ticked_off(ana)) == ({}, {"leek", "egg"})
     leek = full(ana)["leek"]
     assert (leek["amounts"], write(leek["bought"])) == ([], "100 g + 2 piece")
     assert full(ana)["egg"]["bought"] == []
@@ -440,16 +448,20 @@ def test_a_tick_moves_an_item_home_and_unticking_brings_its_amounts_back(ana: Us
     assert after["leek"]["bought"] is None
 
 
-def test_what_was_bought_a_while_ago_is_only_at_home(ana: User) -> None:
-    change(ana, to_buy=[new("leek", 2, "piece")], at_home=[new("rice")])
+def test_what_was_ticked_off_a_while_ago_is_gone(ana: User) -> None:
+    change(ana, to_buy=[new("leek", 2, "piece"), new("rice")])
     tick(ana, "leek")
     assert full(ana)["leek"]["bought"] and full(ana)["rice"]["bought"] is None
+    seen = full(ana)
     with db.new_session() as s:
         long_ago = datetime.now(UTC) - groceries.JUST_BOUGHT
         s.execute(update(Grocery).where(Grocery.bought_at.is_not(None)).values(bought_at=long_ago))
         s.commit()
-    assert full(ana)["leek"]["bought"] is None
-    assert at_home(ana) == {"leek", "rice"}
+    assert set(full(ana)) == {"rice"}
+    tick(ana, "leek", ticked=False, seen=seen)
+    assert set(full(ana)) == {"rice"} and stored() == 1
+    change(ana, to_buy=[new("leek")])
+    assert to_buy(ana) == {"leek": "", "rice": ""}
 
 
 def test_late_ticks(ana: User, ben: User) -> None:
@@ -457,7 +469,7 @@ def test_late_ticks(ana: User, ben: User) -> None:
     change(ana, to_buy=[new("egg", 2, "piece"), new("milk"), new("oat"), new("pea")])
     seen = full(ben)
 
-    # Bought and used up since.
+    # Bought and needed again since.
     tick(ana, "milk")
     change(ana, to_buy=[new("milk")])
     tick(ben, "milk", seen=seen)
@@ -478,7 +490,7 @@ def test_late_ticks(ana: User, ben: User) -> None:
     change(ana, to_buy=[new("egg", 1, "piece")])
     tick(ana, "egg")
     tick(ben, "egg", ticked=False, seen=seen)
-    assert "egg" in at_home(ana)
+    assert "egg" in ticked_off(ana)
 
     # In groceries that he left.
     seen = full(ben)
@@ -494,7 +506,7 @@ def test_less_or_a_note_doesnt_make_a_tick_late(ana: User) -> None:
     amounts = [{"amount": 2, "unit": "piece"}]
     change(ana, change=[{"name": "leek", "amounts": amounts, "note": "thin", "section": "other"}])
     tick(ana, "leek", seen=seen)
-    assert at_home(ana) == {"leek"}
+    assert ticked_off(ana) == {"leek"}
 
 
 # --- whose they are -------------------------------------------------------------------------------
@@ -504,7 +516,7 @@ def test_every_member_has_the_same_groceries_and_nobody_else_does(
     ana: User, ben: User, cleo: User
 ) -> None:
     live_together(ana, ben)
-    change(ana, to_buy=[new("rice")], at_home=[new("egg")])
+    change(ana, to_buy=[new("rice"), new("egg")])
     change(ben, change=[{"name": "rice", "note": "brown"}], remove=["egg"])
     assert full(ana) == full(ben)
     assert (to_buy(ana), full(ana)["rice"]["note"]) == ({"rice": ""}, "brown")
@@ -532,9 +544,9 @@ def test_routes_need_a_session() -> None:
 
 
 def test_whoever_joins_uses_the_households_and_their_own_are_gone(ana: User, ben: User) -> None:
-    change(ben, to_buy=[new("egg", 2, "piece"), new("tealight")], at_home=[new("milk")])
+    change(ben, to_buy=[new("egg", 2, "piece"), new("tealight"), new("milk")])
     seen = full(ben)
-    change(ana, to_buy=[new("egg", 6, "piece", note="brown")], at_home=[new("leek")])
+    change(ana, to_buy=[new("egg", 6, "piece", note="brown"), new("leek")])
     before = full(ana)
     live_together(ana, ben)
     assert full(ben) == full(ana) == before
@@ -546,7 +558,7 @@ def test_whoever_joins_uses_the_households_and_their_own_are_gone(ana: User, ben
 @pytest.mark.parametrize("way", ["leaves", "is removed"])
 def test_leaving_leaves_the_groceries_and_starts_with_none(ana: User, ben: User, way: str) -> None:
     live_together(ana, ben)
-    change(ana, to_buy=[new("rice")], at_home=[new("pea")])
+    change(ana, to_buy=[new("rice"), new("pea")])
     [removed] = change(ben, remove=["pea"])["removed"]
     move_out(ben, removed_by=None if way == "leaves" else ana)
 
@@ -569,7 +581,6 @@ def sending(user: User, method: str, path: str = "", **body) -> Callable[[], int
 
 def test_changes_at_once_all_stay(ana: User, ben: User) -> None:
     live_together(ana, ben)
-    change(ana, at_home=[new("rice")])
     for n in range(1, ROUNDS + 1):
         change(ana, to_buy=[new(name) for name in "abc"])
         a = full(ana)["a"]
@@ -584,7 +595,7 @@ def test_changes_at_once_all_stay(ana: User, ben: User) -> None:
         assert answers == [200] * 5
         two = f"{2 * n} piece"
         assert to_buy(ana) == {"b": "", "a pie": two, "egg": two}
-        assert at_home(ana) == {"a", "rice"}
+        assert ticked_off(ana) == {"a"}
         assert full(ana)["b"]["note"] == "two"
 
 
@@ -615,7 +626,7 @@ def test_a_form_that_was_open_keeps_what_others_did(ana: User, ben: User) -> Non
     seen = full(ana)["leek"]["amounts"]
     tick(ben, "leek")
     change(ana, change=[{"name": "leek", "seen": seen, "amounts": seen, "note": "thin"}])
-    assert at_home(ana) == {"leek"} and full(ana)["leek"]["note"] == "thin"
+    assert ticked_off(ana) == {"leek"} and full(ana)["leek"]["note"] == "thin"
 
 
 def test_two_members_add_the_same_recipe_at_once(ana: User, ben: User) -> None:

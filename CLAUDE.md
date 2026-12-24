@@ -2,14 +2,14 @@
 
 ## What is CEPI?
 
-CEPI knows what a household cooks, likes and has at home, so that deciding what to eat and buying for it is easy. It is
+CEPI knows what a household cooks, likes and usually buys, so that deciding what to eat and buying for it is easy. It is
 a web app and an MCP, so that Claude can do the same in a conversation. How Claude suggests meals is in the MCP's
 instructions, so that every Claude app does it; there are no skills for it. Store MCPs in `store-mcps/` let Claude
 search a grocery shop and fill its cart; nothing here needs one.
 
 Core goals:
-- Make **what to eat now** easy to decide, from recipes, preferences and what is at home
-- **Minimize time in the market** with one list of what is needed and isn't at home
+- Make **what to eat now** easy to decide, from recipes and preferences
+- **Minimize time in the market** with one list of what is needed
 - Keep recipes in a consistent, searchable format in the app's database
 
 The CEPI web app and the CEPI MCP, which gives Claude the person's recipes, preferences and
@@ -79,21 +79,21 @@ households invite, and the tokens of share links never go into git or logs.
 
 ## Groceries
 
-What the household has to buy and what it has at home, on the app's **Groceries** page, made for a phone in the
-shop, or through Claude (`get_overview`, `update_groceries`). An item goes by its name, written like a recipe's
-`item`, and is there once: either **to buy**, with one amount per unit (they add up, never converted), or **at home**,
-without amounts. It has an optional note, a shop section, and the day it last changed. Used up means it is to buy,
-bought means it is at home; what shouldn't be bought again is removed, with undo. Groceries know no products, prices
-or stores.
+What the household has to buy, on the app's **Groceries** page, made for a phone in the shop, or through Claude
+(`get_overview`, `update_groceries`). An item goes by its name, written like a recipe's `item`, and is there once, with
+one amount per unit (they add up, never converted), an optional note and a shop section. Groceries know no products,
+prices or stores, and CEPI doesn't know what is at home: nobody would keep that up to date.
 
 Next to those is what is **usual**: names of what the household always wants to have (`usual_items`), nothing else.
-Buying, using up or removing an item doesn't change that. In the **Usual** part of the page they are added by name,
-put on what is to buy, and taken off; the form that edits an item has it too. There is no limit to them.
+Buying or removing an item doesn't change that. In the **Usual** part of the page they are added by name, put on what
+is to buy, and taken off; the form that edits an item has it too. There is no limit to them.
 
-They are filled by hand and from a recipe's page: what it needs is shown first, and what is at home or optional is only
-added when selected. Adding a recipe again adds it again.
-A tick in the shop moves an item to what is at home at once; it stays in sight for a few hours, and unticking brings
-its amounts back.
+The page is filled from recipes, from what is usual and by hand; then what is at home after all is ticked off or
+removed. A recipe's page shows first what the recipe needs, to untick what the household has. What was left out is
+remembered (`left_out_items`), such as salt, and isn't selected the next time, until someone selects it; neither is
+what is optional. Adding a recipe again adds it again.
+A tick means bought, or at home already. The item stays in sight under **Done** for a few hours, and unticking brings
+its amounts back; then it is gone.
 
 `cepi_api/groceries.py` has the rules, the routes and every write, `cepi_api/grocery_needs.py` what a recipe
 needs, `cepi_api/sections.py` the built-in table of sections. Every change takes `households.hold_household_alone`
@@ -102,8 +102,9 @@ wait; use that for anything else a household will own. An item's `version` goes 
 names the item's id and version, so one that arrives late can't hide that. The page keeps ticks in the browser until
 they are sent (`app/frontend/src/groceries-store.ts`).
 
-Read the groceries before suggesting meals. For an order, go through the usual items that aren't to buy and ask
-which are out. Change them when the user says what changed or agrees. A filled cart is not bought yet.
+For an order, start with the recipes to cook and ask what of them is at home, then go through the usual items that
+aren't to buy and ask which are needed. Change them when the user says what changed or agrees. A filled cart is not
+bought yet.
 
 ---
 

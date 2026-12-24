@@ -694,7 +694,7 @@ def test_one_call_gives_what_a_suggestion_needs(
     bens = Claude(web, ben)
     assert claude("get_overview") == {
         "preferences": {"version": 0, "text": ""},
-        "groceries": {"to_buy": {}, "at_home": {}, "usual": []},
+        "groceries": {"to_buy": {}, "usual": [], "left_out": []},
     }
     live_together(ana, ben)
     claude("update_preferences", version=0, text="- More fish")
@@ -702,20 +702,22 @@ def test_one_call_gives_what_a_suggestion_needs(
     bens(
         "update_groceries",
         to_buy=[{"name": "leek", "amount": 2, "unit": "piece"}, {"name": "milk"}],
-        at_home=[{"name": "rice", "note": "brown"}],
         usual=["milk", "coffee"],
     )
-    today = datetime.now(UTC).date().isoformat()
+    soup = make_recipe(ben, "soup", ingredients=[{"item": "salt"}, {"item": "leek"}])
+    leave = [{"name": "salt"}, {"name": "leek"}]
+    left = signed_in_client(ben).post(
+        f"/api/groceries/recipes/{soup.id}", json={"servings": 2, "leave": leave}
+    )
+    assert left.status_code == 200
     shared = {
         "groceries": {
             "to_buy": {
                 "produce": [{"name": "leek", "amount": "2 piece"}],
                 "dairy and eggs": [{"name": "milk"}],
             },
-            "at_home": {
-                "pasta, rice and baking": [{"name": "rice", "note": "brown", "changed": today}]
-            },
             "usual": ["milk", "coffee"],
+            "left_out": ["leek", "salt"],
         },
     }
     assert claude("get_overview") == {
@@ -736,7 +738,7 @@ def test_one_call_gives_what_a_suggestion_needs(
 def test_what_doesnt_fit_in_one_answer_is_named(
     claude: Claude, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    claude("update_groceries", at_home=[{"name": "rice"}])
+    claude("update_groceries", to_buy=[{"name": "rice"}])
     monkeypatch.setattr(mcp_server, "MAX_ANSWER", 50)
     answer = claude("get_overview")
     assert set(answer) == {"preferences", "read_with_only"}
@@ -747,17 +749,13 @@ def test_what_doesnt_fit_in_one_answer_is_named(
 # --- the groceries --------------------------------------------------------------------------------
 
 
-def groceries_of(claude: Claude) -> tuple[dict[str, str | None], set[str]]:
-    """What is to buy, with amounts, and what is at home."""
-    found = claude("get_overview", only=["groceries"])["groceries"]
-    to_buy, at_home = (
-        [each for items in found[part].values() for each in items] for part in ("to_buy", "at_home")
-    )
-    return {each["name"]: each.get("amount") for each in to_buy}, {each["name"] for each in at_home}
+def groceries_of(claude: Claude) -> dict[str, str | None]:
+    """What is to buy, with amounts."""
+    found = claude("get_overview", only=["groceries"])["groceries"]["to_buy"]
+    return {each["name"]: each.get("amount") for items in found.values() for each in items}
 
 
 def test_claude_changes_several_groceries_in_one_call(ana: User, claude: Claude) -> None:
-    today = datetime.now(UTC).date().isoformat()
     added = claude(
         "update_groceries",
         to_buy=[
@@ -765,42 +763,42 @@ def test_claude_changes_several_groceries_in_one_call(ana: User, claude: Claude)
             {"name": "gift wrap", "section": "household"},
             {"name": "leek"},
         ],
-        at_home=[{"name": "rice"}, {"name": "leftover stew", "note": "eat soon"}],
     )
     assert added == {
-        "added": ["egg", "gift wrap", "leek", "rice", "leftover stew"],
+        "added": ["egg", "gift wrap", "leek"],
         "to_buy": [
             {"name": "leek"},
             {"name": "egg", "amount": "6 piece", "note": "free range"},
             {"name": "gift wrap"},
-        ],
-        "at_home": [
-            {"name": "rice", "changed": today},
-            {"name": "leftover stew", "note": "eat soon", "changed": today},
         ],
     }
     amounts = [{"amount": 200, "unit": "g"}, {"amount": 1, "unit": "piece"}]
     changed = claude(
         "update_groceries",
         to_buy=[{"name": "rice"}, {"name": "egg", "amount": 4, "unit": "piece"}],
-        at_home=[{"name": "gift wrap"}],
         change=[{"name": "leek", "amounts": amounts}, {"name": "saffron", "note": "x"}],
-        remove=["leftover stew", "sugar"],
+        remove=["gift wrap", "sugar"],
     )
     assert changed == {
+        "added": ["rice"],
         "to_buy": [
             {"name": "leek", "amount": "200 g + 1 piece"},
             {"name": "egg", "amount": "10 piece", "note": "free range"},
             {"name": "rice"},
         ],
-        "at_home": [{"name": "gift wrap", "changed": today}],
-        "removed": ["leftover stew"],
+        "removed": ["gift wrap"],
         "not_found": ["sugar", "saffron"],
     }
     expected = {"leek": "200 g + 1 piece", "egg": "10 piece", "rice": None}
-    assert groceries_of(claude) == (expected, {"gift wrap"})
+    assert groceries_of(claude) == expected
     shown = signed_in_client(ana).get("/api/groceries").json()["items"]
-    assert [each["name"] for each in shown] == ["leek", "egg", "rice", "gift wrap"]
+    assert [each["name"] for each in shown] == ["leek", "egg", "rice"]
+
+    # What was ticked off isn't to buy.
+    leek = shown[0] | {"ticked": True}
+    tick = {key: leek[key] for key in ("id", "version", "ticked")}
+    signed_in_client(ana).post("/api/groceries/ticks", json={"ticks": [tick]})
+    assert set(groceries_of(claude)) == {"egg", "rice"}
 
 
 def test_claude_changes_what_is_usual(claude: Claude) -> None:
@@ -809,22 +807,22 @@ def test_claude_changes_what_is_usual(claude: Claude) -> None:
     changed = claude("update_groceries", usual=["egg"], not_usual=["milk", "tea"])
     assert changed == {"usual": ["egg"], "not_usual": ["milk"], "not_found": ["tea"]}
     assert claude("get_overview")["groceries"]["usual"] == ["egg", "coffee"]
-    assert groceries_of(claude) == ({"milk": None}, set())
+    assert groceries_of(claude) == {"milk": None}
 
 
 def test_claude_uses_the_groceries_of_the_household_its_person_is_in(
     web: TestClient, ana: User, ben: User, claude: Claude
 ) -> None:
     bens = Claude(web, ben)
-    claude("update_groceries", at_home=[{"name": "rice"}])
-    assert groceries_of(bens) == ({}, set())
+    claude("update_groceries", to_buy=[{"name": "rice"}])
+    assert groceries_of(bens) == {}
     assert bens("update_groceries", remove=["rice"]) == {"not_found": ["rice"]}
     live_together(ana, ben)
-    bens("update_groceries", to_buy=[{"name": "rice"}])
-    assert groceries_of(claude) == groceries_of(bens) == ({"rice": None}, set())
+    bens("update_groceries", to_buy=[{"name": "leek"}])
+    assert groceries_of(claude) == groceries_of(bens) == {"leek": None, "rice": None}
     move_out(ben)
-    assert groceries_of(bens) == ({}, set())
-    assert groceries_of(claude) == ({"rice": None}, set())
+    assert groceries_of(bens) == {}
+    assert groceries_of(claude) == {"leek": None, "rice": None}
 
 
 def test_a_grocery_change_that_is_refused_changes_nothing(claude: Claude, caplog) -> None:
@@ -833,11 +831,10 @@ def test_a_grocery_change_that_is_refused_changes_nothing(claude: Claude, caplog
     twice = claude.fails("update_groceries", to_buy=[good], remove=["Truffle"])
     assert "Nothing was changed. Say only one thing about each item." in twice
     assert "unit" in claude.fails("update_groceries", to_buy=[good | {"amount": 2}])
-    assert "section" in claude.fails("update_groceries", at_home=[good | {"section": "attic"}])
+    assert "section" in claude.fails("update_groceries", to_buy=[good | {"section": "attic"}])
     claude("update_groceries", to_buy=[{"name": f"item {n}"} for n in range(300)])
-    assert "at most 300 items" in claude.fails("update_groceries", at_home=[good])
-    to_buy, at_home = groceries_of(claude)
-    assert (len(to_buy), at_home) == (300, set())
+    assert "at most 300 items" in claude.fails("update_groceries", to_buy=[good])
+    assert len(groceries_of(claude)) == 300
     assert "truffle" not in caplog.text and "item 7" not in caplog.text
 
 

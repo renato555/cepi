@@ -8,16 +8,16 @@ type Props = {
   onChange: (picked: Picked) => void
 }
 
-/** What a recipe needs, to select what is to buy. What is at home or optional isn't at first. */
+/** What a recipe needs, to select what is to buy. What was left out last time or is optional isn't at first. */
 export default function NeedsPicker({ needs, picked, onChange }: Props) {
   const groups = [
-    { title: 'To buy', hint: null, needs: needs.filter((need) => !need.at_home && !need.optional) },
     {
-      title: 'At home',
-      hint: 'CEPI doesn’t know how much there is. Select what isn’t enough.',
-      needs: needs.filter((need) => need.at_home),
+      title: 'To buy',
+      hint: 'Untick what you have. CEPI remembers it for the next recipe.',
+      needs: needs.filter((need) => !need.left_out && !need.optional),
     },
-    { title: 'Optional', hint: null, needs: needs.filter((need) => need.optional && !need.at_home) },
+    { title: 'You had these last time', hint: 'Tick what you’re out of.', needs: needs.filter((need) => need.left_out) },
+    { title: 'Optional', hint: null, needs: needs.filter((need) => need.optional) },
   ]
   return groups.map(
     (group) =>
@@ -35,7 +35,6 @@ export default function NeedsPicker({ needs, picked, onChange }: Props) {
               <span>
                 <strong>{need.name}</strong>
                 {need.amounts.length > 0 && ` · ${writeAmounts(need.amounts)}`}
-                {need.at_home && need.optional && ' (optional)'}
               </span>
             </label>
           ))}

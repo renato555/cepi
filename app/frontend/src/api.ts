@@ -375,29 +375,27 @@ export type Section = (typeof SECTIONS)[number]
 
 export type Amount = { amount: number; unit: string }
 
-/** Something the household has to buy or has at home. Its name is there once. */
+/** Something the household has to buy, or has just ticked off. Its name is there once. */
 export type Grocery = {
   id: string
   name: string
-  /** Otherwise it is at home. */
+  /** Otherwise it was ticked off a short while ago. */
   to_buy: boolean
-  /** How much to buy, one per unit; empty when nobody said, and for what is at home. */
+  /** How much to buy, one per unit; empty when nobody said, and once it is ticked off. */
   amounts: Amount[]
-  /** For what was bought a short while ago, `amounts` as they were; null for everything else. */
+  /** For what was ticked off, `amounts` as they were; null for what is to buy. */
   bought: Amount[] | null
   /** Empty when there is none. */
   note: string
   section: Section
   /** Goes up when more is needed: a tick from before doesn't count then. */
   version: number
-  /** When someone last changed or confirmed it. */
-  changed_at: string
 }
 
-/** Something the household always wants to have. Where it is now, if anywhere, is with the item of its name. */
+/** Something the household always wants to have, whether or not it is to buy now. */
 export type UsualItem = { name: string; section: Section }
 
-/** What an item may have at most (the backend's `AtHome`). */
+/** What an item may have at most (the backend's `ToBuy`). */
 export const MAX_ITEM_NAME = 100
 export const MAX_ITEM_NOTE = 100
 
@@ -414,7 +412,6 @@ export type GroceryChange = {
 
 export type GroceryChanges = {
   to_buy?: NewToBuy[]
-  at_home?: { name: string }[]
   change?: GroceryChange[]
   remove?: string[]
   /** Names that become usual, and that aren't any more; that doesn't change the items. */
@@ -441,7 +438,7 @@ const groceries = async (method: string, path = '', json?: unknown, timeout?: nu
   return (await response.json()) as AllGroceries
 }
 
-/** What the household has to buy, has at home and usually has. */
+/** What the household has to buy and usually has. */
 export const fetchGroceries = () => groceries('GET', '', undefined, SHOP_TIMEOUT)
 
 export async function changeGroceries(changes: GroceryChanges): Promise<ChangedGroceries> {
@@ -461,11 +458,11 @@ export type Need = {
   name: string
   amounts: Amount[]
   optional: boolean
-  /** The household has it, but CEPI doesn't know how much. */
-  at_home: boolean
+  /** The household left it out the last time: it probably has it. */
+  left_out: boolean
 }
 
-/** What a member chose; anything else is added unless it is at home or optional. */
+/** What a member chose; anything else is added unless it was left out last time or is optional. */
 export type Picks = Record<'take' | 'leave', { name: string; optional: boolean }[]>
 
 export const MAX_SERVINGS_TO_COOK = 100

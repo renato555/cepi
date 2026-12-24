@@ -28,19 +28,8 @@ import { SECTION_NAMES } from './section-names'
 /** How often the page looks for what the others changed. */
 const REFRESH_MS = 10_000
 
-const RELATIVE = new Intl.RelativeTimeFormat('en-GB', { numeric: 'auto' })
-
-/** "today", "5 days ago", "3 weeks ago" */
-function howLongAgo(time: string): string {
-  const midnight = (date: Date) => new Date(date).setHours(0, 0, 0, 0)
-  const days = Math.min(0, Math.round((midnight(new Date(time)) - midnight(new Date())) / 86_400_000))
-  if (days > -14) return RELATIVE.format(days, 'day')
-  if (days > -60) return RELATIVE.format(Math.ceil(days / 7), 'week')
-  return RELATIVE.format(Math.ceil(days / 30), 'month')
-}
-
-/** What the page shows. All but what is to buy is in the address, so that Back and a reload find it again. */
-type Part = 'buy' | 'home' | 'usual'
+/** What the page shows. What is usual is in the address, so that Back and a reload find it again. */
+type Part = 'buy' | 'usual'
 
 /** What the user just did that a tap takes back. */
 type Undo = { text: string; undo: () => Promise<AllGroceries> }
@@ -51,19 +40,17 @@ type Props = {
 }
 
 /**
- * `/groceries`: what the household has to buy, made for a phone in the shop, what it has at home, and what it always
- * wants to have. Ticking works without a connection.
+ * `/groceries`: what the household has to buy, made for a phone in the shop, and what it always wants to have. Ticking
+ * works without a connection.
  */
 export default function Groceries({ onSignedOut }: Props) {
   const [store, { items, usual, offline, problem: syncProblem }] = useGroceries()
   const [params, setParams] = useSearchParams()
-  const part: Part = params.has('home') ? 'home' : params.has('usual') ? 'usual' : 'buy'
+  const part: Part = params.has('usual') ? 'usual' : 'buy'
   const [suggestions, setSuggestions] = useState<SuggestedItem[]>([])
   const [problem, setProblem] = useState<string | null>(null)
   const [done, setDone] = useState<Undo | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
-  const [search, setSearch] = useState('')
-  const searchId = useId()
 
   useEffect(() => {
     document.title = 'Groceries · CEPI'
@@ -124,20 +111,10 @@ export default function Groceries({ onSignedOut }: Props) {
     setDone({ text: `Removed “${name}”.`, undo: () => restoreGrocery(removed) })
   }
 
-  async function markUsedUp({ name }: Grocery) {
-    setEditing(null)
-    if (await run(() => changeGroceries({ to_buy: [{ name }] })))
-      setDone({ text: `“${name}” is to buy now.`, undo: () => changeGroceries({ at_home: [{ name }] }) })
-  }
-
-  /** From what is usual: it is to buy, wherever it was. */
+  /** From what is usual. */
   async function buy(name: string) {
-    const wasThere = all.some((item) => item.name === name)
     if (await run(() => changeGroceries({ to_buy: [{ name }] })))
-      setDone({
-        text: `“${name}” is to buy now.`,
-        undo: () => changeGroceries(wasThere ? { at_home: [{ name }] } : { remove: [name] }),
-      })
+      setDone({ text: `“${name}” is to buy now.`, undo: () => changeGroceries({ remove: [name] }) })
   }
 
   async function takeOffUsual(name: string) {
@@ -153,10 +130,7 @@ export default function Groceries({ onSignedOut }: Props) {
 
   const all = items ?? []
   const toBuy = all.filter((item) => item.to_buy)
-  const have = all.filter((item) => !item.to_buy)
-  const justBought = have.filter((item) => item.bought !== null)
-  const wanted = asName(search)
-  const shown = part === 'home' ? have.filter((item) => item.name.includes(wanted)) : toBuy
+  const tickedOff = all.filter((item) => !item.to_buy)
   const isUsual = (name: string) => usual.some((each) => each.name === name)
   const shownProblem = problem ?? syncProblem
 
@@ -166,15 +140,10 @@ export default function Groceries({ onSignedOut }: Props) {
       item={item}
       editing={editing === item.id}
       usual={isUsual(item.name)}
-      onTick={
-        part === 'home'
-          ? undefined
-          : (ticked) => {
-              setDone(null)
-              store.tick(item, ticked)
-            }
-      }
-      onUsedUp={() => void markUsedUp(item)}
+      onTick={(ticked) => {
+        setDone(null)
+        store.tick(item, ticked)
+      }}
       onEdit={(open) => setEditing(open ? item.id : null)}
       onChange={(changes) => run(() => changeGroceries(changes))}
       onRemove={() => void remove(item)}
@@ -187,12 +156,11 @@ export default function Groceries({ onSignedOut }: Props) {
         <h1>Groceries</h1>
         {items !== null && (
           <p className="grocery-count">
-            <strong>{{ buy: toBuy, home: have, usual }[part].length}</strong>
+            <strong>{{ buy: toBuy, usual }[part].length}</strong>
             <span>
               {
                 {
                   buy: toBuy.length === 1 ? 'thing to buy' : 'things to buy',
-                  home: 'at home',
                   usual: usual.length === 1 ? 'usual item' : 'usual items',
                 }[part]
               }
@@ -223,9 +191,6 @@ export default function Groceries({ onSignedOut }: Props) {
               <button type="button" aria-pressed={part === 'buy'} onClick={() => show('buy')}>
                 To buy ({toBuy.length})
               </button>
-              <button type="button" aria-pressed={part === 'home'} onClick={() => show('home')}>
-                At home ({have.length})
-              </button>
               <button type="button" aria-pressed={part === 'usual'} onClick={() => show('usual')}>
                 Usual ({usual.length})
               </button>
@@ -238,48 +203,24 @@ export default function Groceries({ onSignedOut }: Props) {
               usual={usual}
               known={suggestions}
               onAdd={(item) =>
-                run(() =>
-                  changeGroceries(
-                    {
-                      buy: { to_buy: [item] },
-                      home: { at_home: [{ name: item.name }] },
-                      usual: { usual: [item.name] },
-                    }[part],
-                  ),
-                )
+                run(() => changeGroceries(part === 'buy' ? { to_buy: [item] } : { usual: [item.name] }))
               }
             />
             {part === 'buy' && toBuy.length === 0 && (
               <section className="empty">
                 <h2>Nothing to buy</h2>
-                <p>Type an item, or add what a recipe needs on its page. What you use up at home comes here too.</p>
-              </section>
-            )}
-            {part === 'home' && have.length === 0 && (
-              <section className="empty">
-                <h2>Nothing here yet</h2>
-                <p>
-                  What you buy comes here by itself. Add what you have already, or tell Claude or show it a photo: it can
-                  fill this in one go.
-                </p>
+                <p>Add what a recipe needs on its page, go through what is usual, or type an item.</p>
               </section>
             )}
             {part === 'usual' && usual.length === 0 && (
               <section className="empty">
                 <h2>Nothing usual yet</h2>
                 <p>
-                  Add what you always want to have, like milk or coffee. It stays here when you buy it or use it up, so
-                  you can go through it before you shop.
+                  Add what you always want to have, like milk or coffee. It stays here when you buy it, so you can go
+                  through it before you shop.
                 </p>
               </section>
             )}
-            {part === 'home' && have.length > 0 && (
-              <div className="field grocery-search">
-                <label htmlFor={searchId}>Find an item</label>
-                <input id={searchId} type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
-              </div>
-            )}
-            {part === 'home' && have.length > 0 && shown.length === 0 && <p className="empty">No item with this name.</p>}
             {SECTIONS.map((section) => {
               const here =
                 part === 'usual'
@@ -289,12 +230,12 @@ export default function Groceries({ onSignedOut }: Props) {
                         <UsualRow
                           key={name}
                           name={name}
-                          item={all.find((item) => item.name === name)}
+                          toBuy={toBuy.some((item) => item.name === name)}
                           onBuy={() => void buy(name)}
                           onTakeOff={() => void takeOffUsual(name)}
                         />
                       ))
-                  : shown.filter((item) => item.section === section).map(row)
+                  : toBuy.filter((item) => item.section === section).map(row)
               if (here.length === 0) return null
               return (
                 <section key={section} className="grocery-section" aria-label={SECTION_NAMES[section]}>
@@ -303,11 +244,11 @@ export default function Groceries({ onSignedOut }: Props) {
                 </section>
               )
             })}
-            {part === 'buy' && justBought.length > 0 && (
-              <section className="grocery-section just-bought" aria-label="Just bought">
-                <h2>Just bought ({justBought.length})</h2>
-                <p className="hint">At home now. Untick what you didn't take after all.</p>
-                <ul className="grocery-list">{justBought.map(row)}</ul>
+            {part === 'buy' && tickedOff.length > 0 && (
+              <section className="grocery-section" aria-label="Done">
+                <h2>Done ({tickedOff.length})</h2>
+                <p className="hint">Bought, or at home already. These go by themselves; untick what you still need.</p>
+                <ul className="grocery-list">{tickedOff.map(row)}</ul>
               </section>
             )}
           </>
@@ -339,13 +280,13 @@ function readAmount(typed: string): number | null {
 const AMOUNT_PROBLEM = 'Write a number, like 2, 1.5 or ½.'
 
 /**
- * What to suggest: everything known, what is used most first. Until something is typed, only what isn't there: to buy
- * it, or to say that it is at home. What is usual already is never suggested for that.
+ * What to suggest: everything known, what is used most first. Until something is typed, only what isn't to buy yet.
+ * What is usual already is never suggested for that.
  */
 function suggest({ part, items, usual, known }: Omit<AddProps, 'onAdd'>, typed: boolean): string[] {
   const names = known.map(({ name }) => name)
   if (part === 'usual') return names.filter((name) => !usual.some((each) => each.name === name))
-  const missing = (name: string) => !items.some((item) => item.name === name && (part === 'buy' || !item.to_buy))
+  const missing = (name: string) => !items.some((item) => item.name === name && item.to_buy)
   return names.filter((name) => typed || missing(name))
 }
 
@@ -368,7 +309,7 @@ function AddItem({ onAdd, ...from }: AddProps) {
   // Null until someone chooses one: it is the item's then.
   const [chosenUnit, setUnit] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const there = items.find((item) => item.name === asName(name))
+  const there = items.find((item) => item.name === asName(name) && item.to_buy)
   const unit =
     chosenUnit ?? there?.amounts[0]?.unit ?? known.find((item) => item.name === asName(name))?.unit ?? 'piece'
   const amount = readAmount(typed)
@@ -414,16 +355,14 @@ function AddItem({ onAdd, ...from }: AddProps) {
       {wrong && <p className="problem">{AMOUNT_PROBLEM}</p>}
       {part === 'usual'
         ? usual.some((each) => each.name === asName(name)) && <p className="hint">It is usual already.</p>
-        : there && <p className="hint">{whereItIs(there, part === 'home')}</p>}
+        : there && <p className="hint">{alreadyToBuy(there)}</p>}
     </>
   )
 }
 
-/** What adding does to an item that is there. */
-function whereItIs({ to_buy, amounts }: Grocery, atHome: boolean): string {
+function alreadyToBuy({ amounts }: Grocery): string {
   const much = amounts.length > 0 ? ` (${writeAmounts(amounts)})` : ''
-  if (atHome) return to_buy ? `It is to buy${much}. Adding it here means that you have it.` : 'It is at home already.'
-  return to_buy ? `It is to buy already${much}. An amount is added to it.` : 'You have it at home. Adding it means that you need more.'
+  return `It is to buy already${much}. An amount is added to it.`
 }
 
 type AmountProps = {
@@ -463,13 +402,12 @@ function AmountFields({ id, typed, unit, wrong, onTyped, onUnit }: AmountProps) 
 
 type UsualRowProps = {
   name: string
-  /** Missing when it is neither to buy nor at home. */
-  item: Grocery | undefined
+  toBuy: boolean
   onBuy: () => void
   onTakeOff: () => void
 }
 
-function UsualRow({ name, item, onBuy, onTakeOff }: UsualRowProps) {
+function UsualRow({ name, toBuy, onBuy, onTakeOff }: UsualRowProps) {
   return (
     <li>
       <div className="grocery">
@@ -477,9 +415,9 @@ function UsualRow({ name, item, onBuy, onTakeOff }: UsualRowProps) {
           <p>
             <strong>{name}</strong>
           </p>
-          {item && <p className="hint">{item.to_buy ? 'to buy' : 'at home'}</p>}
+          {toBuy && <p className="hint">to buy</p>}
         </div>
-        {!item?.to_buy && (
+        {!toBuy && (
           <button type="button" aria-label={`Add ${name} to buy`} onClick={onBuy}>
             Add
           </button>
@@ -496,43 +434,26 @@ type RowProps = {
   item: Grocery
   usual: boolean
   editing: boolean
-  /** Missing where nothing is ticked: in what is at home. */
-  onTick?: (ticked: boolean) => void
-  onUsedUp: () => void
+  onTick: (ticked: boolean) => void
   onEdit: (open: boolean) => void
   /** Returns whether it worked. */
   onChange: (changes: GroceryChanges) => Promise<boolean>
   onRemove: () => void
 }
 
-function Row({ item, usual, editing, onTick, onUsedUp, onEdit, onChange, onRemove }: RowProps) {
+function Row({ item, usual, editing, onTick, onEdit, onChange, onRemove }: RowProps) {
   const amounts = item.bought ?? item.amounts
   return (
     <li>
       <div className="grocery">
-        {onTick ? (
-          <label className="tick">
-            <input type="checkbox" checked={!item.to_buy} onChange={(event) => onTick(event.target.checked)} />
-            <span>
-              <strong>{item.name}</strong>
-              {amounts.length > 0 && <span className="tick-amount"> {writeAmounts(amounts)}</span>}
-              {item.note && <span className="hint tick-note">{item.note}</span>}
-            </span>
-          </label>
-        ) : (
-          <>
-            <div className="grocery-text">
-              <p>
-                <strong>{item.name}</strong>
-                {item.note && ` · ${item.note}`}
-              </p>
-              <p className="hint">Updated {howLongAgo(item.changed_at)}</p>
-            </div>
-            <button type="button" aria-label={`Used up ${item.name}`} onClick={onUsedUp}>
-              Used up
-            </button>
-          </>
-        )}
+        <label className="tick">
+          <input type="checkbox" checked={!item.to_buy} onChange={(event) => onTick(event.target.checked)} />
+          <span>
+            <strong>{item.name}</strong>
+            {amounts.length > 0 && <span className="tick-amount"> {writeAmounts(amounts)}</span>}
+            {item.note && <span className="hint tick-note">{item.note}</span>}
+          </span>
+        </label>
         <button
           type="button"
           className="icon-button"
@@ -603,7 +524,7 @@ function EditItem({ item, usual, onClose, onChange, onRemove }: EditProps) {
         else setBusy(false)
       }}
     >
-      {/* What is at home has no amounts. */}
+      {/* What is ticked off has no amounts. */}
       {before.to_buy &&
         rows.map((row, index) => (
           <div key={index} className="amount-row">

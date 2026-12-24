@@ -1,11 +1,12 @@
-"""What a recipe needs, and adding that to the groceries. See docs/plans/simplify.md."""
+"""What a recipe needs, and adding that to the groceries. What the household leaves out, because it
+has it, is remembered and isn't selected at first the next time. See docs/plans/simplify.md."""
 
 import uuid
 from typing import Annotated, NamedTuple
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, selectinload
 
 from cepi_api.auth import CurrentUser
@@ -20,11 +21,11 @@ from cepi_api.groceries import (
     add_up,
     as_list,
     everything,
-    household_items,
     item_name,
+    read_left_out,
 )
 from cepi_api.ingredients import WRITE_CONFIG
-from cepi_api.models import Grocery, Recipe, User
+from cepi_api.models import LeftOutItem, Recipe, User
 from cepi_api.recipes import can_read
 from cepi_api.saving import RecipeNotFound, Servings
 
@@ -43,7 +44,8 @@ class Pick(BaseModel):
 
 
 class Picks(BaseModel):
-    """What the member chose. What isn't named is added unless it is at home or optional."""
+    """What the member chose. What isn't named is added unless it was left out last time or is
+    optional."""
 
     model_config = WRITE_CONFIG
 
@@ -57,7 +59,9 @@ class Need(BaseModel):
     name: str
     amounts: list[Amount] = Field(description="Empty when the recipe doesn't say how much.")
     optional: bool = Field(description="The recipe can do without.")
-    at_home: bool = Field(description="The household has it, but CEPI doesn't know how much.")
+    left_out: bool = Field(
+        description="The household left it out the last time: it probably has it."
+    )
 
 
 class Line(NamedTuple):
@@ -83,19 +87,30 @@ def _needs_of(recipe: Recipe, servings: int) -> Needs:
     return needs
 
 
-def _at_home(db: Session, user: User) -> set[str]:
-    rows = household_items(user.id).where(~Grocery.to_buy).with_only_columns(Grocery.name)
-    return set(db.scalars(rows))
-
-
-def _add(groceries: Groceries, needs: Needs, picks: Picks) -> None:
-    at_home = {name for name, item in groceries.items.items() if not item.to_buy}
+def _add(groceries: Groceries, needs: Needs, picks: Picks, left_out: set[str]) -> set[str]:
+    """Returns what the recipe can't do without and wasn't added."""
     take = {Line(pick.name, pick.optional) for pick in picks.take}
     leave = {Line(pick.name, pick.optional) for pick in picks.leave}
+    left = set()
     for line, amounts in needs.items():
-        wanted = line in take or not (line.optional or line.name in at_home)
+        wanted = line in take or not (line.optional or line.name in left_out)
         if wanted and line not in leave:
             groceries.need(line.name, amounts)
+        elif not line.optional:
+            left.add(line.name)
+    return left
+
+
+def _remember(groceries: Groceries, needs: Needs, left: set[str], left_out: set[str]) -> None:
+    """The next recipe starts with this. What this one doesn't need stays as it was."""
+    db, household_id = groceries.db, groceries.household_id
+    added = {line.name for line in needs if not line.optional} - left
+    db.execute(
+        delete(LeftOutItem).where(
+            LeftOutItem.household_id == household_id, LeftOutItem.name.in_(added)
+        )
+    )
+    db.add_all(LeftOutItem(household_id=household_id, name=name) for name in left - left_out)
 
 
 def _readable(db: Session, user: User, recipe_id: uuid.UUID) -> Recipe:
@@ -111,13 +126,13 @@ def _readable(db: Session, user: User, recipe_id: uuid.UUID) -> Recipe:
 
 def recipe_needs(db: Session, user: User, recipe_id: uuid.UUID, servings: int) -> list[Need]:
     needs = _needs_of(_readable(db, user, recipe_id), servings)
-    at_home = _at_home(db, user)
+    left_out = set(read_left_out(db, user.id))
     return [
         Need(
             name=line.name,
             amounts=as_list(needs[line]),
             optional=line.optional,
-            at_home=line.name in at_home,
+            left_out=line.name in left_out and not line.optional,
         )
         for line in sorted(needs)
     ]
@@ -126,7 +141,10 @@ def recipe_needs(db: Session, user: User, recipe_id: uuid.UUID, servings: int) -
 def add_recipe(db: Session, user: User, recipe_id: uuid.UUID, servings: int, picks: Picks) -> None:
     """Adds what the recipe needs, every time."""
     groceries = Groceries(db, user.id)
-    _add(groceries, _needs_of(_readable(db, user, recipe_id), servings), picks)
+    needs = _needs_of(_readable(db, user, recipe_id), servings)
+    left_out = set(read_left_out(db, user.id))
+    left = _add(groceries, needs, picks, left_out)
+    _remember(groceries, needs, left, left_out)
     groceries.save()
 
 

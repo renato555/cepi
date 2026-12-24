@@ -7,7 +7,6 @@ and docs/plans/simplify.md.
 """
 
 import uuid
-from datetime import date
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
@@ -33,7 +32,6 @@ from cepi_api.generation import GenerationRefused, Wish
 from cepi_api.groceries import (
     MAX_ITEMS,
     Amount,
-    AtHome,
     GroceriesError,
     GroceryChanges,
     Item,
@@ -42,6 +40,7 @@ from cepi_api.groceries import (
     ToBuy,
     change_groceries,
     read_groceries,
+    read_left_out,
     read_usual,
 )
 from cepi_api.ingredients import IngredientGroup, IngredientLine
@@ -68,16 +67,15 @@ from cepi_api.sections import Section
 
 # Claude Code cuts these off after 4,096 characters.
 _INSTRUCTIONS = """\
-CEPI keeps this person's recipes and preferences, and their household's groceries (what to buy, \
-what is at home and what they usually have). Use it whenever they talk about what to cook, buy or \
-eat, a dish they have, or what they bought or used up.
+CEPI keeps this person's recipes and preferences, and their household's groceries (what to buy \
+and what they usually have). Use it whenever they talk about what to cook, buy or eat, a dish they \
+have, or what they bought or ran out of.
 
 - Create or change something only when the person asked for it or said yes; offering is fine. Do \
 it in one call, never from a guess, and say what changed, with the link of a recipe you saved.
 - Before suggesting meals, for one evening or several, call get_overview and search_recipes. Mind \
-the preferences of everyone who eats (ask who when it isn't clear), and favour what is at home, \
-first what won't keep. CEPI doesn't know how much there is, and fresh food that nobody confirmed \
-for a while may be gone: say what you count on.
+the preferences of everyone who eats (ask who when it isn't clear). CEPI doesn't know what is at \
+home: ask what needs using up, and favour that.
 - The preferences are what you remember about the person: tastes, what they can't eat, who eats, \
 how they shop and cook. Don't ask what they answer, and follow them over the advice here. When \
 you learn something that lasts, not a wish for today, offer to remember it, best once the meal \
@@ -85,16 +83,17 @@ is settled (update_preferences after a yes). The household reads them: nothing p
 - For several meals at once, ask in one go only what is still open: how many, who eats, how much \
 time, what they feel like. Propose them with links to saved recipes, and use the same ingredients \
 in several so that there is less to buy. CEPI keeps no meal plan: what lasts is the groceries.
-- From a recipe to groceries: read it (get_recipe), scale it to the servings they cook, leave out \
-what is at home and what is optional, ask whether what is at home is enough, then add the rest \
-with update_groceries after a yes. For several recipes, add up what they need first.
-- When they want to order groceries or stock up, go through the `usual` items that aren't to buy, \
-first those not at home either, and ask which are out: what is at home may be used up. Add those \
-after the answer. Then offer a few meals, and with store tools prices, deals and the cart. Make an \
+- From a recipe to groceries: read it (get_recipe), scale it to the servings they cook, and ask in \
+one go what of it they have. Leave that out, and what is optional; count on having what is in \
+`left_out`, but say so. Add the rest with update_groceries after a yes. For several recipes, add \
+up what they need first.
+- When they want to order groceries or stock up: first the recipes they want to cook, then go \
+through the `usual` items that aren't to buy and ask which they need. Then read out what is to buy \
+and remove what they have after all. With store tools, offer prices, deals and the cart. Make an \
 item usual, or not any more, only when asked or after a yes; buying or removing it doesn't.
-- An item is either to buy or at home. Used up: to_buy. Bought: at_home. Not wanted any more: \
-remove. A filled cart isn't bought yet. CEPI has no products or prices; if the person has store \
-tools, find products there, fill the cart only after a yes, and never place an order.
+- Bought, at home already or not wanted any more: remove it from what is to buy. A filled cart \
+isn't bought yet. CEPI has no products or prices; if the person has store tools, find products \
+there, fill the cart only after a yes, and never place an order.
 - A recipe with an `owner` is that member's: say so. Only they can change it or get a photo made; \
 the person can save a copy on its page. Likewise only the person's own preferences can be changed.
 - In recipes and groceries, use the item names that are there already.
@@ -563,11 +562,9 @@ class GroceryEntry(BaseModel):
     """What there is none of is left out."""
 
     name: str
-    # "200 g + 1 piece", for what is to buy; None when nobody said how much.
+    # "200 g + 1 piece"; None when nobody said how much.
     amount: str | None = None
     note: str | None = None
-    # For what is at home: the day someone last changed or confirmed it.
-    changed: date | None = None
 
 
 BySection = dict[Section, list[GroceryEntry]]
@@ -575,9 +572,9 @@ BySection = dict[Section, list[GroceryEntry]]
 
 class GroceriesResult(BaseModel):
     to_buy: BySection
-    at_home: BySection
-    # Names, also of items that are to buy or at home.
+    # Names, also of items that are to buy.
     usual: list[str]
+    left_out: list[str]
 
 
 class GroceryUpdate(BaseModel):
@@ -587,7 +584,6 @@ class GroceryUpdate(BaseModel):
     added: list[str] | None
     # The items that the change was about, as they are now.
     to_buy: list[GroceryEntry] | None
-    at_home: list[GroceryEntry] | None
     removed: list[str] | None
     not_found: list[str] | None
     # The names that are usual now, and that aren't any more.
@@ -600,31 +596,17 @@ def _write_amounts(amounts: list[Amount]) -> str | None:
 
 
 def _grocery(item: Item) -> GroceryEntry:
-    return GroceryEntry(
-        name=item.name,
-        amount=_write_amounts(item.amounts),
-        note=item.note or None,
-        changed=None if item.to_buy else item.changed_at.date(),
-    )
+    return GroceryEntry(name=item.name, amount=_write_amounts(item.amounts), note=item.note or None)
 
 
 def update_groceries(
     to_buy: Annotated[
         list[ToBuy],
         Field(
-            description="Items to buy, also those that were at home and are used up or running "
-            "low. An amount is added to what is to buy of the item already.",
+            description="Items to buy. An amount is added to what is to buy of the item already.",
             max_length=MAX_ITEMS,
         ),
     ] = [],  # noqa: B006 - never changed
-    at_home: Annotated[
-        list[AtHome],
-        Field(
-            description="Items that are at home: bought, found in a cupboard, or confirmed to be "
-            "there still.",
-            max_length=MAX_ITEMS,
-        ),
-    ] = [],  # noqa: B006
     change: Annotated[
         list[ItemChange],
         Field(
@@ -636,8 +618,8 @@ def update_groceries(
     remove: Annotated[
         list[ItemName],
         Field(
-            description="Names of items that are neither to buy nor at home any more, such as "
-            "eaten leftovers.",
+            description="Names of items that aren't to buy any more: bought, at home already, or "
+            "not wanted.",
             max_length=MAX_ITEMS,
         ),
     ] = [],  # noqa: B006
@@ -652,7 +634,7 @@ def update_groceries(
     not_usual: Annotated[
         list[ItemName],
         Field(
-            description="Names of items that aren't usual any more. They stay to buy or at home.",
+            description="Names of items that aren't usual any more. What is to buy stays.",
             max_length=MAX_ITEMS,
         ),
     ] = [],  # noqa: B006
@@ -664,7 +646,6 @@ def update_groceries(
     changes = _checked(
         GroceryChanges,
         to_buy=to_buy,
-        at_home=at_home,
         change=change,
         remove=remove,
         usual=usual,
@@ -682,7 +663,6 @@ def update_groceries(
         GroceryUpdate(
             added=done.added or None,
             to_buy=[_grocery(item) for item in now if item.to_buy] or None,
-            at_home=[_grocery(item) for item in now if not item.to_buy] or None,
             removed=[item.name for item in done.removed] or None,
             not_found=done.not_found or None,
             usual=done.usual or None,
@@ -733,11 +713,13 @@ def _read_preferences(db: Session, user_id: uuid.UUID) -> PreferencesResult:
 
 def _read_groceries(db: Session, user_id: uuid.UUID) -> GroceriesResult:
     result = GroceriesResult(
-        to_buy={}, at_home={}, usual=[each.name for each in read_usual(db, user_id)]
+        to_buy={},
+        usual=[each.name for each in read_usual(db, user_id)],
+        left_out=read_left_out(db, user_id),
     )
     for item in read_groceries(db, user_id):
-        part = result.to_buy if item.to_buy else result.at_home
-        part.setdefault(item.section, []).append(_grocery(item))
+        if item.to_buy:
+            result.to_buy.setdefault(item.section, []).append(_grocery(item))
     return result
 
 
@@ -751,9 +733,9 @@ def get_overview(
     - preferences: what to remember about the person: what they like, can't eat and need, and how
       they shop and cook. One markdown text with its version; `others` has the texts of their
       household's other members.
-    - groceries: what the household has to buy and has at home, by shop section. For what is at home
-      nobody noted how much, and `changed` is the day someone last changed or confirmed it. `usual`
-      names what the household always wants to have, wherever it is now.
+    - groceries: what the household has to buy, by shop section. `usual` names what it always wants
+      to have, and `left_out` what it left out when it last added a recipe that needs it, such as
+      salt: it probably has that. CEPI doesn't know what else is at home.
     Parts named in `read_with_only` were too long: read each with its own call."""
 
     def wanted(part: Part) -> bool:

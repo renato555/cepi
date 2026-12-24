@@ -5,7 +5,7 @@ export type Picked = Record<string, boolean>
 
 export const keyOf = (need: Need) => `${need.name}${need.optional ? ' (optional)' : ''}`
 
-const byDefault = (need: Need) => !need.at_home && !need.optional
+const byDefault = (need: Need) => !need.left_out && !need.optional
 
 export const isPicked = (need: Need, picked: Picked) => picked[keyOf(need)] ?? byDefault(need)
 

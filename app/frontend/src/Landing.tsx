@@ -31,8 +31,8 @@ export default function Landing({ error }: { error: string | null }) {
             )}
             <h1>Every day has a dinner</h1>
             <p className="landing-lead">
-              Keep the recipes you like, ask Claude what to cook tonight, and buy what’s missing in one go. CEPI knows
-              what you have at home.
+              CEPI remembers the recipes you like and what you always buy. Stock up once a week with Claude, then decide
+              each day what to cook.
             </p>
             <a className="button" href={signInUrl()}>
               Sign in with Google
@@ -60,20 +60,20 @@ export default function Landing({ error }: { error: string | null }) {
 
         <section className="landing-part" aria-labelledby="talk-heading">
           <div>
-            <h2 id="talk-heading">Talk it through with Claude</h2>
+            <h2 id="talk-heading">Order once a week with Claude</h2>
             <p>
-              Say who’s eating and what needs using up. Claude knows your recipes, what you like and what’s at home, and
-              saves a new dish when you say yes.
+              Say what you’d like to cook. Claude knows your recipes and what you always buy, asks what you have, and puts
+              the rest on your list.
             </p>
           </div>
           <div className="talk">
-            <p className="said">What should we cook tonight? I trained today.</p>
+            <p className="said">Let’s order groceries. I want to make the lemon chicken.</p>
             <p className="answered">
-              Lemon chicken with orzo: 35 minutes and 46 g protein, and you have the orzo at home. Or shakshuka, because
-              you have eggs to use up.
+              That takes chicken, lemon, orzo and dill. Which do you have? And you usually buy milk, eggs and coffee: do you
+              need any?
             </p>
-            <p className="said">The chicken. Add what’s missing to the list.</p>
-            <p className="answered">Done. Chicken, lemon and dill are on your list.</p>
+            <p className="said">We have orzo. Add milk and coffee.</p>
+            <p className="answered">Done. Chicken, lemon, dill, milk and coffee are on your list.</p>
           </div>
         </section>
 
@@ -82,8 +82,7 @@ export default function Landing({ error }: { error: string | null }) {
           <div>
             <h2 id="list-heading">Buy it all in one trip</h2>
             <p>
-              One list, sorted the way the shop is. Tick things off, even without a signal: what you buy is at home from
-              then on.
+              One list for everyone at home, sorted the way the shop is. Tick things off as you go, even without a signal.
             </p>
             <p>
               Rather order online? Connect your shop, let Claude find the products and fill the cart, and check out
