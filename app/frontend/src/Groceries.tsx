@@ -26,8 +26,11 @@ import Icon from './Icon'
 import { InvitationNotice } from './Invitations'
 import { formatAmount, parseAmount, UNITS, writeAmounts } from './line'
 import { asName } from './names'
-import { SECTION_ICONS, SECTION_NAMES } from './section-names'
+import { describeProblem } from './problems'
+import { SECTION_ICONS } from './section-icons'
 import SectionPicker from './SectionPicker'
+import { useTexts, type Texts } from './texts'
+import { useTitle } from './use-title'
 
 /** How often the page looks for what the others changed. */
 const REFRESH_MS = 10_000
@@ -48,6 +51,8 @@ type Props = {
  * works without a connection.
  */
 export default function Groceries({ onSignedOut }: Props) {
+  const t = useTexts()
+  const { groceries } = t
   const [store, { items, usual, offline, problem: syncProblem }] = useGroceries()
   // Without it, for example offline in the shop, only who shares the groceries is left out.
   const { household, refresh: refreshHousehold, change: changeHousehold } = useHousehold()
@@ -62,12 +67,7 @@ export default function Groceries({ onSignedOut }: Props) {
   // One more to load the suggestions again.
   const [round, setRound] = useState(0)
 
-  useEffect(() => {
-    document.title = 'Groceries · CEPI'
-    return () => {
-      document.title = 'CEPI'
-    }
-  }, [])
+  useTitle(t.groceriesPage)
 
   // Again and again while the page is open: the others change them too.
   useEffect(() => {
@@ -110,11 +110,11 @@ export default function Groceries({ onSignedOut }: Props) {
     try {
       const { not_found = [] } = await store.change(request)
       if (not_found.length === 0) return true
-      setProblem(`“${not_found[0]}” isn't there any more.`)
+      setProblem(groceries.notThere(not_found[0]))
     } catch (error) {
       if (error instanceof SignedOutError) onSignedOut()
-      else if (error instanceof InvalidFormError) setProblem("CEPI can't save this. Check what you typed.")
-      else setProblem(error instanceof Error ? error.message : String(error))
+      else if (error instanceof InvalidFormError) setProblem(groceries.invalid)
+      else setProblem(describeProblem(t, error))
     }
     return false
   }
@@ -129,18 +129,18 @@ export default function Groceries({ onSignedOut }: Props) {
     })
     if (id === undefined) return
     const removed = id
-    setDone({ text: `Removed “${name}”.`, undo: () => restoreGrocery(removed) })
+    setDone({ text: groceries.removed(name), undo: () => restoreGrocery(removed) })
   }
 
   /** From what is usual. */
   async function buy(name: string) {
     if (await run(() => changeGroceries({ to_buy: [{ name }] })))
-      setDone({ text: `“${name}” is to buy now.`, undo: () => changeGroceries({ remove: [name] }) })
+      setDone({ text: groceries.nowToBuy(name), undo: () => changeGroceries({ remove: [name] }) })
   }
 
   async function takeOffUsual(name: string) {
     if (await run(() => changeGroceries({ not_usual: [name] })))
-      setDone({ text: `“${name}” isn't usual any more.`, undo: () => changeGroceries({ usual: [name] }) })
+      setDone({ text: groceries.notUsual(name), undo: () => changeGroceries({ usual: [name] }) })
   }
 
   /** It is remembered for the name. */
@@ -157,7 +157,7 @@ export default function Groceries({ onSignedOut }: Props) {
   const toBuy = all.filter((item) => item.to_buy)
   const tickedOff = all.filter((item) => !item.to_buy)
   const isUsual = (name: string) => usual.some((each) => each.name === name)
-  const shownProblem = problem ?? syncProblem
+  const shownProblem = problem ?? (syncProblem === null ? null : describeProblem(t, syncProblem))
   const asking = (part === 'buy' ? toBuy : usual).find((each) => each.name === added && !each.section_known)?.name
 
   const row = (item: Grocery) => (
@@ -186,17 +186,12 @@ export default function Groceries({ onSignedOut }: Props) {
         onSignedOut={onSignedOut}
       />
       <header className="grocery-head tinted">
-        <h1>Groceries</h1>
+        <h1>{t.groceriesPage}</h1>
         {items !== null && (
           <p className="grocery-count">
             <strong>{{ buy: toBuy, usual }[part].length}</strong>
             <span>
-              {
-                {
-                  buy: toBuy.length === 1 ? 'thing to buy' : 'things to buy',
-                  usual: usual.length === 1 ? 'usual item' : 'usual items',
-                }[part]
-              }
+              {part === 'buy' ? groceries.count(toBuy.length) : groceries.usualCount(usual.length)}
             </span>
           </p>
         )}
@@ -211,13 +206,11 @@ export default function Groceries({ onSignedOut }: Props) {
         <img src="/art/bag.webp" alt="" />
       </header>
       <div className="grocery-main">
-        {items === null && !shownProblem && !offline && <p className="status">Loading the groceries…</p>}
+        {items === null && !shownProblem && !offline && <p className="status">{groceries.loading}</p>}
         <div role="status">
           {offline && (
             <p className="offline">
-              {items === null
-                ? "CEPI can't be reached. Check your connection."
-                : 'No connection. You can go on ticking: it is kept here and sent when the connection is back.'}
+              {items === null ? groceries.offline : groceries.offlineTicks}
             </p>
           )}
         </div>
@@ -228,12 +221,12 @@ export default function Groceries({ onSignedOut }: Props) {
         )}
         {items !== null && (
           <>
-            <div className="filter" role="group" aria-label="Which groceries">
+            <div className="filter" role="group" aria-label={groceries.which}>
               <button type="button" aria-pressed={part === 'buy'} onClick={() => show('buy')}>
-                To buy ({toBuy.length})
+                {groceries.toBuy(toBuy.length)}
               </button>
               <button type="button" aria-pressed={part === 'usual'} onClick={() => show('usual')}>
-                Usual ({usual.length})
+                {groceries.usual(usual.length)}
               </button>
             </div>
             {asking !== undefined && (
@@ -260,17 +253,14 @@ export default function Groceries({ onSignedOut }: Props) {
             />
             {part === 'buy' && toBuy.length === 0 && (
               <section className="empty">
-                <h2>Nothing to buy</h2>
-                <p>Add what a recipe needs on its page, go through what is usual, or type an item.</p>
+                <h2>{groceries.nothingToBuy}</h2>
+                <p>{groceries.nothingToBuyText}</p>
               </section>
             )}
             {part === 'usual' && usual.length === 0 && (
               <section className="empty">
-                <h2>Nothing usual yet</h2>
-                <p>
-                  Add what you always want to have, like milk or coffee. It stays here when you buy it, so you can go
-                  through it before you shop.
-                </p>
+                <h2>{groceries.nothingUsual}</h2>
+                <p>{groceries.nothingUsualText}</p>
               </section>
             )}
             {SECTIONS.map((section) => {
@@ -296,19 +286,19 @@ export default function Groceries({ onSignedOut }: Props) {
                   : toBuy.filter((item) => item.section === section).map(row)
               if (here.length === 0) return null
               return (
-                <section key={section} className="grocery-section" aria-label={SECTION_NAMES[section]}>
+                <section key={section} className="grocery-section" aria-label={t.sections[section]}>
                   <h2>
                     <Icon name={SECTION_ICONS[section]} />
-                    {SECTION_NAMES[section]}
+                    {t.sections[section]}
                   </h2>
                   <ul className="grocery-list">{here}</ul>
                 </section>
               )
             })}
             {part === 'buy' && tickedOff.length > 0 && (
-              <section className="grocery-section" aria-label="Done">
-                <h2>Done ({tickedOff.length})</h2>
-                <p className="hint">Bought, or at home already. These go by themselves; untick what you still need.</p>
+              <section className="grocery-section" aria-label={groceries.done}>
+                <h2>{groceries.doneCount(tickedOff.length)}</h2>
+                <p className="hint">{groceries.doneHint}</p>
                 <ul className="grocery-list">{tickedOff.map(row)}</ul>
               </section>
             )}
@@ -321,7 +311,7 @@ export default function Groceries({ onSignedOut }: Props) {
             <span>{done.text}</span>
             <button type="button" onClick={() => void run(done.undo)}>
               <Icon name="undo" />
-              Undo
+              {groceries.undo}
             </button>
           </div>
         )}
@@ -337,8 +327,6 @@ function readAmount(typed: string): number | null {
     ? read.amount
     : null
 }
-
-const AMOUNT_PROBLEM = 'Write a number, like 2, 1.5 or ½.'
 
 /**
  * What to suggest: everything known, what is used most first. Until something is typed, only what isn't to buy yet.
@@ -362,6 +350,7 @@ type AddProps = {
 }
 
 function AddItem({ onAdd, ...from }: AddProps) {
+  const t = useTexts()
   const { part, items, usual, known } = from
   const id = useId()
   const nameField = useRef<HTMLInputElement>(null)
@@ -394,7 +383,7 @@ function AddItem({ onAdd, ...from }: AddProps) {
         }}
       >
         <div className="field">
-          <label htmlFor={`${id}-name`}>Add an item</label>
+          <label htmlFor={`${id}-name`}>{t.groceries.addItem}</label>
           <Combobox
             id={`${id}-name`}
             ref={nameField}
@@ -410,21 +399,18 @@ function AddItem({ onAdd, ...from }: AddProps) {
           <AmountFields id={id} typed={typed} unit={unit} wrong={wrong} onTyped={setTyped} onUnit={setUnit} />
         )}
         <button type="submit" className="button" disabled={busy || wrong || asName(name) === ''}>
-          Add
+          {t.groceries.add}
         </button>
       </form>
-      {wrong && <p className="problem">{AMOUNT_PROBLEM}</p>}
+      {wrong && <p className="problem">{t.groceries.amountProblem}</p>}
       {part === 'usual'
-        ? usual.some((each) => each.name === asName(name)) && <p className="hint">It is usual already.</p>
-        : there && <p className="hint">{alreadyToBuy(there)}</p>}
+        ? usual.some((each) => each.name === asName(name)) && <p className="hint">{t.groceries.usualAlready}</p>
+        : there && <p className="hint">{alreadyToBuy(t, there)}</p>}
     </>
   )
 }
 
-function alreadyToBuy({ amounts }: Grocery): string {
-  const much = amounts.length > 0 ? ` (${writeAmounts(amounts)})` : ''
-  return `It is to buy already${much}. An amount is added to it.`
-}
+const alreadyToBuy = (t: Texts, { amounts }: Grocery) => t.groceries.toBuyAlready(writeAmounts(amounts))
 
 type AmountProps = {
   id: string
@@ -436,10 +422,11 @@ type AmountProps = {
 }
 
 function AmountFields({ id, typed, unit, wrong, onTyped, onUnit }: AmountProps) {
+  const t = useTexts()
   return (
     <>
       <div className="field">
-        <label htmlFor={`${id}-amount`}>Amount</label>
+        <label htmlFor={`${id}-amount`}>{t.amount}</label>
         <input
           id={`${id}-amount`}
           inputMode="decimal"
@@ -450,10 +437,12 @@ function AmountFields({ id, typed, unit, wrong, onTyped, onUnit }: AmountProps) 
         />
       </div>
       <div className="field">
-        <label htmlFor={`${id}-unit`}>Unit</label>
+        <label htmlFor={`${id}-unit`}>{t.unitLabel}</label>
         <select id={`${id}-unit`} value={unit} onChange={(event) => onUnit(event.target.value)}>
           {UNITS.map((each) => (
-            <option key={each}>{each}</option>
+            <option key={each} value={each}>
+              {t.unit(each, 1)}
+            </option>
           ))}
         </select>
       </div>
@@ -468,13 +457,14 @@ type AskSectionProps = {
 }
 
 function AskSection({ name, onChoose, onClose }: AskSectionProps) {
+  const t = useTexts()
   const id = useId()
   return (
     <div className="ask-section">
       <div className="ask-section-head">
-        <p id={id}>Where is “{name}” in the shop?</p>
+        <p id={id}>{t.groceries.whereIs(name)}</p>
         <button type="button" onClick={onClose}>
-          Not now
+          {t.notNow}
         </button>
       </div>
       <SectionPicker labelledBy={id} value={null} onChoose={onChoose} />
@@ -495,6 +485,7 @@ type UsualRowProps = {
 }
 
 function UsualRow({ name, toBuy, section, editing, onEdit, onChoose, onBuy, onTakeOff }: UsualRowProps) {
+  const { groceries } = useTexts()
   const id = useId()
   return (
     <li>
@@ -503,21 +494,21 @@ function UsualRow({ name, toBuy, section, editing, onEdit, onChoose, onBuy, onTa
           <p>
             <strong>{name}</strong>
           </p>
-          {toBuy && <p className="hint">to buy</p>}
+          {toBuy && <p className="hint">{groceries.toBuyMark}</p>}
         </div>
         {!toBuy && (
-          <button type="button" aria-label={`Add ${name} to buy`} onClick={onBuy}>
+          <button type="button" aria-label={groceries.addToBuy(name)} onClick={onBuy}>
             <Icon name="plus" />
-            Add
+            {groceries.add}
           </button>
         )}
-        <button type="button" className="icon-button star" aria-label={`Take ${name} off usual`} onClick={onTakeOff}>
+        <button type="button" className="icon-button star" aria-label={groceries.takeOffUsual(name)} onClick={onTakeOff}>
           <Icon name="star" />
         </button>
         <button
           type="button"
           className="icon-button"
-          aria-label={`Edit ${name}`}
+          aria-label={groceries.editItem(name)}
           aria-expanded={editing}
           onClick={() => onEdit(!editing)}
         >
@@ -528,7 +519,7 @@ function UsualRow({ name, toBuy, section, editing, onEdit, onChoose, onBuy, onTa
         <div className="grocery-edit">
           <div className="field">
             <p className="field-name" id={id}>
-              Shop section
+              {groceries.section}
             </p>
             <SectionPicker labelledBy={id} value={section} onChoose={onChoose} />
           </div>
@@ -550,6 +541,7 @@ type RowProps = {
 }
 
 function Row({ item, usual, editing, onTick, onEdit, onChange, onRemove }: RowProps) {
+  const { groceries } = useTexts()
   const amounts = item.bought ?? item.amounts
   return (
     <li>
@@ -565,7 +557,7 @@ function Row({ item, usual, editing, onTick, onEdit, onChange, onRemove }: RowPr
         <button
           type="button"
           className="icon-button"
-          aria-label={`Edit ${item.name}`}
+          aria-label={groceries.editItem(item.name)}
           aria-expanded={editing}
           onClick={() => onEdit(!editing)}
         >
@@ -582,6 +574,8 @@ function Row({ item, usual, editing, onTick, onEdit, onChange, onRemove }: RowPr
 type EditProps = Pick<RowProps, 'item' | 'usual' | 'onChange' | 'onRemove'> & { onClose: () => void }
 
 function EditItem({ item, usual, onClose, onChange, onRemove }: EditProps) {
+  const t = useTexts()
+  const { groceries } = t
   const id = useId()
   // As it was when the form opened: only what the user changed is sent, not what others did since.
   const [before] = useState(item)
@@ -621,7 +615,7 @@ function EditItem({ item, usual, onClose, onChange, onRemove }: EditProps) {
   return (
     <form
       className="grocery-edit"
-      aria-label={`Edit ${item.name}`}
+      aria-label={groceries.editItem(item.name)}
       onSubmit={async (event) => {
         event.preventDefault()
         if (wrong || busy) return
@@ -646,13 +640,13 @@ function EditItem({ item, usual, onClose, onChange, onRemove }: EditProps) {
             />
           </div>
         ))}
-      {wrong && <p className="problem">{AMOUNT_PROBLEM}</p>}
+      {wrong && <p className="problem">{t.groceries.amountProblem}</p>}
       <div className="field">
-        <label htmlFor={`${id}-note`}>Note</label>
+        <label htmlFor={`${id}-note`}>{groceries.note}</label>
         <input
           id={`${id}-note`}
           autoComplete="off"
-          placeholder={before.to_buy ? 'the big pack' : 'open, use soon'}
+          placeholder={before.to_buy ? groceries.noteExample : groceries.noteExampleHome}
           maxLength={MAX_ITEM_NOTE}
           value={note}
           onChange={(event) => setNote(event.target.value)}
@@ -660,23 +654,23 @@ function EditItem({ item, usual, onClose, onChange, onRemove }: EditProps) {
       </div>
       <div className="field">
         <p className="field-name" id={`${id}-section`}>
-          Shop section
+          {groceries.section}
         </p>
         <SectionPicker labelledBy={`${id}-section`} value={section} onChoose={setSection} />
       </div>
       <label className="check">
         <input type="checkbox" checked={isUsual} onChange={(event) => setIsUsual(event.target.checked)} />
-        <span>Usual: we always want to have this</span>
+        <span>{groceries.usualCheck}</span>
       </label>
       <div className="row-actions">
         <button type="submit" className="button" disabled={busy || wrong}>
-          Save
+          {t.save}
         </button>
         <button type="button" onClick={onClose}>
-          Cancel
+          {t.cancel}
         </button>
         <button type="button" onClick={onRemove}>
-          Remove
+          {t.remove}
         </button>
       </div>
     </form>

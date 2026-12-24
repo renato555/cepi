@@ -4,7 +4,6 @@ import {
   addRecipeToGroceries,
   fetchRecipeNeeds,
   MAX_SERVINGS_TO_COOK,
-  NotFoundError,
   SignedOutError,
   type Need,
   type RecipeDetail,
@@ -14,11 +13,14 @@ import Field from './Field'
 import Icon from './Icon'
 import { toPicks, type Picked } from './needs'
 import NeedsPicker from './NeedsPicker'
+import { describeProblem } from './problems'
+import { useTexts } from './texts'
 
 type Props = { recipe: RecipeDetail; onSignedOut: () => void }
 
 /** On a recipe's page: adds its ingredients to what the household has to buy. */
 export default function AddToGroceries({ recipe, onSignedOut }: Props) {
+  const { shopFor } = useTexts()
   const [open, setOpen] = useState(false)
   const [added, setAdded] = useState(false)
   return (
@@ -31,7 +33,7 @@ export default function AddToGroceries({ recipe, onSignedOut }: Props) {
         }}
       >
         <Icon name="groceries" />
-        Add to groceries
+        {shopFor.add}
       </button>
       {open && (
         <AddRecipeDialog
@@ -45,11 +47,7 @@ export default function AddToGroceries({ recipe, onSignedOut }: Props) {
         />
       )}
       <p className="added" role="status">
-        {added && (
-          <>
-            Added. <Link to="/groceries">See the groceries</Link>
-          </>
-        )}
+        {added && shopFor.added((text) => <Link to="/groceries">{text}</Link>)}
       </p>
     </>
   )
@@ -57,17 +55,14 @@ export default function AddToGroceries({ recipe, onSignedOut }: Props) {
 
 type DialogProps = Props & { onClose: () => void; onAdded: () => void }
 
-const messageOf = (failure: unknown) => {
-  if (failure instanceof NotFoundError) return "This recipe is gone, or you can't read it any more."
-  return failure instanceof Error ? failure.message : String(failure)
-}
-
 function AddRecipeDialog({ recipe, onClose, onAdded, onSignedOut }: DialogProps) {
+  const t = useTexts()
+  const { shopFor } = t
   const [typed, setTyped] = useState(String(recipe.servings))
   const [loaded, setLoaded] = useState<{ servings: number; needs: Need[] } | null>(null)
   const [picked, setPicked] = useState<Picked>({})
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
   const count = /^\s*\d+\s*$/.test(typed) ? Number(typed) : 0
   const servings = count >= 1 && count <= MAX_SERVINGS_TO_COOK ? count : null
   // What is shown is what is added: never for another number of servings.
@@ -86,7 +81,7 @@ function AddRecipeDialog({ recipe, onClose, onAdded, onSignedOut }: DialogProps)
       .catch((failure: unknown) => {
         if (!active) return
         if (failure instanceof SignedOutError) onSignedOut()
-        else setError(messageOf(failure))
+        else setError(failure)
       })
     return () => {
       active = false
@@ -104,22 +99,22 @@ function AddRecipeDialog({ recipe, onClose, onAdded, onSignedOut }: DialogProps)
     } catch (failure) {
       if (failure instanceof SignedOutError) return onSignedOut()
       setBusy(false)
-      setError(messageOf(failure))
+      setError(failure)
     }
   }
 
   return (
-    <Dialog title={`Shop for “${recipe.title}”`} busy={busy} onClose={onClose}>
+    <Dialog title={shopFor.title(recipe.title)} busy={busy} onClose={onClose}>
       <form noValidate onSubmit={(event) => void handleSubmit(event)}>
         <Field
           id="shop-servings"
-          label="Servings to cook"
-          problem={servings === null ? `Write a whole number from 1 to ${MAX_SERVINGS_TO_COOK}.` : undefined}
+          label={shopFor.servings}
+          problem={servings === null ? shopFor.wrongServings(MAX_SERVINGS_TO_COOK) : undefined}
         >
           <div className="servings-field">
             <button
               type="button"
-              aria-label="One serving less"
+              aria-label={shopFor.oneLess}
               disabled={servings === null || servings <= 1}
               onClick={() => setTyped(String(count - 1))}
             >
@@ -136,7 +131,7 @@ function AddRecipeDialog({ recipe, onClose, onAdded, onSignedOut }: DialogProps)
             />
             <button
               type="button"
-              aria-label="One serving more"
+              aria-label={shopFor.oneMore}
               disabled={servings === null || servings >= MAX_SERVINGS_TO_COOK}
               onClick={() => setTyped(String(count + 1))}
             >
@@ -149,13 +144,13 @@ function AddRecipeDialog({ recipe, onClose, onAdded, onSignedOut }: DialogProps)
             <NeedsPicker needs={loaded.needs} picked={picked} onChange={setPicked} />
           </div>
         )}
-        {error && <p role="alert">{error}</p>}
+        {error !== null && <p role="alert">{describeProblem(t, error, t.problems.recipeGoneOrClosed)}</p>}
         <div className="dialog-actions">
           <button type="button" disabled={busy} onClick={onClose}>
-            Cancel
+            {t.cancel}
           </button>
           <button type="submit" className="primary" disabled={busy || !some}>
-            Add to groceries
+            {shopFor.add}
           </button>
         </div>
       </form>

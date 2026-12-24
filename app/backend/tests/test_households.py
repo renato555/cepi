@@ -15,6 +15,7 @@ from helpers import (
     make_recipe,
     make_user,
     move_out,
+    refusal,
     signed_in_client,
 )
 from sqlalchemy import func, select, update
@@ -26,6 +27,7 @@ from cepi_api.models import Household, HouseholdInvitation, Recipe, RecipeLink, 
 
 PHOTO = ("image/jpeg", b"a photo")
 TOAST = {
+    "language": "en",
     "title": "Toast",
     "servings": 1,
     "prep_minutes": 0,
@@ -150,7 +152,7 @@ def test_an_invitation_waits_for_someone_who_signs_in_later(ana: User, stew: Rec
     with db.new_session() as s:
         # What the sign-in does with what Google says.
         identity = GoogleIdentity("sub-dora", "Dora@Example.com", True, "Dora", None)
-        dora = auth._upsert_user(s, identity)
+        dora = auth._upsert_user(s, identity, "en")
         dora.let_in_at = datetime.now(UTC)
         s.commit()
     check_homes()
@@ -197,7 +199,7 @@ def test_someone_who_lives_with_others_has_to_leave_first(
     refused = signed_in_client(ben).post(url)
 
     assert refused.status_code == 422
-    assert "Leave it first" in refused.json()["detail"]
+    assert refused.json() == refusal("in_household_with_others")
     assert names(ben) == ["ben", "cleo"]
     assert not can_load(ben, stew)
 

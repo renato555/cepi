@@ -4,8 +4,8 @@ import { fetchHousehold, SignedOutError, type Household } from './api'
 /** For making changes to the household, one at a time. */
 export type HouseholdChanges = {
   busy: boolean
-  /** Why the last one didn't work. */
-  problem: string | null
+  /** The error, when the last one didn't work. */
+  problem: unknown
   /** Makes one change and passes on the household after it. Returns whether it worked. */
   run: (change: () => Promise<Household>) => Promise<boolean>
 }
@@ -15,7 +15,7 @@ export function useHouseholdChanges(
   onSignedOut: () => void,
 ): HouseholdChanges {
   const [busy, setBusy] = useState(false)
-  const [problem, setProblem] = useState<string | null>(null)
+  const [problem, setProblem] = useState<unknown>(null)
 
   async function run(change: () => Promise<Household>): Promise<boolean> {
     setBusy(true)
@@ -25,7 +25,7 @@ export function useHouseholdChanges(
       return true
     } catch (error) {
       if (error instanceof SignedOutError) onSignedOut()
-      else setProblem(error instanceof Error ? error.message : String(error))
+      else setProblem(error)
       return false
     } finally {
       setBusy(false)

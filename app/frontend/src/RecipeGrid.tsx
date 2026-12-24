@@ -3,7 +3,8 @@ import { Link, useNavigationType, useSearchParams } from 'react-router'
 import { MEAL_LABELS, type PublicCard, type RecipeCard } from './api'
 import type { CameFrom } from './came-from'
 import Icon from './Icon'
-import { LABEL_NAMES } from './meal-labels'
+import { useLanguage } from './language'
+import { plain } from './names'
 import { writeNutrition } from './nutrition'
 import {
   applyFilters,
@@ -15,6 +16,7 @@ import {
   type Filtered,
 } from './recipe-filters'
 import RecipePhoto from './RecipePhoto'
+import { useTexts, type Texts } from './texts'
 import { recipeTint, tintStyle } from './tint'
 
 /** A public one doesn't say whose recipe it is. */
@@ -32,14 +34,15 @@ type Props = {
 
 /** Recipes as cards, with a search and the filters. */
 export default function RecipeGrid({ recipes, pageOf }: Props) {
+  const t = useTexts()
   const navigationType = useNavigationType()
   const [params, setParams] = useSearchParams()
   const change = (changed: URLSearchParams) => setParams(changed, { replace: true })
   const filterBar = useRef<HTMLDivElement>(null)
   const searchId = useId()
   const [search, setSearch] = useState('')
-  const wanted = search.trim().toLowerCase()
-  const found = recipes.filter(({ title, description }) => `${title} ${description}`.toLowerCase().includes(wanted))
+  const wanted = plain(search.trim())
+  const found = recipes.filter(({ title, description }) => plain(`${title} ${description}`).includes(wanted))
   const filters = readFilters(params)
   const { shown, ...leftOut } = applyFilters(found, filters)
 
@@ -56,23 +59,23 @@ export default function RecipeGrid({ recipes, pageOf }: Props) {
       <div className="list-bar">
         <div className="search-field">
           <label className="visually-hidden" htmlFor={searchId}>
-            Find a recipe
+            {t.gallery.find}
           </label>
           <Icon name="search" />
           <input
             id={searchId}
             type="search"
-            placeholder="Find a recipe"
+            placeholder={t.gallery.find}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
         </div>
         <p className="status" role="status">
-          {`${shown.length} ${shown.length === 1 ? 'recipe' : 'recipes'}`}
+          {t.gallery.count(shown.length)}
         </p>
       </div>
-      <div className="recipe-filters" role="group" aria-label="Filters" ref={filterBar} tabIndex={-1}>
-        <div className="chips" role="group" aria-label="Meal">
+      <div className="recipe-filters" role="group" aria-label={t.gallery.filters} ref={filterBar} tabIndex={-1}>
+        <div className="chips" role="group" aria-label={t.gallery.meal}>
           {MEAL_LABELS.map((meal) => (
             <button
               key={meal}
@@ -80,11 +83,11 @@ export default function RecipeGrid({ recipes, pageOf }: Props) {
               aria-pressed={filters.meal === meal}
               onClick={() => change(withMeal(params, filters.meal === meal ? null : meal))}
             >
-              {LABEL_NAMES[meal]}
+              {t.meals[meal]}
             </button>
           ))}
         </div>
-        <div className="chips" role="group" aria-label="Time and nutrition">
+        <div className="chips" role="group" aria-label={t.gallery.timeAndNutrition}>
           {NUMBER_FILTERS.map((filter) => {
             const on = filters.numbers.includes(filter)
             return (
@@ -94,19 +97,19 @@ export default function RecipeGrid({ recipes, pageOf }: Props) {
                 aria-pressed={on}
                 onClick={() => change(withSwitch(params, filter.key, !on))}
               >
-                {filter.name} <span className="chip-limit">{filter.limit}</span>
+                {t.gallery[filter.key].name} <span className="chip-limit">{t.gallery[filter.key].limit}</span>
               </button>
             )
           })}
         </div>
       </div>
       <p className="left-out" role="status">
-        {writeLeftOut(leftOut)}
+        {writeLeftOut(t, leftOut)}
       </p>
       {found.length > 0 && shown.length === 0 && (
         <section className="empty">
-          <h2>No recipe matches</h2>
-          <p>{wanted ? `None that has “${search.trim()}” fits these filters.` : 'None fits all of these filters.'}</p>
+          <h2>{t.gallery.noMatch}</h2>
+          <p>{wanted ? t.gallery.noMatchFor(search.trim()) : t.gallery.noMatchAll}</p>
           <button
             type="button"
             onClick={() => {
@@ -115,12 +118,12 @@ export default function RecipeGrid({ recipes, pageOf }: Props) {
               filterBar.current?.focus()
             }}
           >
-            Clear filters
+            {t.gallery.clear}
           </button>
         </section>
       )}
       {found.length === 0 && (
-        <p className="empty">No recipe has “{search.trim()}” in its title or description.</p>
+        <p className="empty">{t.gallery.notFound(search.trim())}</p>
       )}
       <ul className="recipe-grid">
         {shown.map((recipe) => (
@@ -139,15 +142,13 @@ export default function RecipeGrid({ recipes, pageOf }: Props) {
 }
 
 /** Says how many recipes the filters can't judge, and what to do about it; empty when there are none. */
-function writeLeftOut({ unknown, lacking }: Omit<Filtered<Listed>, 'shown'>): string {
+function writeLeftOut(t: Texts, { unknown, lacking }: Omit<Filtered<Listed>, 'shown'>): string {
   if (unknown.length === 0) return ''
-  const [count, they] = unknown.length === 1 ? ['1 recipe is', 'it has'] : [`${unknown.length} recipes are`, 'they have']
-  const why = `${count} left out because ${they} no ${lacking.join(' or ')} yet.`
+  const why = t.gallery.leftOut(unknown.length, lacking)
   // Nobody can do anything about it on a public one.
   if (unknown.some((recipe) => recipe.mine === undefined)) return why
   // Only the owner of a recipe can have it filled in.
-  const ask = unknown.every((recipe) => recipe.mine) ? 'Ask Claude' : "Each recipe's owner can ask Claude"
-  return `${why} ${ask} to fill that in.`
+  return `${why} ${unknown.every((recipe) => recipe.mine) ? t.gallery.askClaude : t.gallery.askOwners}`
 }
 
 type CardProps = {
@@ -159,14 +160,16 @@ type CardProps = {
 }
 
 export function Card({ recipe, to, from, onOpen }: CardProps) {
+  const t = useTexts()
+  const language = useLanguage()
   return (
     <article className="recipe-card">
       <div className="card-photo tinted" style={tintStyle(recipeTint(recipe.title))}>
         <RecipePhoto url={recipe.image_url} />
         <p className="recipe-time">
           <Icon name="clock" />
-          <span className="visually-hidden">Total time: </span>
-          {recipe.total_time}
+          <span className="visually-hidden">{t.gallery.totalTime}</span>
+          {t.minutes(recipe.prep_minutes + recipe.cook_minutes)}
         </p>
       </div>
       <div className="recipe-body">
@@ -174,6 +177,7 @@ export function Card({ recipe, to, from, onOpen }: CardProps) {
           {/* Stretched over the whole card (CSS). */}
           <Link
             className="card-link"
+            lang={recipe.language}
             to={to}
             state={{ from } satisfies CameFrom}
             onClick={onOpen}
@@ -181,13 +185,21 @@ export function Card({ recipe, to, from, onOpen }: CardProps) {
             {recipe.title}
           </Link>
         </h2>
-        {recipe.mine === false && <p className="recipe-owner">From {recipe.owner_name}</p>}
-        {recipe.description && <p className="recipe-description">{recipe.description}</p>}
+        {recipe.mine === false && <p className="recipe-owner">{t.gallery.from(recipe.owner_name ?? '')}</p>}
+        {/* Among the public ones, where they are for everyone. */}
+        {recipe.mine === undefined && recipe.language !== language && (
+          <p className="recipe-language">{t.inLanguage[recipe.language]}</p>
+        )}
+        {recipe.description && (
+          <p className="recipe-description" lang={recipe.language}>
+            {recipe.description}
+          </p>
+        )}
         {recipe.nutrition && (
           <p className="recipe-nutrition">
-            <span className="visually-hidden">Estimate per serving: </span>
+            <span className="visually-hidden">{t.gallery.estimate}</span>
             <span aria-hidden="true">≈ </span>
-            {writeNutrition(recipe.nutrition, ['calories', 'protein'])}
+            {writeNutrition(t, recipe.nutrition, ['calories', 'protein'])}
           </p>
         )}
       </div>

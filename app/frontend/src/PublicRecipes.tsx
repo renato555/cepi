@@ -1,22 +1,28 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useParams } from 'react-router'
 import { copyPublicRecipe, fetchPublic, fetchPublicRecipe, PUBLIC_LIST, publicPage, type PublicCard } from './api'
 import BackLink from './BackLink'
+import { useLanguage } from './language'
 import OpenRecipe from './OpenRecipe'
+import { describeProblem } from './problems'
+import { byLanguage } from './recipe-filters'
 import RecipeGrid from './RecipeGrid'
 import SaveCopy, { SignInToSave } from './SaveCopy'
+import { useTexts } from './texts'
 
-type Load = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'loaded'; recipes: PublicCard[] }
+type Load = { kind: 'loading' } | { kind: 'error'; error: unknown } | { kind: 'loaded'; recipes: PublicCard[] }
 
 /** The public recipes, on the Recipes page of anyone, signed in or not. */
 export default function PublicRecipes() {
+  const t = useTexts()
+  const language = useLanguage()
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
 
   useEffect(() => {
     let current = true
     fetchPublic()
       .then((recipes) => current && setLoad({ kind: 'loaded', recipes }))
-      .catch((error: unknown) => current && setLoad({ kind: 'error', message: String(error) }))
+      .catch((error: unknown) => current && setLoad({ kind: 'error', error }))
     return () => {
       current = false
     }
@@ -24,15 +30,15 @@ export default function PublicRecipes() {
 
   switch (load.kind) {
     case 'loading':
-      return <p className="status">Loading the recipes…</p>
+      return <p className="status">{t.loadingRecipes}</p>
     case 'error':
-      return <p role="alert">Couldn't load the recipes: {load.message}</p>
+      return <p role="alert">{t.couldntLoadRecipes(describeProblem(t, load.error))}</p>
     case 'loaded':
-      if (load.recipes.length > 0) return <RecipeGrid recipes={load.recipes} pageOf={publicPage} />
+      if (load.recipes.length > 0) return <RecipeGrid recipes={byLanguage(load.recipes, language)} pageOf={publicPage} />
       return (
         <section className="empty">
-          <h2>No public recipes yet</h2>
-          <p>Recipes that anyone can try will show up here.</p>
+          <h2>{t.gallery.noPublic}</h2>
+          <p>{t.gallery.noPublicText}</p>
         </section>
       )
   }
@@ -42,23 +48,24 @@ type PageProps = {
   /** Called when the API says the session has ended; missing for someone who isn't signed in. */
   onSignedOut?: () => void
   /** Something to say above the recipe, such as why signing in didn't work. */
-  notice?: string | null
+  notice?: ReactNode
 }
 
 /** `/recipes/public/:address`: one of them. */
 export function PublicRecipe({ onSignedOut, notice }: PageProps) {
+  const t = useTexts()
   const { address = '' } = useParams()
   return (
     <OpenRecipe
       key={address}
       which={address}
       fetchIt={fetchPublicRecipe}
-      ownerLine={() => 'From CEPI'}
+      ownerLine={() => t.recipe.from('CEPI')}
       notice={notice}
-      notFound="It isn't public, or not any more."
+      notFound={t.recipe.notPublic}
       top={
         <BackLink to={PUBLIC_LIST} from="gallery">
-          Back
+          {t.back}
         </BackLink>
       }
     >

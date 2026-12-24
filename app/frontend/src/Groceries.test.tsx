@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
 import type { Grocery, Need, RecipeDetail, SuggestedItem, Tick, UsualItem, User } from './api'
 
-const ben: User = { id: 'ben', email: 'ben@example.com', name: 'Ben', picture_url: null }
+const ben: User = { id: 'ben', email: 'ben@example.com', name: 'Ben', picture_url: null, language: 'en' }
 
 const item = (name: string, more: Partial<Grocery> = {}): Grocery => ({
   id: `id-${name.replaceAll(' ', '-')}`,
@@ -74,7 +74,7 @@ function fakeApi(start: Grocery[]) {
         return Response.json(NEEDS)
       }
       api.sent.push([`${method} ${rest}`, body])
-      if (api.status === 422) return Response.json({ detail: 'The groceries can have at most 300 items.' }, { status: 422 })
+      if (api.status === 422) return Response.json({ detail: { code: 'too_many_items', values: { max: 300 } } }, { status: 422 })
       if (api.status !== 200) return new Response(null, { status: api.status })
       if (rest === '/ticks') {
         for (const tick of body.ticks as Tick[])

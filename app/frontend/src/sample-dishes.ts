@@ -1,27 +1,26 @@
-// Made-up dishes and groceries that visitors see on the landing page. Nobody's recipes.
+// Made-up dishes and groceries that visitors see on the landing page. Nobody's recipes. Their names are in the texts.
+
+import type { Texts } from './texts'
 
 export type SampleDish = {
-  /** What the button says. */
-  name: string
   /** Of the photo in `public/art/`. */
-  photo: string
-  dish: string
-  time: string
+  photo: keyof Texts['landing']['dishes']
+  minutes: number
   protein: number
 }
 
 export const SAMPLE_DISHES: SampleDish[] = [
-  { name: 'Lemon', photo: 'lemon', dish: 'Lemon chicken with orzo', time: '35 min', protein: 46 },
-  { name: 'Tomato', photo: 'tomato', dish: 'Shakshuka with feta', time: '25 min', protein: 27 },
-  { name: 'Avocado', photo: 'avocado', dish: 'Prawn tacos with avocado', time: '25 min', protein: 34 },
-  { name: 'Orange', photo: 'orange', dish: 'Salmon with orange and fennel', time: '45 min', protein: 41 },
-  { name: 'Pepper', photo: 'pepper', dish: 'Stuffed peppers with mash', time: '1 hr 20 min', protein: 36 },
+  { photo: 'lemon', minutes: 35, protein: 46 },
+  { photo: 'tomato', minutes: 25, protein: 27 },
+  { photo: 'avocado', minutes: 25, protein: 34 },
+  { photo: 'orange', minutes: 45, protein: 41 },
+  { photo: 'pepper', minutes: 80, protein: 36 },
 ]
 
-export const SAMPLE_GROCERIES = [
-  { name: 'lemon', amount: '2 pieces' },
-  { name: 'dill', amount: '1 bunch' },
-  { name: 'chicken thigh', amount: '500 g' },
-  { name: 'milk', amount: '' },
-  { name: 'coffee', amount: '' },
+export const SAMPLE_GROCERIES: { item: keyof Texts['landing']['list']['items']; amount?: number; unit?: string }[] = [
+  { item: 'lemon', amount: 2, unit: 'piece' },
+  { item: 'dill', amount: 1, unit: 'bunch' },
+  { item: 'chicken', amount: 500, unit: 'g' },
+  { item: 'milk' },
+  { item: 'coffee' },
 ]

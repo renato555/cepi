@@ -3,19 +3,19 @@ import { createMemoryRouter, RouterProvider, useLocation, type InitialEntry } fr
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { RecipeDetail } from './api'
 import { EditRecipe } from './RecipeForm'
+import { TEXTS } from './texts'
 
 const STEW: RecipeDetail = {
   id: '00000000-0000-4000-8000-000000000001',
   address: 'bean-stew-k3v9x2',
   mine: true,
   owner_name: 'Ana',
+  language: 'en',
   title: 'Bean Stew',
   description: 'Thick and smoky.',
   servings: 4,
   prep_minutes: 15,
   cook_minutes: 75,
-  prep_time: '15 min',
-  cook_time: '1 hr 15 min',
   ingredients: [
     { item: 'bean', amount: 400, amount_max: 500, unit: 'g', optional: false },
     {
@@ -37,6 +37,7 @@ const STEW: RecipeDetail = {
 
 /** STEW as the form sends it back when nothing changed. */
 const STEW_CONTENT = {
+  language: 'en',
   title: 'Bean Stew',
   description: 'Thick and smoky.',
   servings: 4,
@@ -53,6 +54,7 @@ const TOAST: RecipeDetail = {
   address: 'toast-k3v9x2',
   mine: true,
   owner_name: 'Ana',
+  language: 'en',
   title: 'Toast',
   description: '',
   servings: 1,
@@ -171,6 +173,7 @@ test('everything entered is saved, the photo after the recipe', async () => {
       method: 'PUT',
       url: `/api/recipes/${STEW.id}`,
       body: {
+        language: 'en',
         title: 'Toast',
         description: 'Crisp.',
         servings: 1,
@@ -479,7 +482,7 @@ test('emptying all four fields removes the nutrition; a half-filled one is a pro
 // --- photos ---------------------------------------------------------------------------------------
 
 test('when only the photo fails, the form says so and a retry sends it again', async () => {
-  const sent = serve(ok({ image_url: null }), refused("This file isn't a JPEG, PNG or WebP image."), ok(), done())
+  const sent = serve(ok({ image_url: null }), refused({ code: 'photo_wrong_type', values: {} }), ok(), done())
   await renderEdit(TOAST)
   choosePhoto('Add photo', photoFile('broken.jpg'))
   save()
@@ -534,12 +537,12 @@ test('after removing the photo, a new one can be generated from the form', async
 })
 
 test('when the photo cannot be started, the form says the recipe is saved, and it can be tried again', async () => {
-  const busy = Response.json({ detail: 'All used up.' }, { status: 429 })
+  const busy = Response.json({ detail: { code: 'photos_off', values: {} } }, { status: 429 })
   const sent = serve(ok(), busy, ok(), Response.json(TOAST, { status: 202 }))
   await renderEdit({ ...TOAST, photo_generation: OFFER })
   click('Save and generate photo')
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    "The recipe is saved, but making a photo hasn't started. All used up.",
+    `The recipe is saved, but making a photo hasn't started. ${TEXTS.en.refusals.photos_off()}`,
   )
   click('Save and generate photo')
   await screen.findByTestId('recipe')

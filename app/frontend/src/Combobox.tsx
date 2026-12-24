@@ -1,4 +1,6 @@
 import { useEffect, useId, useState, type InputHTMLAttributes, type KeyboardEvent, type Ref } from 'react'
+import { plain } from './names'
+import { useTexts } from './texts'
 
 const SHOWN = 7
 
@@ -19,14 +21,17 @@ export default function Combobox({
   onChange,
   ...input
 }: Props) {
+  const t = useTexts()
   const listId = useId()
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
 
-  const wanted = value.trim().toLowerCase()
-  const matches = suggestions.filter((name) => name.toLowerCase().includes(wanted) && name.toLowerCase() !== wanted)
+  const typed = value.trim().toLowerCase()
+  const wanted = plain(typed)
+  // "cesnjak" still suggests "češnjak"; only what is typed exactly has nothing to add.
+  const matches = suggestions.filter((name) => plain(name).includes(wanted) && name.toLowerCase() !== typed)
   // What starts with the typed text comes first.
-  const starts = (name: string) => (name.toLowerCase().startsWith(wanted) ? 0 : 1)
+  const starts = (name: string) => (plain(name).startsWith(wanted) ? 0 : 1)
   const shown = open ? matches.sort((a, b) => starts(a) - starts(b)).slice(0, SHOWN) : []
   const activeId = shown[active] ? `${listId}-${active}` : undefined
 
@@ -88,7 +93,7 @@ export default function Combobox({
           className="combobox-list"
           id={listId}
           role="listbox"
-          aria-label="Suggestions"
+          aria-label={t.suggestions}
           // Before the field loses the keyboard.
           onPointerDown={(event) => event.preventDefault()}
           onMouseDown={(event) => event.preventDefault()}

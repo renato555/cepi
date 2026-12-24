@@ -7,7 +7,8 @@ import { useHouseholdChanges } from './household-changes'
 import Icon from './Icon'
 import { WhatMembersSee } from './Invitations'
 import Modal from './Modal'
-import { listOf } from './names'
+import { describeProblem } from './problems'
+import { useTexts, type Texts } from './texts'
 
 /** How many circles fit next to the button. */
 const MAX_CIRCLES = 4
@@ -22,19 +23,20 @@ type Props = {
 
 /** On the groceries: who shares them, and adding someone. */
 export default function HouseholdPanel({ household, onChange, onLeft, onSignedOut }: Props) {
+  const { household: texts } = useTexts()
   const [open, setOpen] = useState<'household' | 'add' | null>(null)
-  const [title, text] = describe(household)
+  const [title, text] = describe(texts, household)
   const close = () => setOpen(null)
 
   return (
-    <section className="household-panel" aria-label="Who shares this list">
+    <section className="household-panel" aria-label={texts.whoShares}>
       <div className="household-row">
-        <button type="button" className="circles" aria-label="Your household" onClick={() => setOpen('household')}>
+        <button type="button" className="circles" aria-label={texts.yours} onClick={() => setOpen('household')}>
           <Circles household={household} />
         </button>
         <button type="button" className="button" onClick={() => setOpen('add')}>
           <Icon name="plus" />
-          Add member
+          {texts.add}
         </button>
       </div>
       <p className="household-title">{title}</p>
@@ -55,23 +57,16 @@ export default function HouseholdPanel({ household, onChange, onLeft, onSignedOu
 }
 
 /** A line and a smaller one. */
-function describe({ members, invitations, links }: Household): [string, string] {
+function describe(texts: Texts['household'], { members, invitations, links }: Household): [string, string] {
   const others = members.filter((member) => !member.me).map((member) => member.name)
   if (others.length > 0) {
-    return [
-      `${listOf(['You', ...others])} share this list`,
-      `What one of you changes, the ${others.length === 1 ? 'other sees' : 'others see'}.`,
-    ]
+    return [texts.share(others), texts.shareText(others.length)]
   }
   if (invitations.length > 0) {
-    const more = invitations.length > 1 ? ` and ${invitations.length - 1} more` : ''
-    return [`Waiting for ${invitations[0].email}${more}`, 'You share the list as soon as they accept.']
+    return [texts.waiting(invitations[0].email, invitations.length - 1), texts.waitingText]
   }
-  if (links.length > 0) {
-    const title = links.length === 1 ? "Your invite link isn't used yet" : `${links.length} invite links aren't used yet`
-    return [title, 'You share the list as soon as they join.']
-  }
-  return ['Only you see this list', 'Shop with someone? Add them and tick it off together.']
+  if (links.length > 0) return [texts.linksWaiting(links.length), texts.linksWaitingText]
+  return [texts.alone, texts.aloneText]
 }
 
 /** The members, then the ones who are invited, by address or by a link. */
@@ -104,25 +99,27 @@ function Circles({ household: { members, invitations, links } }: { household: Ho
 type DialogProps = Props & { onAdd: () => void; onClose: () => void }
 
 function HouseholdDialog({ household, onChange, onLeft, onSignedOut, onAdd, onClose }: DialogProps) {
+  const t = useTexts()
+  const { household: texts } = t
   const changes = useHouseholdChanges(onChange, onSignedOut)
   return (
-    <Modal title="Your household" className="household-dialog" busy={changes.busy} onClose={onClose}>
+    <Modal title={texts.yours} className="household-dialog" busy={changes.busy} onClose={onClose}>
       <MemberList household={household} changes={changes} onLeft={onLeft} />
-      {changes.problem && (
+      {changes.problem !== null && (
         <p role="alert" className="problem">
-          {changes.problem}
+          {describeProblem(t, changes.problem)}
         </p>
       )}
       <OpenInvitations household={household} changes={changes} />
       <HouseholdLinks household={household} changes={changes} />
       <details>
-        <summary>What a household shares</summary>
+        <summary>{texts.whatIsShared}</summary>
         <WhatMembersSee />
       </details>
       <div className="dialog-actions">
         <button type="button" className="button" disabled={changes.busy} onClick={onAdd}>
           <Icon name="plus" />
-          Add member
+          {texts.add}
         </button>
       </div>
     </Modal>

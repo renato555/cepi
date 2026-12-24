@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { IngredientLine } from './api'
-import { formatAmount, parseAmount, writeLine } from './line'
+import { formatAmount, lineParts, parseAmount, writeLine } from './line'
 
 /** `[amount or [from, to], unit, item, note]` as a line. */
 function line(amount: number | [number, number] | null, unit: string | null, item: string, note?: string): IngredientLine {
@@ -110,4 +110,42 @@ test('an amount in the form reads back as the same amount', () => {
       expect(parseAmount(formatAmount(amount, unit))).toEqual({ amount })
     }
   }
+})
+
+// --- Croatian -------------------------------------------------------------------------------------
+
+test.each([
+  [line(200, 'g', 'brašno'), 1, 'Brašno, 200 g'],
+  [line(2, 'piece', 'crveni luk', 'sitno nasjeckan'), 1, 'Crveni luk, 2 kom, sitno nasjeckan'],
+  [line(3, 'clove', 'češnjak'), 1, 'Češnjak, 3 češnja'],
+  [line(5, 'clove', 'češnjak'), 1, 'Češnjak, 5 češnjeva'],
+  [line(21, 'clove', 'češnjak'), 1, 'Češnjak, 21 češanj'],
+  [line(0.5, 'tsp', 'sol'), 1, 'Sol, ½ žličice'],
+  [line(1.5, 'tbsp', 'maslinovo ulje'), 1, 'Maslinovo ulje, 1½ žlice'],
+  [line([2, 3], 'tbsp', 'voda', 'topla'), 1, 'Voda, 2–3 žlice, topla'],
+  [line([4, 5], 'tbsp', 'voda'), 1, 'Voda, 4–5 žlica'],
+  [line(0.4, 'tsp', 'kumin'), 1, 'Kumin, 0,4 žličice'],
+  [line(1, 'can', 'tuna iz konzerve', '(160 g)'), 1, 'Tuna, 1 konzerva (160 g)'],
+  [line(null, null, 'sol i papar', 'po ukusu'), 1, 'Sol i papar, po ukusu'],
+  [line(2, 'tbsp', 'ulje'), 2.5, 'Ulje, 5 žlica'],
+  [line([1, 2], 'tbsp', 'ulje'), 0.5, 'Ulje, ½–1 žlica'],
+  [line([200, 250], 'g', 'riža'), 1.5, 'Riža, 300–375 g'],
+])('writes %o times %s in Croatian as "%s"', (input, factor, expected) => {
+  expect(writeLine(input, factor, 'hr')).toBe(expected)
+})
+
+test('an optional line says so in Croatian, and its amount stands out', () => {
+  const basil = { item: 'bosiljak', amount: 1, unit: 'bunch', optional: true }
+  expect(writeLine(basil, 1, 'hr')).toBe('Bosiljak, 1 vezica (po želji)')
+  expect(lineParts(basil, 1, 'hr').filter((part) => part.amount)).toEqual([{ text: '1 vezica', amount: true }])
+})
+
+test('amounts are read with the decimal sign of the language', () => {
+  expect(parseAmount('1,5', 'hr')).toEqual(parseAmount('1.5', 'en'))
+  expect(parseAmount('1,125', 'hr')).toMatchObject({ amount: 1.125 })
+  expect(parseAmount('1,500', 'en')).toBeNull()
+  expect(parseAmount('1.500', 'hr')).toBeNull()
+  // What the form writes, it reads.
+  for (const language of ['en', 'hr'] as const)
+    expect(parseAmount(formatAmount(12.345, 'g', language), language)).toMatchObject({ amount: 12.345 })
 })

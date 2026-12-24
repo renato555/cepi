@@ -2,11 +2,12 @@ import { useState, type FormEvent } from 'react'
 import {
   fetchRecipe,
   generatePhoto,
-  NotFoundError,
   SignedOutError,
   type RecipeDetail as Recipe,
 } from './api'
 import PhotoOffer from './PhotoOffer'
+import { describeProblem } from './problems'
+import { useTexts } from './texts'
 
 type Props = {
   recipe: Recipe
@@ -20,9 +21,10 @@ type Props = {
  * generation stands. The page checks for the finished photo.
  */
 export default function GeneratePhoto({ recipe, onChange, onSignedOut }: Props) {
+  const t = useTexts()
   const [wish, setWish] = useState('')
   const [busy, setBusy] = useState(false)
-  const [refusal, setRefusal] = useState<string | null>(null)
+  const [refusal, setRefusal] = useState<unknown>(null)
   const generation = recipe.image_url ? null : recipe.photo_generation
 
   async function handleSubmit(event: FormEvent) {
@@ -33,13 +35,7 @@ export default function GeneratePhoto({ recipe, onChange, onSignedOut }: Props) 
       onChange(await generatePhoto(recipe.id, wish))
     } catch (error) {
       if (error instanceof SignedOutError) return onSignedOut()
-      setRefusal(
-        error instanceof NotFoundError
-          ? 'This recipe is gone.'
-          : error instanceof Error
-            ? error.message
-            : String(error),
-      )
+      setRefusal(error)
       // It may have a photo by now, or be getting one; if this fails too, the message is enough.
       await fetchRecipe(recipe.address).then(onChange, () => {})
     } finally {
@@ -51,13 +47,15 @@ export default function GeneratePhoto({ recipe, onChange, onSignedOut }: Props) 
   const making = generation?.state === 'running'
   const status = (
     <p className="making-photo" role="status">
-      {making && 'Making the photo… Usually about 10 seconds. You can leave this page.'}
+      {making && t.photo.making}
     </p>
   )
   if (!generation || making) return <div className="generate-photo">{status}</div>
 
   // Without any left, the text below already says so.
-  const problem = generation.left > 0 ? (refusal ?? generation.problem) : null
+  const failed = generation.problem && t.photoProblems[generation.problem]
+  const refused = refusal === null ? null : describeProblem(t, refusal, t.problems.recipeGone)
+  const problem = generation.left > 0 ? (refused ?? failed) : null
   return (
     <div className="generate-photo">
       {status}
@@ -69,7 +67,7 @@ export default function GeneratePhoto({ recipe, onChange, onSignedOut }: Props) 
       <form onSubmit={handleSubmit}>
         <PhotoOffer generation={generation} wish={wish} onWish={setWish}>
           <button type="submit" disabled={busy}>
-            {generation.state === 'failed' ? 'Try again' : 'Generate photo'}
+            {generation.state === 'failed' ? t.photo.tryAgain : t.photo.generate}
           </button>
         </PhotoOffer>
       </form>

@@ -1,11 +1,15 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { lookAtLink, NotFoundError, SIGN_IN_URL, SignedOutError, takeHouseholdLink, type LinkInfo } from './api'
+import { useLanguage } from './language'
+import { describeProblem } from './problems'
+import { useTexts, type Texts } from './texts'
+import { useTitle } from './use-title'
 
 type Props = {
   /** Called when the API says the session has ended; missing for someone who isn't signed in. */
   onSignedOut?: () => void
-  notice?: string | null
+  notice?: ReactNode
 }
 
 /** `/invite#token`: what an invite link leads to. Opening it doesn't use it. */
@@ -15,19 +19,16 @@ export default function InvitePage(props: Props) {
   return <Invite key={token} token={token} {...props} />
 }
 
-type Load = { kind: 'loading' } | { kind: 'gone' } | { kind: 'error'; message: string } | { kind: 'loaded'; info: LinkInfo }
+type Load = { kind: 'loading' } | { kind: 'gone' } | { kind: 'error'; error: unknown } | { kind: 'loaded'; info: LinkInfo }
 
 function Invite({ token, onSignedOut, notice }: Props & { token: string }) {
+  const t = useTexts()
+  const { invite } = t
   const [load, setLoad] = useState<Load>(token === '' ? { kind: 'gone' } : { kind: 'loading' })
   const [busy, setBusy] = useState(false)
   const navigate = useNavigate()
 
-  useEffect(() => {
-    document.title = 'Invitation · CEPI'
-    return () => {
-      document.title = 'CEPI'
-    }
-  }, [])
+  useTitle(invite.page)
 
   useEffect(() => {
     if (token === '') return
@@ -60,16 +61,12 @@ function Invite({ token, onSignedOut, notice }: Props & { token: string }) {
       {/* Only who has the link should find it. */}
       <meta name="robots" content="noindex" />
       {/* When the link is gone, that says it all. */}
-      {notice && load.kind !== 'gone' && (
-        <p role="alert" className="notice">
-          {notice}
-        </p>
-      )}
-      {load.kind === 'loading' && <p className="status">Loading the invitation…</p>}
-      {load.kind === 'error' && <p role="alert">Couldn't load this invitation: {load.message}</p>}
+      {load.kind !== 'gone' && notice}
+      {load.kind === 'loading' && <p className="status">{invite.loading}</p>}
+      {load.kind === 'error' && <p role="alert">{invite.couldntLoad(describeProblem(t, load.error))}</p>}
       {load.kind === 'gone' && (
-        <Message title="This link doesn't work">
-          <p>An invite link works for one person and for 7 days. Ask whoever sent it to you for a new one.</p>
+        <Message title={invite.gone}>
+          <p>{invite.goneText}</p>
         </Message>
       )}
       {load.kind === 'loaded' &&
@@ -83,9 +80,7 @@ function Invite({ token, onSignedOut, notice }: Props & { token: string }) {
 }
 
 const failed = (error: unknown): Load =>
-  error instanceof NotFoundError
-    ? { kind: 'gone' }
-    : { kind: 'error', message: error instanceof Error ? error.message : String(error) }
+  error instanceof NotFoundError ? { kind: 'gone' } : { kind: 'error', error }
 
 function Message({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -96,20 +91,22 @@ function Message({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-const nameOf = ({ invited_by }: LinkInfo) => invited_by ?? 'Someone who uses CEPI'
+const nameOf = (t: Texts, { invited_by }: LinkInfo) => invited_by ?? t.invite.someone
 
 function ForVisitor({ info, token }: { info: LinkInfo; token: string }) {
+  const t = useTexts()
+  const { invite } = t
+  const language = useLanguage()
   return (
-    <Message title={`${nameOf(info)} invites you to ${info.household ? 'their household on CEPI' : 'CEPI'}`}>
-      <p>CEPI keeps your recipes and what you always buy, and helps you decide what to cook with Claude.</p>
-      {info.household && (
-        <p>In a household you share one grocery list and see each other's recipes. You are asked before you join.</p>
-      )}
+    <Message title={info.household ? invite.toHousehold(nameOf(t, info)) : invite.toCepi(nameOf(t, info))}>
+      <p>{invite.whatIsCepi}</p>
+      {info.household && <p>{invite.whatIsAHousehold}</p>}
       {/* A form, so that the token isn't in an address. */}
       <form method="post" action={SIGN_IN_URL}>
         <input type="hidden" name="invite" value={token} />
+        <input type="hidden" name="language" value={language} />
         <button type="submit" className="button">
-          Sign in with Google
+          {t.landing.signIn}
         </button>
       </form>
     </Message>
@@ -117,26 +114,24 @@ function ForVisitor({ info, token }: { info: LinkInfo; token: string }) {
 }
 
 function ForMember({ info, busy, onTake }: { info: LinkInfo; busy: boolean; onTake: () => void }) {
+  const t = useTexts()
+  const { invite } = t
   if (info.state === 'open') {
     return (
-      <Message title={`${nameOf(info)} invites you to their household`}>
-        <p>See what it means, then accept or decline.</p>
+      <Message title={invite.toTheirHousehold(nameOf(t, info))}>
+        <p>{invite.seeFirst}</p>
         <button type="button" className="button" disabled={busy} onClick={onTake}>
-          See the invitation
+          {t.invitation.see}
         </button>
       </Message>
     )
   }
-  const [title, text] = {
-    own: ['This is your own link', 'Send it to the person you want to invite. It still works for them.'],
-    member: ['You are in this household already', 'The link is still unused, so it works for someone else.'],
-    has_access: ['You can use CEPI already', 'The link is still unused, so it works for someone else.'],
-  }[info.state]
+  const { title, text } = invite.notForYou[info.state]
   return (
     <Message title={title}>
       <p>{text}</p>
       <Link className="button" to={info.household ? '/groceries' : '/recipes'}>
-        Go to {info.household ? 'the groceries' : 'your recipes'}
+        {info.household ? invite.goToGroceries : t.goToRecipes}
       </Link>
     </Message>
   )

@@ -1,6 +1,7 @@
 import type { Need } from './api'
 import { writeAmounts } from './line'
 import { isPicked, keyOf, type Picked } from './needs'
+import { useTexts } from './texts'
 
 type Props = {
   needs: Need[]
@@ -10,19 +11,21 @@ type Props = {
 
 /** What a recipe needs, to select what is to buy. What was left out last time or is optional isn't at first. */
 export default function NeedsPicker({ needs, picked, onChange }: Props) {
+  const { shopFor } = useTexts()
   const groups = [
     {
-      title: 'To buy',
-      hint: 'Untick what you have. CEPI remembers it for the next recipe.',
+      key: 'buy',
+      title: shopFor.toBuy,
+      hint: shopFor.toBuyHint,
       needs: needs.filter((need) => !need.left_out && !need.optional),
     },
-    { title: 'You had these last time', hint: 'Tick what you’re out of.', needs: needs.filter((need) => need.left_out) },
-    { title: 'Optional', hint: null, needs: needs.filter((need) => need.optional) },
+    { key: 'had', title: shopFor.had, hint: shopFor.hadHint, needs: needs.filter((need) => need.left_out) },
+    { key: 'optional', title: shopFor.optional, hint: null, needs: needs.filter((need) => need.optional) },
   ]
   return groups.map(
     (group) =>
       group.needs.length > 0 && (
-        <fieldset key={group.title} className="needs">
+        <fieldset key={group.key} className="needs">
           <legend>{group.title}</legend>
           {group.hint && <p className="hint">{group.hint}</p>}
           {group.needs.map((need) => (

@@ -55,6 +55,13 @@ someone who is signed in already and asks for the household's invitation; openin
 `/invite#…`, so that it is never sent in an address, and goes on in request bodies; only its hash is stored, so a link
 can't be shown again. Whether a link was used, cancelled, too old or never there is not told.
 
+**Languages:** the app is in English and Croatian. `users.language` says which for an account, a cookie for a
+visitor who chose, else the browser; the switch is in Settings and on the visitors' pages, and a new account gets the
+one its sign-in page was in. A recipe has its own `language`: its title, items, notes and steps are in it, and its lines
+are written the way that language does ("200 g flour", "Brašno, 200 g"). Claude writes new recipes and grocery names in
+the person's language unless they ask for another. Nothing is translated by CEPI, and "onion" and "luk" are two items.
+Public recipes in the reader's language come first; the others say theirs.
+
 A recipe's address is `/recipes/<readable title>-<code>`; only the code counts (`cepi_api/addresses.py`).
 
 `RecipeContent` in `app/backend/src/cepi_api/saving.py` defines what a recipe is and how to write one;
@@ -118,7 +125,8 @@ CEPI can later suggest what is bought again and again as usual; nothing reads it
 removing an item without a tick isn't buying it. Claude says what was bought with `bought` in `update_groceries`.
 
 `cepi_api/groceries.py` has the rules, the routes and every write, `cepi_api/grocery_needs.py` what a recipe
-needs, `cepi_api/sections.py` the built-in table of sections. Every change takes `households.hold_household_alone`
+needs, `cepi_api/sections.py` the built-in table of sections, with the Croatian names in `sections_hr.py`
+(only "paprika" depends on the reader's language). Every change takes `households.hold_household_alone`
 first, so that it lands in the household the person is in at that moment and other changes to that household's things
 wait; use that for anything else a household will own. An item's `version` goes up when more of it is needed; a tick
 names the item's id and version, so one that arrives late can't hide that. The page keeps ticks in the browser until
@@ -189,6 +197,11 @@ cepi/
   exist as components (`Menu.tsx`, `Modal.tsx`, `Combobox.tsx`); use those. A field that can suggest something is a
   `Combobox`, at once (`atOnce`) where that helps. Nothing is loaded from other sites but Google's profile
   pictures, and the pictures in `public/art/` are of made-up dishes.
+- Every text a person sees is in `app/frontend/src/texts/`, in `en.tsx` and `hr.tsx`, never in a component; a text
+  missing in Croatian fails the build. Components take them with `useTexts()`. Croatian says "ti", uses one word per
+  thing (listed at the top of `hr.tsx`), never inflects a name or value that is filled in, and doesn't assume
+  anyone's gender. The backend sends no texts for people: a refusal is a code with values (`cepi_api/refusals.py`),
+  and `problems.ts` finds its text. Its English messages are for Claude. New pages have to fit 360 px in Croatian.
 - The MCP (`cepi_api/mcp_server.py`) and the OAuth sign-in for it (`cepi_api/oauth.py`) are part of the
   backend, at `/mcp` on the frontend's address. A new path of theirs goes into `PATHS` there and into the
   proxy in `vite.config.ts`. The tools call the same functions as the API's routes.

@@ -1,16 +1,20 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { PUBLIC_LIST, signInUrl } from './api'
+import { writeAmounts } from './line'
 import PublicSample from './PublicSample'
 import { SAMPLE_DISHES, SAMPLE_GROCERIES } from './sample-dishes'
+import { useTexts } from './texts'
 import { useAppTint, useTint, weekdayTint } from './tint'
 
 const dishPhoto = (index: number) => `/art/dish-${SAMPLE_DISHES[index].photo}.webp`
 
 /** What a signed-out visitor sees. A plain link: the backend redirects on to Google. */
-export default function Landing({ error }: { error: string | null }) {
+export default function Landing({ notice }: { notice?: ReactNode }) {
+  const t = useTexts()
   const [chosen, setChosen] = useState(1)
-  const { dish, time, protein } = SAMPLE_DISHES[chosen]
+  const { photo, minutes, protein } = SAMPLE_DISHES[chosen]
+  const { dishes, talk, list, sample, kitchen, food } = t.landing
   useAppTint(useTint(dishPhoto(chosen), weekdayTint(chosen)))
   return (
     <div className="landing">
@@ -18,106 +22,84 @@ export default function Landing({ error }: { error: string | null }) {
         <section className="landing-hero tinted">
           <img key={chosen} className="landing-photo" src={dishPhoto(chosen)} alt="" />
           <div className="landing-top">
-            {error && (
-              <p role="alert" className="notice">
-                {error}
-              </p>
-            )}
-            <h1>Cook what you like</h1>
+            {notice}
+            <h1>{t.landing.title}</h1>
             <p className="landing-lead">
-              CEPI keeps your recipes and what you always buy. Tell Claude what you feel like, and the groceries for it
-              are on your list in a few minutes.
+              {t.landing.lead}
             </p>
             <div className="landing-actions">
               <a className="button" href={signInUrl()}>
-                Sign in with Google
+                {t.landing.signIn}
               </a>
               <Link className="button-quiet" to={PUBLIC_LIST}>
-                Browse recipes
+                {t.landing.browse}
               </Link>
             </div>
           </div>
-          <div className="landing-dishes" role="group" aria-label="What do you feel like?">
+          <div className="landing-dishes" role="group" aria-label={t.landing.feelLike}>
             {SAMPLE_DISHES.map((each, index) => (
               <button
                 type="button"
-                key={each.name}
-                aria-label={`${each.name}: ${each.dish}`}
+                key={each.photo}
+                aria-label={`${dishes[each.photo].name}: ${dishes[each.photo].dish}`}
                 aria-pressed={index === chosen}
                 onClick={() => setChosen(index)}
               >
-                {each.name}
-                <span>{each.dish}</span>
+                {dishes[each.photo].name}
+                <span>{dishes[each.photo].dish}</span>
               </button>
             ))}
           </div>
           <p className="landing-dish" role="status">
-            <strong>{dish}</strong> {time}, {protein} g protein
+            <strong>{dishes[photo].dish}</strong> {t.minutes(minutes)}, {t.nutrientAmount('protein', String(protein))}
           </p>
         </section>
 
         <section className="landing-part" aria-labelledby="talk-heading">
           <div>
-            <h2 id="talk-heading">Order once a week with Claude</h2>
-            <p>
-              Say what you’d like to cook. Claude knows your recipes and what you always buy, asks what you have, and puts
-              the rest on your list.
-            </p>
+            <h2 id="talk-heading">{talk.title}</h2>
+            <p>{talk.text}</p>
           </div>
           <div className="talk">
-            <p className="said">Let’s order groceries. I want to make the lemon chicken.</p>
-            <p className="answered">
-              That takes chicken, lemon, orzo and dill. Which do you have? And you usually buy milk, eggs and coffee: do you
-              need any?
-            </p>
-            <p className="said">We have orzo. Add milk and coffee.</p>
-            <p className="answered">Done: chicken, lemon, dill, milk and coffee are on your list. Shall I find them in your shop?</p>
+            <p className="said">{talk.ask}</p>
+            <p className="answered">{talk.answer}</p>
+            <p className="said">{talk.reply}</p>
+            <p className="answered">{talk.done}</p>
           </div>
         </section>
 
         <section className="landing-part landing-list" aria-labelledby="list-heading">
           <SampleList />
           <div>
-            <h2 id="list-heading">Buy it all in one trip</h2>
-            <p>
-              One list for everyone at home, sorted the way the shop is. Tick things off as you go, even without a signal.
-            </p>
-            <p>
-              Rather order online? Connect your shop, let Claude find the products and fill the cart, and check out
-              yourself.
-            </p>
+            <h2 id="list-heading">{list.title}</h2>
+            <p>{list.text}</p>
+            <p>{list.online}</p>
           </div>
         </section>
 
         <PublicSample
-          title="Start with a good one"
-          lead="Browse recipes without signing in, and save the ones you like as your own."
+          title={sample.title}
+          lead={sample.lead}
         />
 
-        <section className="landing-more" aria-label="More">
+        <section className="landing-more" aria-label={t.landing.more}>
           <div>
-            <h2>One kitchen, one list</h2>
-            <p>
-              Share the list with whoever you live with. Everyone sees all the recipes, and everyone’s own
-              stay their own.
-            </p>
+            <h2>{kitchen.title}</h2>
+            <p>{kitchen.text}</p>
           </div>
           <div>
-            <h2>Food that fits your day</h2>
-            <p>
-              Claude estimates calories and protein for the recipes it saves. Find the quick, light and high-protein ones
-              with one tap.
-            </p>
+            <h2>{food.title}</h2>
+            <p>{food.text}</p>
           </div>
         </section>
       </main>
 
       <footer className="landing-end tinted">
-        <h2>What’s for dinner tonight?</h2>
+        <h2>{t.landing.tonight}</h2>
         <a className="button" href={signInUrl()}>
-          Get started
+          {t.landing.start}
         </a>
-        <p>CEPI is by invitation. Ask someone who uses it for a link.</p>
+        <p>{t.landing.invitation}</p>
         <img src="/art/bag.webp" alt="" loading="lazy" />
       </footer>
     </div>
@@ -126,23 +108,24 @@ export default function Landing({ error }: { error: string | null }) {
 
 /** A list to try the ticks on. */
 function SampleList() {
+  const { label, items } = useTexts().landing.list
   const [taken, setTaken] = useState<string[]>(['lemon'])
   return (
-    <ul className="card card-list" aria-label="A sample list">
-      {SAMPLE_GROCERIES.map(({ name, amount }) => (
-        <li key={name}>
+    <ul className="card card-list" aria-label={label}>
+      {SAMPLE_GROCERIES.map(({ item, amount, unit }) => (
+        <li key={item}>
           <label className="tick">
             <input
               type="checkbox"
-              checked={taken.includes(name)}
+              checked={taken.includes(item)}
               onChange={(event) =>
-                setTaken(event.target.checked ? [...taken, name] : taken.filter((each) => each !== name))
+                setTaken(event.target.checked ? [...taken, item] : taken.filter((each) => each !== item))
               }
             />
             <span>
-              <strong>{name}</strong>
+              <strong>{items[item]}</strong>
             </span>
-            <span className="tick-amount">{amount}</span>
+            <span className="tick-amount">{amount && unit ? writeAmounts([{ amount, unit }]) : ''}</span>
           </label>
         </li>
       ))}

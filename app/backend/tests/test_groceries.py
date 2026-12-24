@@ -16,12 +16,14 @@ from helpers import (
     make_recipe,
     make_user,
     move_out,
+    refusal,
     signed_in_client,
 )
 from sqlalchemy import func, select, update
 
-from cepi_api import db, groceries, households
+from cepi_api import db, groceries, households, sections, sections_hr
 from cepi_api.groceries import shown
+from cepi_api.language import LANGUAGES
 from cepi_api.main import app
 from cepi_api.models import (
     BoughtItem,
@@ -181,7 +183,7 @@ def test_a_removal_can_be_undone_for_a_while(ana: User, ben: User) -> None:
     change(ana, remove=["leek"])
     assert stored() == 2  # the rice, and the leek for a while
     gone = undo("egg")
-    assert gone.status_code == 422 and "Add it again" in gone.json()["detail"]
+    assert (gone.status_code, gone.json()) == (422, refusal("item_is_gone"))
 
 
 @pytest.mark.parametrize(
@@ -224,7 +226,7 @@ def test_groceries_have_a_limit(ana: User, monkeypatch: pytest.MonkeyPatch) -> N
         client.post(f"{URL}/recipes/{pie.id}", json={"servings": 2}),
     ):
         assert response.status_code == 422
-        assert "at most 3 items" in response.json()["detail"]
+        assert response.json() == refusal("too_many_items", max=3)
     assert set(full(ana)) == {"a", "b", "c"}
     change(ana, to_buy=[new("a", 1, "g"), new("d")], remove=["b"])
     assert set(full(ana)) == {"a", "c", "d"}
@@ -334,7 +336,80 @@ def test_members_make_the_same_item_usual_at_once(ana: User, ben: User) -> None:
     ],
 )
 def test_common_items_have_a_section(name: str, section: str) -> None:
-    assert section_of(name) == section
+    assert section_of(name, "en") == section
+
+
+@pytest.mark.parametrize(
+    ("name", "section"),
+    [
+        ("crveni luk", "produce"),
+        ("jabuke", "produce"),
+        ("krastavci", "produce"),
+        ("cesnjak", "produce"),
+        ("đumbir", "produce"),
+        ("djumbir", "produce"),
+        ("limunov sok", "produce"),
+        ("narančin sok", "drinks"),
+        ("pileća prsa", "meat and fish"),
+        ("mljeveno juneće meso", "meat and fish"),
+        ("goveđi odrezak", "meat and fish"),
+        ("jaja", "dairy and eggs"),
+        ("kiselo vrhnje", "dairy and eggs"),
+        ("sir trapist", "dairy and eggs"),
+        ("integralni kruh", "bakery"),
+        ("oštro brašno", "pasta, rice and baking"),
+        ("suha tjestenina", "pasta, rice and baking"),
+        ("prašak za pecivo", "pasta, rice and baking"),
+        ("prašak za rublje", "household"),
+        ("pašta od rajčice", "tins and jars"),
+        ("kiseli krastavci", "tins and jars"),
+        ("grah iz konzerve", "tins and jars"),
+        ("maslinovo ulje", "oils, sauces and spices"),
+        ("mljeveni đumbir", "oils, sauces and spices"),
+        ("sušeni bosiljak", "oils, sauces and spices"),
+        ("suhe šljive", "snacks and sweets"),
+        ("orasi", "snacks and sweets"),
+        ("mljevena kava", "drinks"),
+        ("pivo u limenci", "drinks"),
+        ("smrznuti grašak", "frozen"),
+        ("smrznuta malina", "frozen"),
+        ("duboko smrznuto povrće", "frozen"),
+        ("vreće za smeće", "household"),
+        ("mlijeko za tijelo", "personal care"),
+        ("vlažne maramice", "personal care"),
+        ("hrana za mačke", "baby and pets"),
+        ("pelene", "baby and pets"),
+        ("rođendanska čestitka", "other"),
+        # The same word in both languages, or nearly.
+        ("pita", "bakery"),
+        ("paprika", "oils, sauces and spices"),
+        ("dimljena paprika", "oils, sauces and spices"),
+        ("smoked paprika", "oils, sauces and spices"),
+        ("crvena paprika", "produce"),
+        ("paprike", "produce"),
+        ("pasta sauce", "oils, sauces and spices"),
+        ("smrznuti mango", "frozen"),
+    ],
+)
+def test_common_items_have_a_section_in_croatian(name: str, section: str) -> None:
+    assert section_of(name, "en") == section
+
+
+def test_every_name_in_the_croatian_table_is_found_in_its_section() -> None:
+    names = {
+        " ".join(name.split()): section
+        for section, names in sections_hr._ITEMS.items()
+        for name in names.split(",")
+    }
+    assert {name for name, section in names.items() if section_of(name, "hr") != section} == set()
+    # Names that the two tables put in different places; the English one comes first.
+    differ = {n for n, s in sections._TABLE.items() if sections_hr.surely(n) not in (None, s)}
+    assert differ == {"paprika", "sole"}  # a vegetable in Croatian, and "sol" is salt
+
+
+def test_groceries_are_in_the_order_of_the_alphabet_also_with_accents(ana: User) -> None:
+    change(ana, to_buy=[new(name) for name in ("šljiva", "tikvica", "češnjak", "dinja", "đumbir")])
+    assert list(full(ana)) == ["češnjak", "dinja", "đumbir", "šljiva", "tikvica"]
 
 
 def section(user: User, name: str) -> str:
@@ -359,6 +434,32 @@ def test_a_chosen_section_is_remembered_when_the_item_is_gone(ana: User, ben: Us
     assert section(ana, "milk") == "dairy and eggs"
     with db.new_session() as s:
         assert set(s.scalars(select(ItemSection.name))) == {"candle", "gift wrap"}
+
+
+def test_paprika_alone_goes_by_the_language_of_the_reader(ana: User) -> None:
+    ivo = make_user("ivo@example.com", language="hr")
+    live_together(ana, ivo)
+    change(ana, to_buy=[new("paprika"), new("mljevena paprika"), new("crvena paprika")])
+    spice = "oils, sauces and spices"
+    for reader, alone in ((ana, spice), (ivo, "produce")):
+        found = {name: item["section"] for name, item in full(reader).items()}
+        assert found == {
+            "paprika": alone,
+            "mljevena paprika": spice,
+            "crvena paprika": "produce",
+        }
+
+    # What someone chooses holds for everyone, also when CEPI would say it to them anyway.
+    for chosen in ("produce", spice):
+        change(ivo, change=[{"name": "paprika", "section": chosen}])
+        assert [full(each)["paprika"]["section"] for each in (ana, ivo)] == [chosen, chosen]
+
+
+@pytest.mark.parametrize(
+    "name", ["slatka paprika", "dimljena paprika", "paprika slatka", "paprika u prahu"]
+)
+def test_the_spice_is_the_spice_in_both_languages(name: str) -> None:
+    assert {section_of(name, language) for language in LANGUAGES} == {"oils, sauces and spices"}
 
 
 def test_it_says_which_items_it_does_not_know(ana: User) -> None:

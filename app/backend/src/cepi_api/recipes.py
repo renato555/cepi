@@ -23,6 +23,7 @@ from cepi_api.auth import CurrentUser
 from cepi_api.db import get_session
 from cepi_api.generation import PhotoGenerationInfo, Wish
 from cepi_api.ingredients import IngredientGroup, IngredientLine
+from cepi_api.language import Language
 from cepi_api.meals import MealName
 from cepi_api.models import Recipe, RecipeImage, RecipeIngredient, User
 from cepi_api.nutrition import Nutrition, values_of
@@ -59,13 +60,12 @@ class RecipeBasics(BaseModel):
     """What every answer about a recipe has. `saving.RecipeContent` says how the fields are
     written."""
 
+    language: Language = Field(description="The one the recipe is written in.")
     title: str
     description: str = Field(description="Empty when the recipe has none.")
     servings: int
     prep_minutes: int
     cook_minutes: int
-    prep_time: str = Field(description="`prep_minutes` to read.", examples=["1 hr 15 min"])
-    cook_time: str = Field(description="`cook_minutes` to read.", examples=["20 min"])
     image_url: str | None = Field(description="URL of the photo; null when the recipe has none.")
     nutrition: RecipeNutrition | None = Field(
         description="An estimate of what one serving contains; null when the recipe has none."
@@ -87,7 +87,6 @@ class RecipeCard(RecipeBasics):
 
     id: uuid.UUID
     address: str = Field(description="The last part of its page's address, `/recipes/<address>`.")
-    total_time: str = Field(description="Prep and cook time together.")
     meals: list[MealName] = Field(
         description="The meals it suits, in the order of a day; empty when nobody said."
     )
@@ -119,16 +118,6 @@ def can_read(user_id: uuid.UUID) -> ColumnElement[bool]:
     """The recipes this person may read: those of everyone who is in their household now, their own
     included. The only other way in is a public link (`sharing`)."""
     return Recipe.owner_id.in_(household_of(user_id))
-
-
-def format_minutes(minutes: int) -> str:
-    """Minutes as the app shows them: 75 → "1 hr 15 min", 60 → "1 hr", 0 → "0 min"."""
-    hours, rest = divmod(minutes, 60)
-    if hours and rest:
-        return f"{hours} hr {rest} min"
-    if hours:
-        return f"{hours} hr"
-    return f"{rest} min"
 
 
 def group_lines(rows: Iterable[RecipeIngredient]) -> list[IngredientLine | IngredientGroup]:
@@ -171,13 +160,12 @@ def basics(recipe: Recipe, photo_url: str | None) -> dict[str, Any]:
     """The fields of `RecipeBasics`."""
     nutrition = nutrition_of(recipe)
     return {
+        "language": recipe.language,
         "title": recipe.title,
         "description": recipe.description,
         "servings": recipe.servings,
         "prep_minutes": recipe.prep_minutes,
         "cook_minutes": recipe.cook_minutes,
-        "prep_time": format_minutes(recipe.prep_minutes),
-        "cook_time": format_minutes(recipe.cook_minutes),
         "image_url": photo_url,
         "nutrition": nutrition
         and RecipeNutrition(**nutrition.model_dump(), outdated=recipe.nutrition_outdated),
@@ -251,7 +239,6 @@ def list_recipes(user: CurrentUser, db: DbSession) -> list[RecipeCard]:
         RecipeCard(
             id=recipe.id,
             address=recipe.address,
-            total_time=format_minutes(recipe.prep_minutes + recipe.cook_minutes),
             meals=recipe.meals,
             mine=owner.id == user.id,
             owner_name=member_name(owner),

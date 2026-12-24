@@ -17,16 +17,19 @@ import AddToGroceries from './AddToGroceries'
 import BackLink from './BackLink'
 import { useCameFrom } from './came-from'
 import ConfirmDialog from './ConfirmDialog'
-import { writeLine } from './line'
+import type { Language } from './language'
+import { lineParts } from './line'
 import Icon from './Icon'
 import GeneratePhoto from './GeneratePhoto'
-import { LABEL_NAMES } from './meal-labels'
 import Menu from './Menu'
 import NutritionFacts from './NutritionFacts'
+import { describeProblem } from './problems'
 import RecipePhoto from './RecipePhoto'
 import SaveCopy from './SaveCopy'
 import ShareDialog from './ShareDialog'
+import { useTexts } from './texts'
 import { recipeTint, useAppTint, useTint } from './tint'
+import { useTitle } from './use-title'
 
 const MAX_SERVINGS = 100
 /** How often the page looks whether a photo that is being made is there. */
@@ -35,7 +38,7 @@ const PHOTO_CHECK_MS = 2500
 type Load =
   | { kind: 'loading' }
   | { kind: 'not-found' }
-  | { kind: 'error'; message: string }
+  | { kind: 'error'; error: unknown }
   | { kind: 'loaded'; recipe: Recipe }
 
 type Props = {
@@ -45,6 +48,7 @@ type Props = {
 
 /** `/recipes/:address`: one recipe. Its owner can change, share and delete it; the household can save a copy. */
 export default function RecipeDetail({ onSignedOut }: Props) {
+  const t = useTexts()
   const { address = '' } = useParams()
   // Keyed by address, so another recipe's page never shows the previous one while it loads.
   const [load, setLoad] = useState<{ address: string; load: Load } | null>(null)
@@ -59,7 +63,7 @@ export default function RecipeDetail({ onSignedOut }: Props) {
         if (!active) return
         if (error instanceof SignedOutError) onSignedOut()
         else if (error instanceof NotFoundError) setLoad({ address, load: { kind: 'not-found' } })
-        else setLoad({ address, load: { kind: 'error', message: String(error) } })
+        else setLoad({ address, load: { kind: 'error', error } })
       })
     return () => {
       active = false
@@ -97,33 +101,26 @@ export default function RecipeDetail({ onSignedOut }: Props) {
     }
   }, [making, address, showRecipe, onSignedOut])
 
-  const title = current.kind === 'loaded' ? current.recipe.title : null
-  useEffect(() => {
-    if (title === null) return
-    document.title = `${title} · CEPI`
-    return () => {
-      document.title = 'CEPI'
-    }
-  }, [title])
+  useTitle(current.kind === 'loaded' ? current.recipe.title : null)
 
   return (
     <main className="page">
       {/* Opened from a card, Back keeps the list's scroll position. */}
       <BackLink to="/recipes" from="gallery">
-        Back
+        {t.back}
       </BackLink>
-      {current.kind === 'loading' && <p className="status">Loading the recipe…</p>}
-      {current.kind === 'error' && <p role="alert">Couldn't load this recipe: {current.message}</p>}
+      {current.kind === 'loading' && <p className="status">{t.loadingRecipe}</p>}
+      {current.kind === 'error' && <p role="alert">{t.couldntLoadRecipe(describeProblem(t, current.error))}</p>}
       {current.kind === 'not-found' && (
         <section className="empty">
-          <h2>Recipe not found</h2>
-          <p>There is no recipe at this address, or you can't read it.</p>
+          <h2>{t.recipeNotFound}</h2>
+          <p>{t.recipe.notFound}</p>
         </section>
       )}
       {current.kind === 'loaded' && (
         <RecipeView
           recipe={current.recipe}
-          ownerLine={current.recipe.mine ? null : `From ${current.recipe.owner_name}`}
+          ownerLine={current.recipe.mine ? null : t.recipe.from(current.recipe.owner_name)}
           mine={current.recipe.mine}
           meals={current.recipe.meals}
           making={making}
@@ -146,15 +143,16 @@ export default function RecipeDetail({ onSignedOut }: Props) {
 }
 
 function OwnerActions({ recipe, onSignedOut }: { recipe: Recipe } & Props) {
+  const t = useTexts()
   const [open, setOpen] = useState<'share' | 'delete' | null>(null)
   return (
     <>
       <Menu
-        label="More for this recipe"
+        label={t.recipe.more}
         items={[
-          { label: 'Edit', icon: 'edit', to: `${recipePage(recipe.address)}/edit`, state: { from: 'recipe' } },
-          { label: 'Share', icon: 'share', onSelect: () => setOpen('share') },
-          { label: 'Delete', icon: 'trash', danger: true, onSelect: () => setOpen('delete') },
+          { label: t.edit, icon: 'edit', to: `${recipePage(recipe.address)}/edit`, state: { from: 'recipe' } },
+          { label: t.recipe.share, icon: 'share', onSelect: () => setOpen('share') },
+          { label: t.recipe.delete, icon: 'trash', danger: true, onSelect: () => setOpen('delete') },
         ]}
       />
       {open === 'share' && <ShareDialog recipe={recipe} onClose={() => setOpen(null)} onSignedOut={onSignedOut} />}
@@ -189,6 +187,7 @@ export function RecipeView({
   underPhoto,
   children,
 }: RecipeViewProps) {
+  const t = useTexts()
   const notes = recipe.notes ?? []
   // How many the user cooks for; starts at the recipe's own number and isn't saved.
   const [servings, setServings] = useState(recipe.servings)
@@ -196,37 +195,37 @@ export function RecipeView({
   return (
     <article className="recipe-detail">
       <header className="detail-panel tinted">
-        <h1>{recipe.title}</h1>
+        <h1 lang={recipe.language}>{recipe.title}</h1>
         {ownerLine && <p className="detail-owner">{ownerLine}</p>}
         <dl className="detail-facts">
           <div>
             <dt>
               <Icon name="people" />
-              Servings
+              {t.recipe.servings}
             </dt>
             <dd>{recipe.servings}</dd>
           </div>
           <div>
             <dt>
               <Icon name="knife" />
-              Prep
+              {t.recipe.prep}
             </dt>
-            <dd>{recipe.prep_time}</dd>
+            <dd>{t.minutes(recipe.prep_minutes)}</dd>
           </div>
           <div>
             <dt>
               <Icon name="pot" />
-              Cook
+              {t.recipe.cook}
             </dt>
-            <dd>{recipe.cook_time}</dd>
+            <dd>{t.minutes(recipe.cook_minutes)}</dd>
           </div>
           {meals.length > 0 && (
             <div>
               <dt>
                 <Icon name="sun" />
-                Good for
+                {t.recipe.goodFor}
               </dt>
-              <dd>{meals.map((meal) => LABEL_NAMES[meal]).join(', ')}</dd>
+              <dd>{meals.map((meal) => t.meals[meal]).join(', ')}</dd>
             </div>
           )}
         </dl>
@@ -236,18 +235,22 @@ export function RecipeView({
       <div className="detail-body">
         <div className="detail-actions">{children}</div>
         {underPhoto}
-        {recipe.description && <p className="detail-description">{recipe.description}</p>}
+        {recipe.description && (
+          <p className="detail-description" lang={recipe.language}>
+            {recipe.description}
+          </p>
+        )}
         <NutritionFacts nutrition={recipe.nutrition} mine={mine} />
         <section className="detail-ingredients" aria-labelledby="ingredients-heading">
           <div className="section-head">
-            <h2 id="ingredients-heading">Ingredients</h2>
+            <h2 id="ingredients-heading">{t.recipe.ingredients}</h2>
             <ServingsPicker value={servings} original={recipe.servings} onChange={setServings} />
           </div>
-          <Ingredients items={recipe.ingredients} factor={servings / recipe.servings} />
+          <Ingredients items={recipe.ingredients} factor={servings / recipe.servings} language={recipe.language} />
         </section>
         <section className="detail-steps" aria-labelledby="steps-heading">
-          <h2 id="steps-heading">Steps</h2>
-          <ol className="steps">
+          <h2 id="steps-heading">{t.recipe.steps}</h2>
+          <ol className="steps" lang={recipe.language}>
             {recipe.instructions.map((step, index) => (
               <li key={index}>{step}</li>
             ))}
@@ -255,8 +258,8 @@ export function RecipeView({
         </section>
         {notes.length > 0 && (
           <section className="detail-notes" aria-labelledby="notes-heading">
-            <h2 id="notes-heading">Notes</h2>
-            <ul>
+            <h2 id="notes-heading">{t.recipe.notes}</h2>
+            <ul lang={recipe.language}>
               {notes.map((note, index) => (
                 <li key={index}>{note}</li>
               ))}
@@ -270,10 +273,11 @@ export function RecipeView({
 
 /** There is no undo, so it always asks. */
 function DeleteRecipe({ recipe, onClose, onSignedOut }: { recipe: Recipe; onClose: () => void } & Props) {
+  const t = useTexts()
   const navigate = useNavigate()
   const cameFrom = useCameFrom()
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
 
   async function handleDelete() {
     setBusy(true)
@@ -285,7 +289,7 @@ function DeleteRecipe({ recipe, onClose, onSignedOut }: { recipe: Recipe; onClos
       // Not found: it is gone already, e.g. deleted in another tab.
       if (!(failure instanceof NotFoundError)) {
         setBusy(false)
-        setError(failure instanceof Error ? failure.message : String(failure))
+        setError(failure)
         return
       }
     }
@@ -296,15 +300,15 @@ function DeleteRecipe({ recipe, onClose, onSignedOut }: { recipe: Recipe; onClos
 
   return (
     <ConfirmDialog
-      title={`Delete “${recipe.title}”?`}
-      confirm="Delete"
-      cancel="Cancel"
+      title={t.recipe.deleteTitle(recipe.title)}
+      confirm={t.recipe.delete}
+      cancel={t.cancel}
       busy={busy}
       onConfirm={() => void handleDelete()}
       onCancel={onClose}
     >
-      <p>The recipe and its photo will be gone for good, also for everyone else who can read it.</p>
-      {error && <p role="alert">That didn't work: {error}</p>}
+      <p>{t.recipe.deleteText}</p>
+      {error !== null && <p role="alert">{t.recipe.deleteFailed(describeProblem(t, error))}</p>}
     </ConfirmDialog>
   )
 }
@@ -317,17 +321,16 @@ type ServingsPickerProps = {
 }
 
 function ServingsPicker({ value, original, onChange }: ServingsPickerProps) {
+  const t = useTexts()
   return (
-    <div className="servings-picker" role="group" aria-label="Servings">
-      <button type="button" aria-label="Fewer servings" disabled={value <= 1} onClick={() => onChange(value - 1)}>
+    <div className="servings-picker" role="group" aria-label={t.recipe.servings}>
+      <button type="button" aria-label={t.recipe.fewerServings} disabled={value <= 1} onClick={() => onChange(value - 1)}>
         <Icon name="minus" />
       </button>
-      <output>
-        {value} {value === 1 ? 'serving' : 'servings'}
-      </output>
+      <output>{t.recipe.servingCount(value)}</output>
       <button
         type="button"
-        aria-label="More servings"
+        aria-label={t.recipe.moreServings}
         disabled={value >= MAX_SERVINGS}
         onClick={() => onChange(value + 1)}
       >
@@ -335,7 +338,7 @@ function ServingsPicker({ value, original, onChange }: ServingsPickerProps) {
       </button>
       {value !== original && (
         <button type="button" className="servings-reset" onClick={() => onChange(original)}>
-          Reset to {original}
+          {t.recipe.resetTo(original)}
         </button>
       )}
     </div>
@@ -363,15 +366,27 @@ type IngredientsProps = {
   items: (IngredientLine | IngredientGroup)[]
   /** Wanted servings over the recipe's own. */
   factor: number
+  /** The recipe's. */
+  language: Language
 }
 
-function Ingredients({ items, factor }: IngredientsProps) {
+function Ingredients({ items, factor, language }: IngredientsProps) {
   return toBlocks(items).map((block, index) => (
-    <div className="ingredient-block" key={index}>
+    <div className="ingredient-block" key={index} lang={language}>
       {block.group !== null && <h3>{block.group}</h3>}
       <ul className="ingredients">
         {block.items.map((item, i) => (
-          <li key={i}>{writeLine(item, factor)}</li>
+          <li key={i}>
+            {lineParts(item, factor, language).map(({ text, amount }, part) =>
+              amount ? (
+                <strong key={part} className="line-amount">
+                  {text}
+                </strong>
+              ) : (
+                text
+              ),
+            )}
+          </li>
         ))}
       </ul>
     </div>

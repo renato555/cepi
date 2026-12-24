@@ -58,7 +58,7 @@ class FakeGoogle(GoogleClient):
 # --- users and recipes ---
 
 
-def make_user(email: str) -> User:
+def make_user(email: str, language: str = "en") -> User:
     """Someone who may use CEPI: by ALLOWED_EMAILS, or else as if by an invite link."""
     allowed = email.lower() in get_settings().allowed_email_set
     with db._session_factory()() as s:
@@ -68,10 +68,16 @@ def make_user(email: str) -> User:
             email=email,
             name=email.split("@")[0],
             household=Household(),
+            language=language,
         )
         s.add(user)
         s.commit()
         return user
+
+
+def refusal(code: str, **values: object) -> dict:
+    """What the app gets when CEPI doesn't do something."""
+    return {"detail": {"code": code, "values": values}}
 
 
 def make_lines(entries: list) -> list[RecipeIngredient]:
@@ -88,6 +94,7 @@ def make_recipe(
     name: str,
     *,
     title: str | None = None,
+    language: str = "en",
     prep: int = 10,
     cook: int = 65,
     photo: tuple[str, bytes] | None = None,
@@ -101,6 +108,7 @@ def make_recipe(
         recipe = Recipe(
             owner_id=owner.id,
             code=new_code(),
+            language=language,
             title=title or name.replace("-", " ").title(),
             description=f"About {name}.",
             servings=2,

@@ -3,8 +3,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
 import type { LinkInfo, OpenLink, User } from './api'
 
-const ben: User = { id: 'ben', email: 'ben@example.com', name: 'Ben', picture_url: null }
-const HOME = { members: [{ id: 'ben', name: 'Ben', me: true, picture_url: null }], invitations: [], links: [] }
+const ben: User = { id: 'ben', email: 'ben@example.com', name: 'Ben', picture_url: null, language: 'en' }
+const HOME = { members: [{ id: 'ben', name: 'Ben', me: true, picture_url: null, language: 'en' }], invitations: [], links: [] }
 const APP: LinkInfo = { household: false, invited_by: 'Ana', state: 'open' }
 const HOUSEHOLD: LinkInfo = { household: true, invited_by: 'Ana', state: 'open' }
 
@@ -50,7 +50,7 @@ test('a visitor reads who invites them, and signing in brings the link along in 
   const form = screen.getByRole('button', { name: 'Sign in with Google' }).closest('form')!
   expect(form).toHaveAttribute('method', 'post')
   expect(form).toHaveAttribute('action', '/api/auth/google/login')
-  expect(Object.fromEntries(new FormData(form))).toEqual({ invite: 'the-token' })
+  expect(Object.fromEntries(new FormData(form))).toEqual({ invite: 'the-token', language: 'en' })
   // The header's would leave the link behind.
   expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument()
   expect(document.querySelector('meta[name=robots]')).toHaveAttribute('content', 'noindex')
@@ -58,6 +58,16 @@ test('a visitor reads who invites them, and signing in brings the link along in 
   const [, sent] = fetchMock.mock.calls.find(([url]) => url === '/api/invite-links/look')!
   expect(sent?.body).toBe('{"token":"the-token"}')
   expect(fetchMock.mock.calls.every(([url]) => !url.includes('the-token'))).toBe(true)
+})
+
+test('a visitor can read the invitation in Croatian, and takes that along to the sign-in', async () => {
+  fakeApi({ 'POST /api/invite-links/look': HOUSEHOLD })
+  open('/invite#the-token')
+  fireEvent.click(await screen.findByRole('button', { name: 'Hrvatski' }))
+  expect(await screen.findByRole('heading', { name: 'Ana te poziva u svoje kućanstvo u CEPI-ju' })).toBeInTheDocument()
+  const form = screen.getByRole('button', { name: 'Prijavi se putem Googlea' }).closest('form')!
+  expect(Object.fromEntries(new FormData(form))).toEqual({ invite: 'the-token', language: 'hr' })
+  expect(window.location.hash).toBe('#the-token')
 })
 
 test('a link into a household says so, also from someone without a name', async () => {

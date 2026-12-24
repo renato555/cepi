@@ -26,7 +26,8 @@ from sqlalchemy.orm import Session
 from cepi_api.auth import CurrentUser
 from cepi_api.db import get_session
 from cepi_api.households import hold_household_alone
-from cepi_api.ingredients import UNITS, WRITE_CONFIG, IngredientLine, Name, Storable, Unit
+from cepi_api.ingredients import UNITS, WRITE_CONFIG, Name, Storable, Unit
+from cepi_api.language import DEFAULT_LANGUAGE, LANGUAGES, plain
 from cepi_api.models import (
     BoughtItem,
     Grocery,
@@ -38,6 +39,7 @@ from cepi_api.models import (
     UsualItem,
 )
 from cepi_api.recipes import can_read
+from cepi_api.refusals import Refusal
 from cepi_api.sections import SECTIONS, Section, section_of
 
 router = APIRouter(prefix="/api/groceries")
@@ -56,8 +58,8 @@ KEEP_REMOVED = timedelta(hours=1)
 Amounts = dict[str, float]
 
 
-class GroceriesError(ValueError):
-    """This change to the groceries isn't possible and nothing was changed; the message says why."""
+class GroceriesError(Refusal):
+    """This change to the groceries isn't possible, and nothing was changed."""
 
 
 def item_name(name: str) -> str:
@@ -134,8 +136,10 @@ class Groceries:
         # There can be more from before there was one limit for everything; then no more fit.
         if len(self.items) > max(MAX_ITEMS, self._at_first):
             raise GroceriesError(
+                "too_many_items",
                 f"The groceries can have at most {MAX_ITEMS} items. "
-                "Nothing was changed; remove some first."
+                "Nothing was changed; remove some first.",
+                max=MAX_ITEMS,
             )
         self.db.commit()
 
@@ -217,8 +221,10 @@ class Groceries:
     def choose_section(self, name: str, section: Section) -> None:
         """Remembers where the shop has it, also for when the item is gone and needed again."""
         chosen = self.db.get(ItemSection, (self.household_id, name), populate_existing=True)
-        # CEPI finds that itself. Only "other" is worth remembering: it isn't a guess any more.
-        if section == section_of(name) and section != "other":
+        # CEPI finds that itself, for every member. Only "other" is worth remembering: it isn't a
+        # guess any more.
+        found = {section_of(name, language) for language in LANGUAGES}
+        if found == {section} and section != "other":
             if chosen is not None:
                 self.db.delete(chosen)
         elif chosen is not None:
@@ -244,7 +250,9 @@ class Groceries:
             .execution_options(populate_existing=True)
         )
         if removed is None:
-            raise GroceriesError("This item can't be brought back any more. Add it again.")
+            raise GroceriesError(
+                "item_is_gone", "This item can't be brought back any more. Add it again."
+            )
         if removed.removed_at is None:
             return  # someone was faster
         if (item := self.items.get(removed.name)) is None:
@@ -296,6 +304,11 @@ class Usual(BaseModel):
     section_known: bool = Field(description=_KNOWN)
 
 
+def by_name(name: str) -> tuple[str, str]:
+    """To sort by: "češnjak" comes with the C, not after the Z."""
+    return plain(name), name
+
+
 def as_list(amounts: Mapping[str, float]) -> list[Amount]:
     return [Amount(amount=n, unit=unit) for unit, n in shown_amounts(amounts).items()]
 
@@ -315,7 +328,8 @@ def household_items(user_id: uuid.UUID):
 
 def _find_sections(db: Session, user_id: uuid.UUID) -> Callable[[str], dict]:
     """Says of a name where the shop has it: where the household chose, or else where CEPI thinks,
-    if it knows."""
+    if it knows. That can depend on the person's language ("paprika")."""
+    language = db.scalar(select(User.language).where(User.id == user_id)) or DEFAULT_LANGUAGE
     rows = db.execute(
         select(ItemSection.name, ItemSection.section)
         .join(User, User.household_id == ItemSection.household_id)
@@ -324,7 +338,7 @@ def _find_sections(db: Session, user_id: uuid.UUID) -> Callable[[str], dict]:
     chosen = {name: section for name, section in rows}
 
     def find(name: str) -> dict:
-        section = chosen.get(name) or section_of(name)
+        section = chosen.get(name) or section_of(name, language)
         return {"section": section, "section_known": name in chosen or section != "other"}
 
     return find
@@ -347,7 +361,7 @@ def read_groceries(db: Session, user_id: uuid.UUID) -> list[Item]:
         )
         for row in rows
     ]
-    return sorted(items, key=lambda item: (SECTIONS.index(item.section), item.name))
+    return sorted(items, key=lambda item: (SECTIONS.index(item.section), by_name(item.name)))
 
 
 def read_usual(db: Session, user_id: uuid.UUID) -> list[Usual]:
@@ -359,7 +373,7 @@ def read_usual(db: Session, user_id: uuid.UUID) -> list[Usual]:
         .where(User.id == user_id)
     )
     usual = [Usual(name=name, **where(name)) for name in names]
-    return sorted(usual, key=lambda each: (SECTIONS.index(each.section), each.name))
+    return sorted(usual, key=lambda each: (SECTIONS.index(each.section), by_name(each.name)))
 
 
 def read_left_out(db: Session, user_id: uuid.UUID) -> list[str]:
@@ -376,7 +390,11 @@ def read_left_out(db: Session, user_id: uuid.UUID) -> list[str]:
 
 # --- changing -------------------------------------------------------------------------------------
 
-_NAME = IngredientLine.model_fields["item"].description
+_NAME = (
+    "What to buy, as a lowercase singular name without amount, size, brand or preparation, like an "
+    "`item` in recipes. If it is there already, use that name, also when it is in another "
+    "language: amounts add up by it."
+)
 _NOTE = "Anything short worth knowing, such as a brand to buy."
 _SECTION = (
     "Where the shop has it, only to correct where it is now or when CEPI wouldn't know the item. "
@@ -389,7 +407,7 @@ class ToBuy(BaseModel):
 
     model_config = WRITE_CONFIG
 
-    name: ItemName = Field(description=_NAME, examples=["egg", "dish soap"])
+    name: ItemName = Field(description=_NAME, examples=["egg", "dish soap", "crveni luk"])
     note: Note | None = Field(default=None, description=f"{_NOTE} An empty text removes it.")
     section: Section | None = Field(default=None, description=_SECTION)
     amount: float | None = Field(

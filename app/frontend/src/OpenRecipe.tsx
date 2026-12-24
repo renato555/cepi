@@ -1,13 +1,16 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { NotFoundError, type MealLabel, type RecipeInFull } from './api'
+import { describeProblem } from './problems'
 import { RecipeView } from './RecipeDetail'
+import { useTexts } from './texts'
+import { useTitle } from './use-title'
 
 type Readable = Omit<RecipeInFull, 'owner_name'> & { owner_name?: string | null; meals?: MealLabel[] }
 
 type Load =
   | { kind: 'loading' }
   | { kind: 'not-found' }
-  | { kind: 'error'; message: string }
+  | { kind: 'error'; error: unknown }
   | { kind: 'loaded'; recipe: Readable }
 
 type Props = {
@@ -19,7 +22,7 @@ type Props = {
   /** Why there may be nothing. */
   notFound: string
   /** Something to say above the recipe, such as why signing in didn't work. */
-  notice?: string | null
+  notice?: ReactNode
   /** Above everything. */
   top?: ReactNode
   /** What the reader can do with it. */
@@ -28,6 +31,7 @@ type Props = {
 
 /** The page of a recipe that anyone can read. */
 export default function OpenRecipe({ which, fetchIt, ownerLine, notFound, notice, top, children }: Props) {
+  const t = useTexts()
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
 
   useEffect(() => {
@@ -38,35 +42,24 @@ export default function OpenRecipe({ which, fetchIt, ownerLine, notFound, notice
       .catch((error: unknown) => {
         if (!active) return
         if (error instanceof NotFoundError) setLoad({ kind: 'not-found' })
-        else setLoad({ kind: 'error', message: String(error) })
+        else setLoad({ kind: 'error', error })
       })
     return () => {
       active = false
     }
   }, [which, fetchIt])
 
-  const title = load.kind === 'loaded' ? load.recipe.title : null
-  useEffect(() => {
-    if (title === null) return
-    document.title = `${title} · CEPI`
-    return () => {
-      document.title = 'CEPI'
-    }
-  }, [title])
+  useTitle(load.kind === 'loaded' ? load.recipe.title : null)
 
   return (
     <main className="page">
       {top}
-      {notice && (
-        <p role="alert" className="notice">
-          {notice}
-        </p>
-      )}
-      {load.kind === 'loading' && <p className="status">Loading the recipe…</p>}
-      {load.kind === 'error' && <p role="alert">Couldn't load this recipe: {load.message}</p>}
+      {notice}
+      {load.kind === 'loading' && <p className="status">{t.loadingRecipe}</p>}
+      {load.kind === 'error' && <p role="alert">{t.couldntLoadRecipe(describeProblem(t, load.error))}</p>}
       {load.kind === 'not-found' && (
         <section className="empty">
-          <h2>Recipe not found</h2>
+          <h2>{t.recipeNotFound}</h2>
           <p>{notFound}</p>
         </section>
       )}

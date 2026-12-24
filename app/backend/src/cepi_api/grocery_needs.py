@@ -20,6 +20,7 @@ from cepi_api.groceries import (
     ItemName,
     add_up,
     as_list,
+    by_name,
     everything,
     item_name,
     read_left_out,
@@ -134,7 +135,7 @@ def recipe_needs(db: Session, user: User, recipe_id: uuid.UUID, servings: int) -
             optional=line.optional,
             left_out=line.name in left_out and not line.optional,
         )
-        for line in sorted(needs)
+        for line in sorted(needs, key=lambda line: (by_name(line.name), line.optional))
     ]
 
 

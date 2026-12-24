@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import Icon from './Icon'
+import { useTexts } from './texts'
 
 type Props = {
   title: string
@@ -12,6 +13,7 @@ type Props = {
 
 /** What every dialog is: a card over the page, on a phone a sheet from below. Escape closes it. */
 export default function Modal({ title, className = '', busy = false, onClose, children }: Props) {
+  const t = useTexts()
   const dialog = useRef<HTMLDialogElement>(null)
   const titleId = useId()
 
@@ -45,7 +47,7 @@ export default function Modal({ title, className = '', busy = false, onClose, ch
     >
       <div className="modal-head">
         <h2 id={titleId}>{title}</h2>
-        <button type="button" className="icon-button" aria-label="Close this dialog" disabled={busy} onClick={onClose}>
+        <button type="button" className="icon-button" aria-label={t.closeDialog} disabled={busy} onClick={onClose}>
           <Icon name="close" />
         </button>
       </div>

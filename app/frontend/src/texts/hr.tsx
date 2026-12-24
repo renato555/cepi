@@ -1,0 +1,631 @@
+// Informal "ti". Names and other things that are filled in stay in the nominative, and nothing says whether someone is
+// a man or a woman: hence "Dijeli: Ana" and "Uklonjeno: „mlijeko”". One word per thing: namirnice, recept, kućanstvo,
+// preferencije, uobičajeno, porcije, odjel.
+
+import type { Language } from '../language'
+import type { Texts } from './en'
+
+const LIST = new Intl.ListFormat('hr-HR', { type: 'conjunction' })
+const DAY = new Intl.DateTimeFormat('hr-HR', { day: 'numeric', month: 'long' })
+const DATE = new Intl.DateTimeFormat('hr-HR', { dateStyle: 'medium' })
+const DATE_TIME = new Intl.DateTimeFormat('hr-HR', { dateStyle: 'medium', timeStyle: 'short' })
+const shortDate = (date: string) => DATE.format(new Date(date))
+const WHOLE = new Intl.NumberFormat('hr-HR', { maximumFractionDigits: 0 })
+const ONE_DECIMAL = new Intl.NumberFormat('hr-HR', { maximumFractionDigits: 1 })
+const PLURAL = new Intl.PluralRules('hr-HR')
+
+/**
+ * The noun's form after a number: "1 žlica", "2 žlice", "5 žlica". After a fraction it is the genitive singular
+ * ("1½ žlice"), which looks like `few` for every noun here; Intl would say `other`.
+ */
+export function croatianForm(n: number, one: string, few: string, other: string): string {
+  if (!Number.isInteger(n)) return few
+  const form = PLURAL.select(n)
+  return form === 'one' ? one : form === 'few' ? few : other
+}
+
+const UNITS: Record<string, [string, string, string]> = {
+  tsp: ['žličica', 'žličice', 'žličica'],
+  tbsp: ['žlica', 'žlice', 'žlica'],
+  cup: ['šalica', 'šalice', 'šalica'],
+  piece: ['kom', 'kom', 'kom'],
+  clove: ['češanj', 'češnja', 'češnjeva'],
+  can: ['konzerva', 'konzerve', 'konzervi'],
+  sheet: ['list', 'lista', 'listova'],
+  handful: ['šaka', 'šake', 'šaka'],
+  pinch: ['prstohvat', 'prstohvata', 'prstohvata'],
+  bunch: ['vezica', 'vezice', 'vezica'],
+}
+
+/** "2027-01-01" → "1. siječnja". */
+const day = (iso: unknown) => DAY.format(new Date(`${iso}T00:00:00`))
+
+const inLanguage: Record<Language, string> = { en: 'Na engleskom', hr: 'Na hrvatskom' }
+
+export const hr: Texts = {
+  // --- used in many places ---
+  list: (names) => LIST.format(names),
+  number: (value, decimal) => (decimal ? ONE_DECIMAL : WHOLE).format(value),
+  minutes(total) {
+    const hours = Math.floor(total / 60)
+    const rest = total % 60
+    if (hours && rest) return `${hours} h ${rest} min`
+    return hours ? `${hours} h` : `${rest} min`
+  },
+  unit: (unit, amount) => (UNITS[unit] ? croatianForm(amount, ...UNITS[unit]) : unit),
+  meals: { breakfast: 'Doručak', lunch: 'Ručak', dinner: 'Večera', snack: 'Međuobrok' },
+  sections: {
+    produce: 'Voće i povrće',
+    'meat and fish': 'Meso i riba',
+    'dairy and eggs': 'Mliječni proizvodi i jaja',
+    bakery: 'Kruh i peciva',
+    'pasta, rice and baking': 'Tjestenina, riža i brašno',
+    'tins and jars': 'Konzerve i staklenke',
+    'oils, sauces and spices': 'Ulja, umaci i začini',
+    'snacks and sweets': 'Grickalice i slatkiši',
+    drinks: 'Pića',
+    frozen: 'Smrznuto',
+    household: 'Kućanske potrepštine',
+    'personal care': 'Osobna njega',
+    'baby and pets': 'Bebe i ljubimci',
+    other: 'Ostalo',
+  },
+  shortSections: {
+    produce: 'Voće i povrće',
+    'meat and fish': 'Meso i riba',
+    'dairy and eggs': 'Mliječno i jaja',
+    bakery: 'Kruh',
+    'pasta, rice and baking': 'Tjestenina i brašno',
+    'tins and jars': 'Konzerve',
+    'oils, sauces and spices': 'Ulja i začini',
+    'snacks and sweets': 'Slatko i slano',
+    drinks: 'Pića',
+    frozen: 'Smrznuto',
+    household: 'Za dom',
+    'personal care': 'Osobna njega',
+    'baby and pets': 'Bebe i ljubimci',
+    other: 'Ostalo',
+  },
+  inLanguage,
+  nutrients: { calories: 'Kalorije', protein: 'Proteini', carbs: 'Ugljikohidrati', fat: 'Masti' },
+  nutrientAmount: (nutrient, number) =>
+    ({
+      calories: `${number} kcal`,
+      protein: `${number} g proteina`,
+      carbs: `${number} g ugljikohidrata`,
+      fat: `${number} g masti`,
+    })[nutrient],
+  optional: '(po želji)',
+  loading: 'Učitavanje…',
+  loadingRecipe: 'Učitavanje recepta…',
+  loadingRecipes: 'Učitavanje recepata…',
+  back: 'Natrag',
+  cancel: 'Odustani',
+  done: 'Gotovo',
+  edit: 'Uredi',
+  remove: 'Ukloni',
+  save: 'Spremi',
+  saving: 'Spremanje…',
+  notNow: 'Ne sada',
+  amount: 'Količina',
+  unitLabel: 'Jedinica',
+  recipeNotFound: 'Recept nije pronađen',
+  couldntLoadRecipe: (why) => `Recept se ne može učitati. ${why}`,
+  couldntLoadRecipes: (why) => `Recepti se ne mogu učitati. ${why}`,
+
+  // --- when something doesn't work ---
+  problems: {
+    unreachable: 'CEPI trenutačno nije dostupan. Provjeri vezu i pokušaj ponovno.',
+    wentWrong: (status) =>
+      status === null ? 'Nešto je pošlo po zlu. Pokušaj ponovno.' : `Nešto je pošlo po zlu (greška ${status}). Pokušaj ponovno.`,
+    signedOut: 'Tvoja prijava je istekla.',
+    gone: 'Ovo više ne postoji.',
+    recipeGone: 'Ovaj recept više ne postoji.',
+    recipeGoneOrClosed: 'Ovaj recept više ne postoji ili ti više nije dostupan.',
+    invalid: 'Nešto od upisanog treba ispraviti.',
+    cantReach: (why) => `CEPI se trenutačno ne može otvoriti. ${why}`,
+  },
+  refusals: {
+    in_household_with_others: () => 'Već dijeliš kućanstvo s drugima. Prvo ga napusti na stranici Namirnice, a zatim prihvati ovu pozivnicu.',
+    too_many_items: ({ max }) =>
+      `Na popisu namirnica ima mjesta za najviše ${max}. Ništa nije promijenjeno; prvo nešto ukloni.`,
+    item_is_gone: () => 'Ovo se više ne može vratiti. Dodaj ponovno.',
+    photo_too_large: ({ max_mb }) => `Fotografija je veća od ${max_mb} MB.`,
+    photo_too_many_pixels: () => 'Fotografija ima previše piksela. Odaberi manju verziju.',
+    photo_wrong_type: () => 'Ova datoteka nije slika u formatu JPEG, PNG ili WebP.',
+    photo_unreadable: () => 'Fotografija se ne može otvoriti; datoteka je možda oštećena.',
+    photos_off: () => 'Izrada fotografija nije uključena u ovom CEPI-ju.',
+    photos_busy: () => 'CEPI upravo obrađuje druge fotografije. Pokušaj ponovno za koji trenutak.',
+    has_photo: () => 'Ovaj recept već ima fotografiju. Prvo je ukloni pod Uredi.',
+    photo_being_made: () => 'Fotografija za ovaj recept već se izrađuje.',
+    photos_used_up: ({ per_month, new_on }) =>
+      `Iskorištene su sve fotografije za ovaj mjesec (${per_month}). Nove te čekaju od ${day(new_on)}. Svoju fotografiju možeš dodati i dalje.`,
+  },
+  photoProblems: {
+    refused: 'Ovu fotografiju nije moguće izraditi. Možda pomogne drukčiji opis.',
+    unavailable: 'Izrada fotografija trenutačno nije dostupna. Pokušaj kasnije.',
+    failed: 'Fotografija nije uspjela. Pokušaj ponovno.',
+    interrupted: 'Izrada fotografije je prekinuta. Pokušaj ponovno.',
+  },
+  authErrors: {
+    not_invited: 'U CEPI se ulazi uz pozivnicu, a ovaj Google račun je još nema. Zatraži poveznicu od nekoga tko koristi CEPI.',
+    unverified: 'E-mail adresa ovog Google računa nije potvrđena pa prijava nije moguća.',
+    state: 'Prijava je istekla ili je započeta u drugom prozoru. Pokušaj ponovno.',
+    cancelled: 'Prijava je otkazana.',
+    google: 'Prijava putem Googlea nije uspjela. Pokušaj ponovno.',
+    not_configured: 'Prijava putem Googlea ovdje još nije postavljena.',
+    conflict: 'Ova e-mail adresa već pripada drugom CEPI računu.',
+    other: 'Prijava nije uspjela. Pokušaj ponovno.',
+  },
+
+  // --- the pages' frame ---
+  pages: 'Stranice',
+  recipes: 'Recepti',
+  groceriesPage: 'Namirnice',
+  settingsPage: 'Postavke',
+  signIn: 'Prijava',
+  signOut: 'Odjava',
+  pageNotFound: 'Stranica nije pronađena',
+  goToRecipes: 'Na moje recepte',
+  closeDialog: 'Zatvori prozor',
+  suggestions: 'Prijedlozi',
+  leave: {
+    title: 'Izaći bez spremanja?',
+    confirm: 'Izađi',
+    stay: 'Nastavi uređivati',
+    text: 'Promjene koje nisu spremljene bit će izgubljene.',
+  },
+  copy: {
+    copy: 'Kopiraj',
+    copied: 'Kopirano',
+    link: 'Kopiraj poveznicu',
+    address: 'Kopiraj adresu',
+    command: 'Kopiraj naredbu',
+    message: 'Kopiraj poruku',
+  },
+
+  landing: {
+    title: 'Kuhaj što voliš',
+    lead: 'CEPI čuva tvoje recepte i pamti što uvijek kupuješ. Reci Claudeu što ti se jede i za nekoliko minuta sve što ti treba bit će na popisu.',
+    signIn: 'Prijavi se putem Googlea',
+    browse: 'Pogledaj recepte',
+    feelLike: 'Što ti se jede?',
+    dishes: {
+      lemon: { name: 'Limun', dish: 'Piletina s limunom i orzom' },
+      tomato: { name: 'Rajčica', dish: 'Šakšuka s fetom' },
+      avocado: { name: 'Avokado', dish: 'Tacosi s kozicama i avokadom' },
+      orange: { name: 'Naranča', dish: 'Losos s narančom i komoračem' },
+      pepper: { name: 'Paprika', dish: 'Punjene paprike s pireom' },
+    },
+    talk: {
+      title: 'Jednom tjedno naruči uz Claudea',
+      text: 'Reci što želiš kuhati. Claude zna tvoje recepte i ono što uvijek kupuješ, pita te što već imaš, a ostalo stavi na popis.',
+      ask: 'Idemo naručiti namirnice. Želim napraviti piletinu s limunom.',
+      answer: 'Za to trebaju piletina, limun, orzo i kopar. Što od toga već imaš? Inače kupuješ i mlijeko, jaja i kavu: treba li ti nešto od toga?',
+      reply: 'Orzo imamo. Dodaj mlijeko i kavu.',
+      done: 'Gotovo: piletina, limun, kopar, mlijeko i kava su na popisu. Da ih potražim u tvojoj trgovini?',
+    },
+    list: {
+      title: 'Sve kupi odjednom',
+      text: 'Jedan popis za sve ukućane, složen redom kojim ideš kroz trgovinu. Stavljaj kvačice usput, čak i kad nema signala.',
+      online: 'Radije naručuješ online? Poveži svoju trgovinu, Claude će pronaći proizvode i napuniti košaricu, a ti dovrši narudžbu.',
+      label: 'Primjer popisa',
+      items: { lemon: 'limun', dill: 'kopar', chicken: 'pileći zabatak', milk: 'mlijeko', coffee: 'kava' },
+    },
+    sample: {
+      title: 'Kreni od dobrog recepta',
+      lead: 'Pregledaj recepte bez prijave, a one koji ti se svide spremi među svoje.',
+    },
+    more: 'Više',
+    kitchen: {
+      title: 'Jedna kuhinja, jedan popis',
+      text: 'Dijeli popis s ukućanima. Svi vide sve recepte, a svatko mijenja samo svoje.',
+    },
+    food: {
+      title: 'Hrana po mjeri tvog dana',
+      text: 'Claude procjenjuje kalorije i proteine u receptima koje sprema. Brze, lagane i proteinske recepte pronađi jednim dodirom.',
+    },
+    tonight: 'Što je večeras za večeru?',
+    start: 'Započni',
+    invitation: 'U CEPI se ulazi uz pozivnicu. Zatraži poveznicu od nekoga tko ga koristi.',
+  },
+
+  gallery: {
+    whose: 'Čiji recepti',
+    household: 'Kućanstvo',
+    mine: 'Moji',
+    public: 'Javni',
+    noneOfYourOwn: 'Još nemaš svojih recepata',
+    noneOfYourOwnText: 'Ovdje se pojavljuju recepti koje spremiš uz Claudea i tvoje kopije drugih recepata.',
+    none: 'Još nema recepata',
+    noneText: (connect) => (
+      <>
+        Recepti stižu preko Claudea. {connect('Poveži Claudea')}, dogovorite jelo i reci „spremi”: recept će se pojaviti
+        ovdje.
+      </>
+    ),
+    sample: 'Ili kreni od nekog od ovih',
+    find: 'Pronađi recept',
+    count: (n) => `${n} ${croatianForm(n, 'recept', 'recepta', 'recepata')}`,
+    filters: 'Filtri',
+    meal: 'Obrok',
+    timeAndNutrition: 'Vrijeme i nutritivne vrijednosti',
+    quick: { name: 'Brzo', limit: 'do 20 min' },
+    light: { name: 'Lagano', limit: 'do 450 kcal' },
+    protein: { name: 'Puno proteina', limit: 'od 30 g' },
+    leftOut(n, lacking) {
+      const count = croatianForm(n, 'recept nije prikazan', 'recepta nisu prikazana', 'recepata nije prikazano')
+      const what = lacking.map((each) => ({ meals: 'obrok', nutrition: 'nutritivne vrijednosti' })[each])
+      return `${n} ${count} jer nedostaju podaci: ${LIST.format(what)}.`
+    },
+    askClaude: 'Zamoli Claudea da ih dopuni.',
+    askOwners: 'Za svoje recepte svatko može zamoliti Claudea da dopuni podatke.',
+    noMatch: 'Nijedan recept ne odgovara',
+    noMatchFor: (words) => `Nijedan recept s „${words}” ne odgovara ovim filtrima.`,
+    noMatchAll: 'Nijedan ne odgovara svim odabranim filtrima.',
+    clear: 'Poništi filtre',
+    notFound: (words) => `Nijedan recept nema „${words}” u nazivu ni u opisu.`,
+    totalTime: 'Ukupno vrijeme: ',
+    from: (name) => `Dijeli: ${name}`,
+    estimate: 'Procjena po porciji: ',
+    noPublic: 'Još nema javnih recepata',
+    noPublicText: 'Ovdje će se pojaviti recepti koje može isprobati svatko.',
+    allPublic: 'Pogledaj sve javne recepte',
+  },
+
+  recipe: {
+    notFound: 'Na ovoj adresi nema recepta ili ti nije dostupan.',
+    notPublic: 'Ovaj recept nije javan ili to više nije.',
+    linkOff: 'Ova poveznica ne vrijedi ili je isključena.',
+    from: (name) => `Recept dijeli ${name}`,
+    sharedBy: (name) => `Recept dijeli ${name}`,
+    more: 'Više za ovaj recept',
+    share: 'Podijeli',
+    delete: 'Izbriši',
+    servings: 'Porcije',
+    prep: 'Priprema',
+    cook: 'Kuhanje',
+    goodFor: 'Obrok',
+    ingredients: 'Sastojci',
+    steps: 'Koraci',
+    notes: 'Bilješke',
+    fewerServings: 'Manje porcija',
+    moreServings: 'Više porcija',
+    servingCount: (n) => `${n} ${croatianForm(n, 'porcija', 'porcije', 'porcija')}`,
+    resetTo: (n) => `Vrati na ${n}`,
+    deleteTitle: (title) => `Izbrisati „${title}”?`,
+    deleteText: 'Recept i njegova fotografija bit će trajno izbrisani, i za sve druge koji ga mogu čitati.',
+    deleteFailed: (why) => `Brisanje nije uspjelo. ${why}`,
+    noPhoto: 'Nema fotografije',
+    photoBeingMade: 'Fotografija se izrađuje',
+    noNutrition: 'Još nema nutritivnih vrijednosti. Zamoli Claudea da ih procijeni ili ih upiši pod Uredi.',
+    perServing: 'Po porciji',
+    estimate: '(procjena)',
+    outdated: 'Sastojci ili porcije promijenjeni su nakon ove procjene pa možda više nije točna.',
+    outdatedFix: 'Ispravi je ili potvrdi pod Uredi, ili zamoli Claudea za novu procjenu.',
+    saveCopy: 'Spremi kopiju',
+    notSaved: (why) => `Nije spremljeno. ${why}`,
+    signInToSave: 'Prijavi se i spremi kopiju',
+  },
+
+  share: {
+    title: (title) => `Podijeli „${title}”`,
+    on: 'Svatko s ovom poveznicom može čitati recept i vidi tvoje ime. Kad je isključiš, trajno prestaje vrijediti.',
+    turnOff: 'Isključi poveznicu',
+    off: 'S poveznicom svatko može čitati recept bez prijave i vidi tvoje ime. Tko koristi CEPI, može spremiti kopiju. Tvoje kućanstvo recept vidi i bez nje.',
+    create: 'Izradi poveznicu',
+    public: 'Objavi kao javni recept',
+    publicText: 'Svatko ga može pronaći među javnim receptima, zajedno s bilješkama, ali bez tvog imena.',
+  },
+
+  photo: {
+    wish: 'Opis fotografije',
+    wishExample: 'u plavoj zdjeli, pogled odozgo',
+    left: (left, perMonth) => `Ovaj mjesec preostalo: ${left} od ${perMonth}`,
+    noneLeft: (perMonth, newOn) =>
+      `Iskorištene su sve fotografije za ovaj mjesec (${perMonth}). Nove te čekaju od ${day(newOn)}. Svoju fotografiju možeš dodati i dalje.`,
+    making: 'Fotografija se izrađuje… Obično traje oko 10 sekundi. Slobodno napusti ovu stranicu.',
+    tryAgain: 'Pokušaj ponovno',
+    generate: 'Izradi fotografiju',
+  },
+
+  shopFor: {
+    add: 'Dodaj u namirnice',
+    added: (link) => <>Dodano. {link('Pogledaj namirnice')}</>,
+    title: (title) => `Što treba kupiti za „${title}”?`,
+    servings: 'Koliko porcija kuhaš',
+    wrongServings: (max) => `Upiši cijeli broj od 1 do ${max}.`,
+    oneLess: 'Jedna porcija manje',
+    oneMore: 'Jedna porcija više',
+    toBuy: 'Za kupnju',
+    toBuyHint: 'Makni kvačicu s onoga što imaš. CEPI će to zapamtiti za sljedeći recept.',
+    had: 'Ovo je prošli put bilo kod kuće',
+    hadHint: 'Označi ako je nečega ponestalo.',
+    optional: 'Po želji',
+  },
+
+  groceries: {
+    count: (n) => croatianForm(n, 'stvar za kupnju', 'stvari za kupnju', 'stvari za kupnju'),
+    usualCount: (n) => croatianForm(n, 'uobičajena stvar', 'uobičajene stvari', 'uobičajenih stvari'),
+    loading: 'Učitavanje namirnica…',
+    offline: 'CEPI trenutačno nije dostupan. Provjeri vezu.',
+    offlineTicks: 'Nema veze. Samo nastavi stavljati kvačice: ostaju ovdje i šalju se čim se veza vrati.',
+    invalid: 'Ovo se ne može spremiti. Provjeri što piše u poljima.',
+    notThere: (name) => `Više nije na popisu: „${name}”.`,
+    removed: (name) => `Uklonjeno: „${name}”.`,
+    nowToBuy: (name) => `Dodano za kupnju: „${name}”.`,
+    notUsual: (name) => `Više nije uobičajeno: „${name}”.`,
+    undo: 'Poništi',
+    which: 'Koje namirnice',
+    toBuy: (n) => `Za kupnju (${n})`,
+    usual: (n) => `Uobičajeno (${n})`,
+    nothingToBuy: 'Ništa za kupnju',
+    nothingToBuyText: 'Dodaj sastojke sa stranice recepta, prođi kroz uobičajeno ili upiši što treba.',
+    nothingUsual: 'Još nema ničega uobičajenog',
+    nothingUsualText:
+      'Dodaj ono što uvijek želiš imati kod kuće, na primjer mlijeko ili kavu. Ostaje ovdje i nakon kupnje, pa popis možeš proći prije svakog odlaska u trgovinu.',
+    done: 'Riješeno',
+    doneCount: (n) => `Riješeno (${n})`,
+    doneHint: 'Kupljeno ili već kod kuće. Ovo nestaje samo od sebe; makni kvačicu s onoga što još treba.',
+    amountProblem: 'Upiši broj, na primjer 2, 1,5 ili ½.',
+    addItem: 'Što treba dodati',
+    add: 'Dodaj',
+    usualAlready: 'Ovo je već među uobičajenim.',
+    toBuyAlready: (amounts) =>
+      `Ovo je već za kupnju${amounts && ` (${amounts})`}. Količina će se pribrojiti.`,
+    whereIs: (name) => `Gdje se u trgovini nalazi „${name}”?`,
+    toBuyMark: 'za kupnju',
+    addToBuy: (name) => `Dodaj za kupnju: ${name}`,
+    takeOffUsual: (name) => `Ukloni iz uobičajenog: ${name}`,
+    editItem: (name) => `Uredi: ${name}`,
+    section: 'Odjel u trgovini',
+    note: 'Bilješka',
+    noteExample: 'veliko pakiranje',
+    noteExampleHome: 'otvoreno, potrošiti uskoro',
+    usualCheck: 'Uobičajeno: ovo uvijek želimo imati',
+  },
+
+  household: {
+    whoShares: 'Tko dijeli ovaj popis',
+    yours: 'Tvoje kućanstvo',
+    add: 'Dodaj osobu',
+    share: (others) => `Ovaj popis dijelite ${LIST.format(['ti', ...others])}`,
+    shareText: () => 'Što god netko promijeni, vide svi.',
+    waiting: (email, more) => `Čeka se odgovor: ${email}${more > 0 ? ` i još ${more}` : ''}`,
+    waitingText: 'Popis ćete dijeliti čim pozivnica bude prihvaćena.',
+    alone: 'Ovaj popis vidiš samo ti',
+    aloneText: 'Kupujete zajedno? Dodaj svoje ukućane pa dijelite isti popis.',
+    members: 'Ukućani',
+    you: '(ti)',
+    leaveLabel: 'Napusti kućanstvo',
+    leave: 'Napusti',
+    leaveTitle: 'Napustiti kućanstvo?',
+    leaveText:
+      'Ti i ostali više nećete vidjeti recepte i preferencije jedni drugih. Tvoji recepti i kopije koje imaš ostaju tvoji. Namirnice ostaju ostalima, a ti i tvoj Claude krećete s praznim popisom.',
+    removeLabel: (name) => `Ukloni iz kućanstva: ${name}`,
+    removeTitle: (name) => `Ukloniti iz kućanstva: ${name}?`,
+    removeText: (name) =>
+      `${name} i vi ostali više nećete vidjeti recepte i preferencije jedni drugih. Svatko zadržava svoje recepte i spremljene kopije. Namirnice ostaju vama, a ${name} kreće s praznim popisom.`,
+    invitations: 'Otvorene pozivnice',
+    invitedBy: (name) => `Pozivnicu šalje ${name}, još nema odgovora`,
+    withdraw: 'Povuci',
+    withdrawLabel: (email) => `Povuci pozivnicu: ${email}`,
+    invitationsHint: 'Pozivnica se vidi nakon prijave u CEPI s ovom Google adresom.',
+    linksWaiting: (n) =>
+      `${n} ${croatianForm(n, 'pozivnica još nije iskorištena', 'pozivnice još nisu iskorištene', 'pozivnica još nije iskorišteno')}`,
+    linksWaitingText: 'Popis ćete dijeliti čim vam se netko pridruži.',
+    links: 'Neiskorištene pozivnice',
+    linkFrom: (name, made, until) => `Šalje ${name}, izrađeno ${shortDate(made)}, vrijedi do ${shortDate(until)}`,
+    linkName: 'Pozivnica',
+    cancelLink: 'Poništi',
+    cancelLinkLabel: (made) => `Poništi pozivnicu od ${shortDate(made)}`,
+    whatIsShared: 'Što dijele članovi kućanstva',
+    whatMembersSee: [
+      'Svi u kućanstvu vide recepte svih ostalih, i one nove, i mogu spremiti njihove kopije.',
+      'Svačiji Claude može čitati preferencije svih u kućanstvu: što vole i kako kuhaju.',
+      'Namirnice su zajedničke: svi ih mogu mijenjati, i sami i preko Claudea. Tko se pridruži, koristi zajednički popis, a dotadašnji vlastiti se briše. Tko ode, kreće s praznim.',
+      'Recepti i preferencije ostaju osobni: ostali ih čitaju, ali ih ne mogu mijenjati.',
+      'Samo ti možeš mijenjati svoje recepte i preferencije, a kućanstvo možeš napustiti kad god želiš.',
+    ],
+  },
+
+  addMember: {
+    title: 'Dodaj nekoga u svoje kućanstvo',
+    lead: 'Pošalji pozivnicu. Ona vodi u CEPI i u tvoje kućanstvo.',
+    share: 'Što ćete dijeliti',
+    shared: [
+      { what: 'Jedan popis namirnica:', text: 'svi dodaju i stavljaju kvačice.' },
+      { what: 'Tvoje recepte:', text: 'ostali ih čitaju i kopiraju, a mijenjaš ih samo ti.' },
+      { what: 'Tvoje preferencije:', text: 'čita ih i njihov Claude, da predloži jela za sve.' },
+    ],
+    replaces: 'Tko se pridruži, umjesto vlastitog popisa koristi tvoj.',
+    send: 'Pošalji ovu poveznicu',
+    forOne: 'Vrijedi za jednu osobu. Za svaku sljedeću izradi novu.',
+    message: 'Pridruži se mom kućanstvu u CEPI-ju:',
+  },
+
+  invite: {
+    title: 'Pozovi nekoga u CEPI',
+    text: (strong, link) => (
+      <>
+        U CEPI se ulazi uz pozivnicu. Jedna poveznica vrijedi za jednu osobu, koja dobiva vlastite recepte i namirnice.
+        Za zajedničko kućanstvo odaberi {strong('Dodaj osobu')} na stranici {link('Namirnice')}.
+      </>
+    ),
+    signedOut: 'Tvoja prijava je istekla. Prijavi se i pokušaj ponovno.',
+    message: 'Pridruži mi se u CEPI-ju:',
+    create: 'Izradi pozivnicu',
+    another: 'Izradi još jednu pozivnicu',
+    send: 'Pošalji poveznicu',
+    copyNow: 'Kopiraj je odmah jer je CEPI ne može ponovno prikazati. Vrijedi 7 dana i može se iskoristiti samo jednom.',
+    unused: 'Neiskorištene pozivnice',
+    unusedLabel: 'Neiskorištene pozivnice u CEPI',
+    madeOn: (date) => `Izrađeno ${shortDate(date)}`,
+    worksUntil: (date) => `Vrijedi do ${shortDate(date)}`,
+    cancel: 'Poništi',
+    cancelLabel: (date) => `Poništi pozivnicu od ${shortDate(date)}`,
+    page: 'Pozivnica',
+    loading: 'Učitavanje pozivnice…',
+    couldntLoad: (why) => `Pozivnica se ne može učitati. ${why}`,
+    gone: 'Ova poveznica ne vrijedi',
+    goneText: 'Pozivnica vrijedi za jednu osobu i traje 7 dana. Zatraži novu od osobe koja ti ju je poslala.',
+    someone: 'Netko tko koristi CEPI',
+    toCepi: (name) => `${name} te poziva u CEPI`,
+    toHousehold: (name) => `${name} te poziva u svoje kućanstvo u CEPI-ju`,
+    toTheirHousehold: (name) => `${name} te poziva u svoje kućanstvo`,
+    whatIsCepi: 'CEPI čuva tvoje recepte i pamti što uvijek kupuješ, a uz Claudea ti pomaže odlučiti što kuhati.',
+    whatIsAHousehold:
+      'U kućanstvu dijelite jedan popis namirnica i vidite recepte jedni drugih. Prije pridruživanja pitat ćemo te slažeš li se.',
+    seeFirst: 'Pogledaj što to znači, a zatim prihvati ili odbij.',
+    notForYou: {
+      own: { title: 'Ovo je tvoja pozivnica', text: 'Pošalji je osobi koju želiš pozvati. Za nju i dalje vrijedi.' },
+      member: { title: 'Već si u ovom kućanstvu', text: 'Pozivnica nije iskorištena pa vrijedi za nekog drugog.' },
+      has_access: { title: 'Već imaš pristup CEPI-ju', text: 'Pozivnica nije iskorištena pa vrijedi za nekog drugog.' },
+    },
+    goToGroceries: 'Na namirnice',
+  },
+
+  invitation: {
+    joined: (names) => `Sada dijelite kućanstvo: ${LIST.format(['ti', ...names])}.`,
+    seeGroceries: 'Pogledaj namirnice',
+    invites: (name) => <>{name} te poziva u kućanstvo.</>,
+    see: 'Pogledaj pozivnicu',
+    title: (name) => `${name} te poziva u kućanstvo`,
+    nameless: 'netko bez imena',
+    others: (names) => `U kućanstvu su i: ${LIST.format(names)}.`,
+    warning:
+      'Kad prihvatiš, tvoje se namirnice brišu i koristiš zajedničke. To se ne može poništiti. Ono što ti je uobičajeno dodaje se zajedničkom popisu. Tvoji recepti i preferencije ostaju.',
+    gone: 'Ova pozivnica više ne postoji.',
+    decline: 'Odbij',
+    accept: 'Prihvati',
+  },
+
+  settings: {
+    loading: 'Učitavanje postavki…',
+    couldntLoad: (why) => `Postavke se ne mogu učitati. ${why}`,
+    language: 'Language / Jezik',
+    languageHint: 'Na ovom je jeziku aplikacija, a Claude na njemu piše tvoje nove recepte. Postojeći recepti ostaju kakvi jesu.',
+    preferences: 'Preferencije',
+    preferencesHint:
+      'Što Claude pamti o tebi: što voliš i što ne jedeš, za koga kuhaš, kako kupuješ. Pročita to prije svakog prijedloga i dopuni kad to tražiš ili odobriš.',
+    preferencesOthers: 'Čita ih i Claude svih ostalih u kućanstvu, zato ovdje ne piši ništa privatno.',
+    preferencesExample:
+      '- Bez korijandera\n- Radnim danom večera za manje od 30 minuta\n- Nedjeljom kuhamo dvostruko, a ponedjeljkom jedemo ostatke',
+    saved: 'Spremljeno',
+    connect: 'Poveži Claudea',
+    connectText:
+      'Kad je CEPI povezan, Claude može spremati recepte koje dogovorite, pronalaziti ih i mijenjati, uzeti u obzir tvoje preferencije te čitati i mijenjati namirnice tvog kućanstva.',
+    address: 'Ovo je adresa CEPI-ja za Claudea:',
+    command: 'U Claude Codeu dodaj je ovom naredbom u terminalu:',
+    then: (code, strong) => (
+      <>
+        Zatim u Claude Codeu upiši {code('/mcp')}, odaberi {strong('cepi')} i prijavi se.
+      </>
+    ),
+    apps: 'Povezane aplikacije',
+    noApps: 'Nijedna aplikacija nije povezana.',
+    connectedOn: (connected, used) =>
+      `Povezano ${shortDate(connected)}, zadnji put korišteno ${DATE_TIME.format(new Date(used))}`,
+    disconnect: 'Prekini vezu',
+    disconnectLabel: (app) => `Prekini vezu: ${app}`,
+    disconnectTitle: (app) => `Prekinuti vezu: ${app}?`,
+    disconnectText: 'Aplikacija više neće moći koristiti tvoje recepte, preferencije i namirnice dok je ponovno ne povežeš.',
+    stillConnected: (app, why) => `${app} još uvijek ima pristup. ${why}`,
+    appsHint: 'Odjava iz CEPI-ja ne prekida vezu s njima.',
+  },
+
+  connect: {
+    page: 'Poveži aplikaciju',
+    nameless: 'Aplikacija bez imena',
+    couldntLoad: (why) => `Stranica se ne može učitati. ${why}`,
+    tooOld: 'Ovaj zahtjev više ne vrijedi',
+    tooOldText: 'Vrati se u aplikaciju iz koje dolaziš i ponovno pokreni povezivanje.',
+    allowed: (app) => `${app} ima dopuštenje`,
+    notConnected: 'Nije povezano',
+    sentBack: (link) => <>Vraćamo te u aplikaciju. Ako se ništa ne dogodi, {link('nastavi ovdje')}.</>,
+    question: (app) => `Dopustiti da „${app}” koristi tvoj CEPI?`,
+    ableTo: 'Aplikacija će moći:',
+    abilities: [
+      'čitati, dodavati i mijenjati tvoje recepte',
+      'čitati i mijenjati tvoje preferencije: što voliš i kako kuhaš',
+      'čitati i mijenjati namirnice tvog kućanstva',
+      'čitati recepte i preferencije svih u tvom kućanstvu',
+    ],
+    unable: 'Ne može brisati recepte. Vezu možeš prekinuti kad god želiš u Postavkama.',
+    account: 'Tvoj račun',
+    returnsTo: 'Nakon toga vraćaš se na',
+    thisComputer: '(aplikacija na ovom računalu)',
+    warning: (app, onThisComputer) =>
+      `Svaka se aplikacija može predstaviti kao „${app}”. Dopusti samo ako je upravo povezuješ${
+        onThisComputer ? ' na ovom računalu.' : ' i poznaješ ovu adresu.'
+      }`,
+    allow: 'Dopusti',
+  },
+
+  form: {
+    title: 'Uredi recept',
+    notYours: 'Među tvojim receptima nema recepta na ovoj adresi.',
+    name: 'Naziv',
+    description: 'Opis',
+    language: 'Jezik recepta',
+    servings: 'Porcije',
+    prep: 'Priprema (min)',
+    cook: 'Kuhanje (min)',
+    goodFor: 'Za koji obrok',
+    photo: 'Fotografija',
+    replacePhoto: 'Zamijeni fotografiju',
+    addPhoto: 'Dodaj fotografiju',
+    removePhoto: 'Ukloni fotografiju',
+    photoBeingMade: 'Fotografija se izrađuje. Pojavit će se na stranici recepta.',
+    saveAndGenerate: 'Spremi i izradi fotografiju',
+    addGroup: 'Dodaj skupinu',
+    noGroup: 'Sastojci bez skupine',
+    group: (heading) => (heading ? `Skupina: ${heading}` : 'Skupina'),
+    groupHeading: 'Naslov skupine',
+    groupExample: 'Za umak',
+    removeHeading: 'Ukloni naslov',
+    addIngredient: 'Dodaj sastojak',
+    ingredientLabel: (n) => `Sastojak ${n}`,
+    item: 'Namirnica',
+    extra: 'Dodatak',
+    extraExample: 'veliki, na kockice',
+    isOptional: 'Po želji',
+    ingredient: (n) => `sastojak ${n}`,
+    groupNamed: (heading) => (heading ? `skupina ${heading}` : 'ova skupina'),
+    moveUp: (what) => `Pomakni gore: ${what}`,
+    moveDown: (what) => `Pomakni dolje: ${what}`,
+    removeIt: (what) => `Ukloni: ${what}`,
+    step: { label: (n) => `${n}. korak`, one: (n) => `${n}. korak`, add: 'Dodaj korak' },
+    note: { label: (n) => `${n}. bilješka`, one: (n) => `${n}. bilješka`, add: 'Dodaj bilješku' },
+    nutrition: 'Nutritivne vrijednosti po porciji',
+    nutritionHint: 'Procjena: sve četiri vrijednosti ili nijedna.',
+    stillRight: 'Ove vrijednosti i dalje vrijede',
+    notSavedYet: 'Još nije spremljeno: neka polja treba ispraviti.',
+    notSavedSignedOut: 'Nije spremljeno: tvoja prijava je istekla. Sve što piše u poljima ostaje sačuvano.',
+    notSavedGone: 'Nije spremljeno: ovaj recept više ne postoji. Možda je izbrisan u drugoj kartici.',
+    notSaved: (why) => `Nije spremljeno. ${why}`,
+    photoNotSaved: (why) => `Recept je spremljen, ali promjena fotografije nije. ${why}`.trim(),
+    photoNotStarted: (why) => `Recept je spremljen, ali izrada fotografije nije započela. ${why}`,
+    signInAgain: (link) => <>{link('Ponovno se prijavi u drugoj kartici')}, a zatim se vrati ovamo i spremi.</>,
+  },
+  fieldProblems: {
+    missing: 'Ispuni ovo polje.',
+    tooLong: (max) => `Predugo: najveći broj znakova je ${max}.`,
+    wholeNumber: 'Upiši cijeli broj.',
+    number: 'Upiši broj, na primjer 200, 0,5, ½, 1 1/2 ili 2–3.',
+    atMost: (max) => `Najviše ${max}.`,
+    atLeast: (min) => `Najmanje ${min}.`,
+    amountMissing: 'Dodaj količinu ili ukloni jedinicu.',
+    notPositive: 'Mora biti više od 0.',
+    rangeReversed: 'Drugi broj mora biti veći od prvog.',
+    unitMissing: 'Odaberi jedinicu; za ono što se broji odaberi „kom”.',
+    emptyGroup: 'Dodaj sastojak ili ukloni naslov.',
+    noIngredients: 'Dodaj barem jedan sastojak.',
+    noSteps: 'Dodaj barem jedan korak.',
+    tooMany: (max) => `Previše: može ih biti najviše ${max}.`,
+    tooManyLines: (max) => `Previše sastojaka: može ih biti najviše ${max}.`,
+    recipeTooLong: 'Recept je predugačak. Skrati ga.',
+    badCharacter: 'Ovdje je znak koji se ne može spremiti. Upiši tekst ponovno.',
+    other: 'Ovo treba ispraviti.',
+  },
+}

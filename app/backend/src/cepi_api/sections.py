@@ -1,27 +1,15 @@
 """Which shop section an item is found in: a small table of common items; the rest is "other".
 
-A section that a household chose for an item comes before it (`groceries`). See
-docs/plans/shopping-list.md.
+Names are in English or Croatian (`sections_hr`), and don't say in which. A section that a household
+chose for an item comes before it (`groceries`). See docs/plans/shopping-list.md and languages.md.
 """
 
-from typing import Literal, get_args
+from typing import get_args
 
-Section = Literal[
-    "produce",
-    "meat and fish",
-    "dairy and eggs",
-    "bakery",
-    "pasta, rice and baking",
-    "tins and jars",
-    "oils, sauces and spices",
-    "snacks and sweets",
-    "drinks",
-    "frozen",
-    "household",
-    "personal care",
-    "baby and pets",
-    "other",
-]
+from cepi_api import sections_hr
+from cepi_api.language import Language
+from cepi_api.sections_hr import Section
+
 # In the order of a walk through the shop.
 SECTIONS: tuple[Section, ...] = get_args(Section)
 
@@ -46,8 +34,8 @@ _ITEMS: dict[Section, str] = {
         chicken wing, chop, chorizo, clam, cod, crab, duck, fillet, fish, fish fillet, ground beef,
         ground meat, ground pork, hake, ham, lamb, mackerel, meat, meatball, mince, minced meat,
         mussel, octopus, pancetta, pork, prawn, prosciutto, rib, salami, salmon, sausage, scallop,
-        sea bass, sea bream, seafood, shrimp, sirloin, squid, steak, tenderloin, trout, tuna steak,
-        turkey, turkey breast, veal
+        sea bass, sea bream, seafood, shrimp, sirloin, sole, squid, steak, tenderloin, trout, tuna
+        steak, turkey, turkey breast, veal
     """,
     "dairy and eggs": """
         butter, buttermilk, cheddar, cheese, cooking cream, cottage cheese, cream, cream cheese,
@@ -60,8 +48,8 @@ _ITEMS: dict[Section, str] = {
         naan, pita, pita bread, roll, sourdough, toast, tortilla, wrap
     """,
     "pasta, rice and baking": """
-        baking powder, baking soda, barley, breadcrumb, brown sugar, buckwheat, bulgur, cocoa,
-        cocoa powder, cornflour, cornmeal, cornstarch, couscous, dry yeast, farfalle, farro, flour,
+        baking powder, baking soda, barley, breadcrumb, brown sugar, buckwheat, bulgur, cocoa, cocoa
+        powder, cornflour, cornmeal, cornstarch, couscous, dry yeast, farfalle, farro, flour,
         fusilli, gelatin, gnocchi, granola, icing sugar, lasagne sheet, lasagna sheet, lentil,
         linguine, macaroni, millet, muesli, noodle, oat, orzo, panko, pasta, penne, polenta,
         powdered sugar, puff pastry, quinoa, rice, rigatoni, rolled oat, semolina, spaghetti,
@@ -156,12 +144,28 @@ def _look_up(name: str) -> Section | None:
     return None
 
 
-def section_of(name: str) -> Section:
-    """Where most shops have it, as far as the table knows."""
-    if name in _EXCEPTIONS:
-        return _EXCEPTIONS[name]
-    if whole := _look_up(name):
-        return whole
+# What alone is something else in Croatian than in English. Any other name says enough by itself:
+# "crvena paprika" is a vegetable and "mljevena paprika" the spice, whoever reads it.
+_IN_CROATIAN: dict[str, Section] = {"paprika": "produce"}
+
+
+def section_of(name: str, language: Language) -> Section:
+    """Where most shops have it, as far as the tables know. `language` is that of whoever asks: a
+    name doesn't say its own."""
+    if language == "hr" and name in _IN_CROATIAN:
+        return _IN_CROATIAN[name]
+    # A whole name says more than a part of one, in either language.
+    return (
+        _EXCEPTIONS.get(name)
+        or _look_up(name)
+        or sections_hr.surely(name)
+        or _by_parts(name)
+        or sections_hr.by_parts(name)
+        or "other"
+    )
+
+
+def _by_parts(name: str) -> Section | None:
     words = name.split()
     # "ground beef patty" is meat all the same.
     endings = [found for n in range(1, len(words)) if (found := _look_up(" ".join(words[n:])))]
@@ -169,4 +173,4 @@ def section_of(name: str) -> Section:
     beginning = _BEGINNINGS.get(words[0]) if len(words) > 1 else None
     if beginning and not (words[0] == "ground" and ending == "meat and fish"):
         return beginning
-    return ending or "other"
+    return ending

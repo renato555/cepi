@@ -1,26 +1,32 @@
 // Calls to the CEPI API. Same origin: in development Vite proxies /api to the backend, and the
 // session cookie (HttpOnly) rides along on its own.
 
+import { currentLanguage, type Language } from './language'
+
 export type User = {
   id: string
   email: string
   name: string | null
   picture_url: string | null
+  language: Language
 }
 
 export const SIGN_IN_URL = '/api/auth/google/login'
 
-/** The sign-in that comes back to the page that is open now. */
+/** The sign-in that comes back to the page that is open now. A new account gets the language the page is in. */
 export function signInUrl(): string {
+  const params = new URLSearchParams()
   const page = window.location.pathname + window.location.search
-  return page === '/' ? SIGN_IN_URL : `${SIGN_IN_URL}?${new URLSearchParams({ next: page })}`
+  if (page !== '/') params.set('next', page)
+  if (currentLanguage() !== 'en') params.set('language', currentLanguage())
+  return params.size > 0 ? `${SIGN_IN_URL}?${params}` : SIGN_IN_URL
 }
 
 /** The signed-in user, or null when nobody is signed in. Throws if the API can't be reached. */
 export async function fetchMe(): Promise<User | null> {
-  const response = await fetch('/api/me')
+  const response = await reach('/api/me')
   if (response.status === 401) return null
-  if (!response.ok) throw new Error(`API answered ${response.status}`)
+  if (!response.ok) throw new ApiError(response.status)
   return (await response.json()) as User
 }
 
@@ -36,19 +42,18 @@ export type RecipeNutrition = Nutrition & {
   outdated: boolean
 }
 
-/** What every card of a recipe says. Times read like "1 hr 15 min". */
+/** What every card of a recipe says. */
 export type PublicCard = {
   /** The last part of its page's address (`recipePage`). */
   address: string
+  /** The one it is written in. */
+  language: Language
   title: string
   /** Empty when the recipe has none. */
   description: string
   servings: number
   prep_minutes: number
   cook_minutes: number
-  prep_time: string
-  cook_time: string
-  total_time: string
   /** The meals it suits, in the order of a day; empty when nobody said. */
   meals: MealLabel[]
   /** Same-origin URL of the photo, or null when the recipe has none. */
@@ -67,6 +72,8 @@ export type RecipeCard = PublicCard & {
 
 export const recipePage = (address: string) => `/recipes/${encodeURIComponent(address)}`
 
+// The errors don't have texts to show: `describeProblem` writes those, in the language the app is in.
+
 /** Thrown when the API says nobody is signed in (e.g. the session expired in another tab). */
 export class SignedOutError extends Error {
   constructor() {
@@ -74,11 +81,38 @@ export class SignedOutError extends Error {
   }
 }
 
+/** Thrown when the API answers with something it shouldn't. */
+export class ApiError extends Error {
+  status: number
+  constructor(status: number) {
+    super(`API answered ${status}`)
+    this.status = status
+  }
+}
+
+/** Thrown when there is no answer from CEPI, or none that is its own: the request can be sent again later. */
+export class UnreachableError extends Error {
+  /** Null without any answer. */
+  status: number | null
+  constructor(status: number | null = null) {
+    super(status === null ? 'No answer' : `API answered ${status}`)
+    this.status = status
+  }
+}
+
+async function reach(url: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await (init ? fetch(url, init) : fetch(url))
+  } catch {
+    throw new UnreachableError()
+  }
+}
+
 async function load<T>(url: string): Promise<T> {
-  const response = await fetch(url)
+  const response = await reach(url)
   if (response.status === 401) throw new SignedOutError()
   if (response.status === 404) throw new NotFoundError()
-  if (!response.ok) throw new Error(`API answered ${response.status}`)
+  if (!response.ok) throw new ApiError(response.status)
   return (await response.json()) as T
 }
 
@@ -104,8 +138,8 @@ export type IngredientGroup = { group: string; items: IngredientLine[] }
 export type PhotoGeneration = {
   /** `failed`: the last try failed. */
   state: 'none' | 'running' | 'failed'
-  /** Why the last try failed, for the user. */
-  problem: string | null
+  /** Why the last try failed. */
+  problem: 'refused' | 'unavailable' | 'failed' | 'interrupted' | null
   /** How many the user can still generate this month. */
   left: number
   per_month: number
@@ -115,15 +149,14 @@ export type PhotoGeneration = {
 
 /** What a recipe says, in full. */
 export type RecipeInFull = {
+  /** The one it is written in. */
+  language: Language
   title: string
   /** Empty when the recipe has none. */
   description: string
   servings: number
   prep_minutes: number
   cook_minutes: number
-  /** The minutes to read: "1 hr 15 min". */
-  prep_time: string
-  cook_time: string
   /** Plain lines and groups, in the recipe's order. */
   ingredients: (IngredientLine | IngredientGroup)[]
   instructions: string[]
@@ -169,6 +202,7 @@ type NewLine = Omit<IngredientLine, 'amount'> & { amount?: Typed }
 
 /** A recipe to save, as the form has it. The API checks it. */
 export type RecipeContent = {
+  language: Language
   title: string
   description: string
   servings: Typed
@@ -196,22 +230,28 @@ export type Problem = { loc: (string | number)[]; type: string; msg: string; ctx
 export class InvalidFormError extends Error {
   problems: Problem[]
   constructor(problems: Problem[]) {
-    super('Some of what you typed needs another look.')
+    super('Invalid')
     this.problems = problems
   }
 }
 
-/**
- * Thrown when the API refuses a photo, an email address, or a change to the groceries;
- * the message is for the user.
- */
-export class RefusedError extends Error {}
+/** What the API says when it doesn't do something. */
+type Refusal = { code: string; values: Record<string, unknown> }
 
-/** Thrown when there is no answer from CEPI, or none that is its own: the request can be sent again later. */
-export class UnreachableError extends Error {}
+/** Thrown when the API refuses a photo, making one, an email address, or a change to the groceries. */
+export class RefusedError extends Error {
+  /** Why: a key of `refusals` in the texts. */
+  code: string
+  values: Record<string, unknown>
+  constructor({ code, values }: Refusal) {
+    super(code)
+    this.code = code
+    this.values = values
+  }
+}
 
-/** Thrown when the API doesn't start a generation; the message is for the user. */
-export class GenerationRefusedError extends Error {}
+const isRefusal = (detail: unknown): detail is Refusal =>
+  typeof detail === 'object' && detail !== null && 'code' in detail && 'values' in detail
 
 async function send(
   method: string,
@@ -228,26 +268,20 @@ async function send(
   } else if (body) {
     init.body = body.file
   }
-  let response: Response
-  try {
-    response = await fetch(url, init)
-  } catch {
-    throw new UnreachableError("CEPI can't be reached. Check your connection and try again.")
-  }
+  const response = await reach(url, init)
   if (response.status === 401) throw new SignedOutError()
   if (response.status === 404) throw new NotFoundError()
   if (response.status === 422) {
-    const { detail } = (await response.json()) as { detail: Problem[] | string }
-    if (typeof detail === 'string') throw new RefusedError(detail)
+    const { detail } = (await response.json()) as { detail: Problem[] | Refusal }
+    if (isRefusal(detail)) throw new RefusedError(detail)
     throw new InvalidFormError(detail.map((problem) => ({ ...problem, loc: problem.loc.slice(1) })))
   }
   if (response.status === 409 || response.status === 429 || response.status === 503) {
     const answer = (await response.json().catch(() => null)) as { detail?: unknown } | null
-    if (typeof answer?.detail === 'string') throw new GenerationRefusedError(answer.detail)
+    if (isRefusal(answer?.detail)) throw new RefusedError(answer.detail)
   }
-  if (response.status >= 500)
-    throw new UnreachableError(`Something went wrong (the API answered ${response.status}). Try again.`)
-  if (!response.ok) throw new Error(`Something went wrong (the API answered ${response.status}). Try again.`)
+  if (response.status >= 500) throw new UnreachableError(response.status)
+  if (!response.ok) throw new ApiError(response.status)
   return response
 }
 
@@ -277,11 +311,7 @@ export async function generatePhoto(id: string, wish: string): Promise<RecipeDet
 }
 
 /** The item names in the user's recipes, to suggest while typing. */
-export async function fetchIngredientItems(): Promise<string[]> {
-  const response = await fetch('/api/ingredient-items')
-  if (!response.ok) throw new Error(`API answered ${response.status}`)
-  return (await response.json()) as string[]
-}
+export const fetchIngredientItems = () => load<string[]>('/api/ingredient-items')
 
 // --- sharing --------------------------------------------------------------------------------------
 
@@ -557,6 +587,11 @@ export const fetchGrocerySuggestions = () => load<SuggestedItem[]>('/api/groceri
 /** What `text` in the preferences may have at most (the backend's `PreferencesText`). */
 export const MAX_PREFERENCES = 20_000
 
+/** The app's for this account, and what Claude writes recipes in. */
+export async function saveLanguage(language: Language): Promise<void> {
+  await send('PUT', '/api/me/language', { json: { language } })
+}
+
 /** The user's preferences, as markdown; empty at first. */
 export async function fetchPreferences(): Promise<string> {
   return ((await (await send('GET', '/api/preferences')).json()) as { text: string }).text
@@ -582,7 +617,7 @@ export async function disconnectApp(id: string): Promise<void> {
 
 /** An app that asks to be connected. */
 export type AskingApp = {
-  /** What it calls itself; nobody checks that. */
+  /** What it calls itself; nobody checks that. Empty when it didn't say. */
   name: string
   /** The site the browser goes back to. */
   return_host: string
@@ -601,21 +636,6 @@ export async function answerApp(request: string, allow: boolean): Promise<string
 }
 
 export async function signOut(): Promise<void> {
-  const response = await fetch('/api/auth/logout', { method: 'POST' })
-  if (!response.ok) throw new Error(`Sign-out failed (${response.status})`)
-}
-
-// Codes the backend puts in /?auth_error=… when it refuses a sign-in.
-const AUTH_ERRORS: Record<string, string> = {
-  not_invited: 'CEPI is by invitation, and this Google account has none yet. Ask someone who uses CEPI for a link.',
-  unverified: "This Google account's email address isn't verified, so CEPI can't sign you in.",
-  state: 'That sign-in expired or was started in another window. Please try again.',
-  cancelled: 'Sign-in was cancelled.',
-  google: "Signing in with Google didn't work. Please try again.",
-  not_configured: "Google sign-in isn't set up in this environment yet.",
-  conflict: 'This email address already belongs to another CEPI account.',
-}
-
-export function authErrorMessage(code: string): string {
-  return AUTH_ERRORS[code] ?? 'Sign-in failed. Please try again.'
+  const response = await reach('/api/auth/logout', { method: 'POST' })
+  if (!response.ok) throw new ApiError(response.status)
 }

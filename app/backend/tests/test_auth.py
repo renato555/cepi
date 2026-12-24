@@ -33,19 +33,19 @@ def count(model: type) -> int:
         return s.scalar(select(func.count()).select_from(model)) or 0
 
 
-def start_login(client: TestClient) -> dict[str, str]:
+def start_login(client: TestClient, address: str = "") -> dict[str, str]:
     """Follow /login to the Google redirect; return its query parameters."""
-    response = client.get("/api/auth/google/login")
+    response = client.get(f"/api/auth/google/login{address}")
     assert response.status_code == 303
     location = response.headers["location"]
     assert location.startswith(AUTHORIZATION_ENDPOINT + "?")
     return {k: v[0] for k, v in parse_qs(urlsplit(location).query).items()}
 
 
-def sign_in(client: TestClient, google: FakeGoogle, identity: GoogleIdentity = ANA):
+def sign_in(client: TestClient, google: FakeGoogle, identity: GoogleIdentity = ANA, address=""):
     """The whole round trip; returns the callback's response."""
     google.identity = identity
-    params = start_login(client)
+    params = start_login(client, address)
     return client.get(
         "/api/auth/google/callback", params={"code": "auth-code", "state": params["state"]}
     )
@@ -113,7 +113,29 @@ def test_first_sign_in_creates_the_user_and_a_session(client: TestClient, google
         "email": ANA.email,
         "name": ANA.name,
         "picture_url": ANA.picture,
+        "language": "en",
     }
+
+
+@pytest.mark.parametrize(
+    ("asked", "language"), [("?language=hr", "hr"), ("?language=en", "en"), ("?language=de", "en")]
+)
+def test_a_new_account_gets_the_language_the_visitor_saw(client, google, asked, language) -> None:
+    sign_in(client, google, address=asked)
+    assert client.get("/api/me").json()["language"] == language
+
+
+def test_an_account_keeps_its_language_until_the_person_changes_it(client, google) -> None:
+    sign_in(client, google, address="?language=hr")
+    changed = client.put("/api/me/language", json={"language": "en"})
+    assert (changed.status_code, changed.json()["language"]) == (200, "en")
+    assert client.put("/api/me/language", json={"language": "de"}).status_code == 422
+
+    other_browser = TestClient(app, follow_redirects=False)
+    sign_in(other_browser, google, address="?language=hr")
+    assert other_browser.get("/api/me").json()["language"] == "en"
+    signed_out = TestClient(app).put("/api/me/language", json={"language": "hr"})
+    assert signed_out.status_code == 401
 
 
 def test_next_sign_in_finds_the_same_user_and_updates_it(client: TestClient, google) -> None:

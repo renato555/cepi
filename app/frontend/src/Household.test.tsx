@@ -3,19 +3,17 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
 import type { Household, Invitation, RecipeCard, RecipeDetail, User } from './api'
 
-const ben: User = { id: 'ben', email: 'ben@example.com', name: 'Ben', picture_url: null }
+const ben: User = { id: 'ben', email: 'ben@example.com', name: 'Ben', picture_url: null, language: 'en' }
 
 const recipe = (id: string, title: string, mine: boolean): RecipeDetail & RecipeCard => ({
   id,
   address: `${title.toLowerCase()}-k3v9x2`,
+  language: 'en',
   title,
   description: '',
   servings: 2,
   prep_minutes: 10,
   cook_minutes: 20,
-  prep_time: '10 min',
-  cook_time: '20 min',
-  total_time: '30 min',
   ingredients: [{ item: 'bean', amount: 200, unit: 'g', optional: false }],
   instructions: ['Cook it.'],
   image_url: null,
@@ -167,10 +165,10 @@ test('an invitation that was withdrawn, or that has to wait, says so', async () 
   fireEvent.click(screen.getByRole('button', { name: 'Accept' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('This invitation is no longer there.')
 
-  const detail = 'You are in a household with others. Leave it first, on the Groceries page, to accept this.'
+  const detail = { code: 'in_household_with_others', values: {} }
   vi.stubGlobal('fetch', async () => Response.json({ detail }, { status: 422 }))
   fireEvent.click(screen.getByRole('button', { name: 'Accept' }))
-  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(detail))
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Leave it first, on the Groceries page'))
 })
 
 // --- Settings -------------------------------------------------------------------------------------
@@ -259,7 +257,7 @@ test('the panel says who shares the list', async () => {
   expect(shown.getByText('What one of you changes, the other sees.')).toBeInTheDocument()
   expect(circles()).toEqual(['B', picture_url, 'C'])
 
-  const more = ['Cleo', 'Dora', 'Eva'].map((name) => ({ id: name, name, me: false, picture_url: null }))
+  const more = ['Cleo', 'Dora', 'Eva'].map((name) => ({ id: name, name, me: false, picture_url: null, language: 'en' }))
   await changesTo({ ...TOGETHER, members: [ME, ANA, ...more] }, 'You, Ana, Cleo, Dora and Eva share this list')
   expect(shown.getByText('What one of you changes, the others see.')).toBeInTheDocument()
   expect(circles()).toEqual(['B', 'A', 'C', '+2'])
@@ -429,7 +427,7 @@ test('someone alone reads what a household shares, and has nothing to leave', as
 })
 
 test('removing a member asks first and says what it means, and so does leaving', async () => {
-  const cleo = { id: 'cleo', name: 'Cleo', me: false, picture_url: null }
+  const cleo = { id: 'cleo', name: 'Cleo', me: false, picture_url: null, language: 'en' }
   const fetchMock = await openGroceries({
     'GET /api/household': { ...TOGETHER, members: [ME, ANA, cleo] },
     'DELETE /api/household/members/cleo': TOGETHER,

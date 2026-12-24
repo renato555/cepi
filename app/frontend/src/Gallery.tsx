@@ -4,12 +4,14 @@ import { fetchRecipes, recipePage, SignedOutError, type RecipeCard } from './api
 import { InvitationNotice } from './Invitations'
 import PublicRecipes from './PublicRecipes'
 import PublicSample from './PublicSample'
+import { describeProblem } from './problems'
 import { withSwitch } from './recipe-filters'
 import RecipeGrid from './RecipeGrid'
+import { useTexts } from './texts'
 
 type Load =
   | { kind: 'loading' }
-  | { kind: 'error'; message: string }
+  | { kind: 'error'; error: unknown }
   | { kind: 'loaded'; recipes: RecipeCard[] }
 
 /** Whose recipes the page shows. In the address, so that Back finds them again; without either, the household's. */
@@ -23,6 +25,7 @@ type Props = {
 
 /** `/recipes`: the recipes of the user's household, their own included, or the public ones, as a card grid. */
 export default function Gallery({ onSignedOut }: Props) {
+  const t = useTexts()
   const [params, setParams] = useSearchParams()
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
   // One more to load the list again.
@@ -35,7 +38,7 @@ export default function Gallery({ onSignedOut }: Props) {
       .catch((error: unknown) => {
         if (!current) return
         if (error instanceof SignedOutError) onSignedOut()
-        else setLoad({ kind: 'error', message: String(error) })
+        else setLoad({ kind: 'error', error })
       })
     return () => {
       current = false
@@ -48,35 +51,32 @@ export default function Gallery({ onSignedOut }: Props) {
   const showing = params.has(PUBLIC) ? PUBLIC : !shared || params.has(MINE) ? MINE : null
   const listed = showing === MINE ? recipes.filter((recipe) => recipe.mine) : recipes
   const choices = [
-    ...(shared ? [{ name: 'Household', key: null }] : []),
-    { name: 'Mine', key: MINE },
-    { name: 'Public', key: PUBLIC },
+    ...(shared ? [{ name: t.gallery.household, key: null }] : []),
+    { name: t.gallery.mine, key: MINE },
+    { name: t.gallery.public, key: PUBLIC },
   ]
   const show = (key: string | null) =>
     setParams(withSwitch(withSwitch(params, MINE, shared && key === MINE), PUBLIC, key === PUBLIC), { replace: true })
 
   function own() {
-    if (load.kind === 'loading') return <p className="status">Loading the recipes…</p>
-    if (load.kind === 'error') return <p role="alert">Couldn't load the recipes: {load.message}</p>
+    if (load.kind === 'loading') return <p className="status">{t.loadingRecipes}</p>
+    if (load.kind === 'error') return <p role="alert">{t.couldntLoadRecipes(describeProblem(t, load.error))}</p>
     if (listed.length > 0) return <RecipeGrid recipes={listed} pageOf={recipePage} />
     if (recipes.length > 0) {
       return (
         <section className="empty">
-          <h2>No recipes of your own yet</h2>
-          <p>Recipes you save with Claude show up here, and so do your copies of other recipes.</p>
+          <h2>{t.gallery.noneOfYourOwn}</h2>
+          <p>{t.gallery.noneOfYourOwnText}</p>
         </section>
       )
     }
     return (
       <>
         <section className="empty">
-          <h2>No recipes yet</h2>
-          <p>
-            Recipes come in through Claude. <Link to="/settings">Connect Claude</Link>, agree on a dish with it and say
-            “save it”: the recipe shows up here.
-          </p>
+          <h2>{t.gallery.none}</h2>
+          <p>{t.gallery.noneText((text) => <Link to="/settings">{text}</Link>)}</p>
         </section>
-        <PublicSample title="Or start with one of these" />
+        <PublicSample title={t.gallery.sample} />
       </>
     )
   }
@@ -85,16 +85,16 @@ export default function Gallery({ onSignedOut }: Props) {
     <main className="page gallery">
       <InvitationNotice onJoined={() => setRound((n) => n + 1)} onSignedOut={onSignedOut} />
       <div className="gallery-head">
-        <h1>Recipes</h1>
+        <h1>{t.recipes}</h1>
         {/* Until the list is there, nobody knows whether a household is among the choices. */}
         <div
           className="filter"
           role="group"
-          aria-label="Whose recipes"
+          aria-label={t.gallery.whose}
           style={{ visibility: load.kind === 'loading' ? 'hidden' : undefined }}
         >
           {choices.map(({ name, key }) => (
-            <button key={name} type="button" aria-pressed={showing === key} onClick={() => show(key)}>
+            <button key={key} type="button" aria-pressed={showing === key} onClick={() => show(key)}>
               {name}
             </button>
           ))}

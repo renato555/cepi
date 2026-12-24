@@ -9,6 +9,7 @@ const ana: User = {
   email: 'ana@example.com',
   name: 'Ana Kovač',
   picture_url: null,
+  language: 'en',
 }
 
 const CLAUDE_CODE: AskingApp = { name: 'Claude Code', return_host: 'localhost', on_this_computer: true }

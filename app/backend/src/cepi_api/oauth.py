@@ -276,7 +276,7 @@ class OAuthProvider:
 
         # What the app is told it got. Every client is public: a secret handed to whoever asks
         # proves nothing, PKCE is what protects the code.
-        client.client_name = name[:MAX_NAME] or "An app without a name"
+        client.client_name = name[:MAX_NAME]
         client.token_endpoint_auth_method = "none"
         client.client_secret = None
         client.client_secret_expires_at = None

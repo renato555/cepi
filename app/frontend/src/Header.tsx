@@ -4,15 +4,17 @@ import Avatar from './Avatar'
 import Brand from './Brand'
 import Icon, { type IconName } from './Icon'
 import Menu from './Menu'
+import { useTexts } from './texts'
 
-const PAGES: { to: string; name: string; icon: IconName }[] = [
-  { to: '/recipes', name: 'Recipes', icon: 'recipes' },
-  { to: '/groceries', name: 'Groceries', icon: 'groceries' },
+const PAGES: { to: string; name: 'recipes' | 'groceriesPage'; icon: IconName }[] = [
+  { to: '/recipes', name: 'recipes', icon: 'recipes' },
+  { to: '/groceries', name: 'groceriesPage', icon: 'groceries' },
 ]
 
 type Props = { user: User; onSignOut: () => void }
 
 export default function Header({ user, onSignOut }: Props) {
+  const t = useTexts()
   const displayName = user.name || user.email
   return (
     <header className="site-header">
@@ -20,19 +22,19 @@ export default function Header({ user, onSignOut }: Props) {
         <Brand />
       </Link>
       {/* On a phone these are at the bottom, under the thumb (CSS). */}
-      <nav className="site-nav" aria-label="Pages">
+      <nav className="site-nav" aria-label={t.pages}>
         {PAGES.map(({ to, name, icon }) => (
           <NavLink key={to} to={to}>
             <Icon name={icon} />
-            <span>{name}</span>
+            <span>{t[name]}</span>
           </NavLink>
         ))}
       </nav>
       <Menu
         className="account"
         items={[
-          { label: 'Settings', icon: 'settings', to: '/settings' },
-          { label: 'Sign out', icon: 'leave', onSelect: onSignOut },
+          { label: t.settingsPage, icon: 'settings', to: '/settings' },
+          { label: t.signOut, icon: 'leave', onSelect: onSignOut },
         ]}
         heading={user.name && <p className="menu-heading">{user.email}</p>}
       >

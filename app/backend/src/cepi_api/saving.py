@@ -23,6 +23,7 @@ from cepi_api.ingredients import (
     NewIngredientGroup,
     Storable,
 )
+from cepi_api.language import Language
 from cepi_api.meals import SuitedMeals
 from cepi_api.models import Recipe, RecipeImage, RecipeIngredient
 from cepi_api.nutrition import NUTRIENTS, Nutrition, values_of, write_values
@@ -80,9 +81,14 @@ class RecipeContent(BaseModel):
 
     model_config = WRITE_CONFIG
 
+    language: Language = Field(
+        description="The language the whole recipe is written in, from its title to its notes, "
+        "item names and group headings included: 'en' for English, 'hr' for Croatian.",
+    )
     title: Title = Field(
-        description="The full name of the dish, in title case. Be specific: prefer 'Spaghetti "
-        "alla Carbonara' over 'Pasta'.",
+        description="The full name of the dish: in English in title case, in Croatian with only "
+        "the first word and names capitalised. Be specific: prefer 'Spaghetti alla Carbonara' over "
+        "'Pasta'.",
     )
     description: Description = Field(
         default="",
@@ -173,6 +179,10 @@ class RecipePatch(BaseModel):
 
     model_config = WRITE_CONFIG
 
+    language: Language | None = Field(
+        default=None,
+        description="Only to correct it, or together with every text in the other language.",
+    )
     title: Title | None = None
     description: Description | None = None
     servings: Servings | None = Field(
@@ -244,6 +254,7 @@ def lock_recipe(db: Session, owner_id: uuid.UUID, recipe_id: uuid.UUID) -> Recip
 
 
 _PLAIN_FIELDS = (
+    "language",
     "title",
     "description",
     "servings",
@@ -339,6 +350,7 @@ def copy_recipe(db: Session, owner_id: uuid.UUID, source: Recipe) -> Recipe:
     that they may read it. The two have nothing to do with each other afterwards."""
     copy = Recipe(
         owner_id=owner_id,
+        language=source.language,
         title=source.title,
         description=source.description,
         servings=source.servings,

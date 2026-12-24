@@ -5,7 +5,7 @@ import uuid
 
 import pytest
 from fastapi.testclient import TestClient
-from helpers import image_file, make_recipe, signed_in_client
+from helpers import image_file, make_recipe, refusal, signed_in_client
 from PIL import Image
 from sqlalchemy import func, select
 
@@ -17,6 +17,7 @@ from cepi_api.photos import PhotosBusy
 from cepi_api.saving import RecipeChange
 
 STEW = {
+    "language": "en",
     "title": "Bean Stew",
     "description": "Thick and smoky.",
     "servings": 4,
@@ -43,6 +44,7 @@ STEW = {
     "notes": ["Better the next day."],
 }
 SMALLEST = {
+    "language": "en",
     "title": "Toast",
     "servings": 1,
     "prep_minutes": 0,
@@ -68,7 +70,6 @@ def test_a_created_recipe_reads_back_as_written(ana: User) -> None:
     assert response.status_code == 201
     created = response.json()
     assert created["address"].startswith("bean-stew-")
-    assert (created["prep_time"], created["cook_time"]) == ("15 min", "1 hr 15 min")
     assert created["image_url"] is None
     assert {key: created[key] for key in STEW} == STEW
     assert client.get(f"/api/recipes/{created['address']}").json() == created
@@ -102,6 +103,7 @@ def test_every_problem_is_reported_with_its_place(ana: User) -> None:
     assert response.status_code == 422
     assert {(*e["loc"][1:], e["type"]) for e in response.json()["detail"]} == {
         ("title", "string_too_short"),
+        ("language", "missing"),
         ("servings", "int_type"),
         ("prep_minutes", "greater_than_equal"),
         ("cook_minutes", "missing"),
@@ -299,11 +301,11 @@ def test_a_refused_photo_keeps_the_old_one(ana: User, monkeypatch: pytest.Monkey
 
     response = client.put(url, content=b"not an image")
     assert response.status_code == 422
-    assert response.json() == {"detail": "This file isn't a JPEG, PNG or WebP image."}
+    assert response.json() == refusal("photo_wrong_type")
 
     too_big = client.put(url, content=b"\xff" * (20 * 1024 * 1024 + 1))
     assert too_big.status_code == 422
-    assert "20 MB" in too_big.json()["detail"]
+    assert too_big.json() == refusal("photo_too_large", max_mb=20)
     assert client.get(url).content == b"photo"
 
 
@@ -315,12 +317,15 @@ def test_a_photo_sent_while_others_take_too_long_can_be_sent_again(
     url = f"/api/recipes/{recipe.id}/image"
 
     def busy(_upload) -> bytes:
-        raise PhotosBusy("Busy.")
+        raise PhotosBusy("photos_busy", "Busy.")
 
     with monkeypatch.context() as patch:
         patch.setattr(saving, "prepare_photo", busy)
         response = client.put(url, content=image_file())
-    assert (response.status_code, response.json()) == (503, {"detail": "Busy."})
+    assert (response.status_code, response.json()) == (
+        503,
+        {"detail": {"code": "photos_busy", "values": {}}},
+    )
     assert client.put(url, content=image_file()).status_code == 204
 
 

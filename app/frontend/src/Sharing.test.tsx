@@ -4,16 +4,15 @@ import App from './App'
 import type { RecipeCard, RecipeDetail, RecipeInFull, Sharing, User } from './api'
 import { choose, openMenu } from './test-menu'
 
-const ben: User = { id: 'ben', email: 'ben@example.com', name: 'Ben', picture_url: null }
+const ben: User = { id: 'ben', email: 'ben@example.com', name: 'Ben', picture_url: null, language: 'en' }
 
 const STEW = {
+  language: 'en',
   title: 'Stew',
   description: 'Thick and smoky.',
   servings: 2,
   prep_minutes: 10,
   cook_minutes: 20,
-  prep_time: '10 min',
-  cook_time: '20 min',
   ingredients: [{ item: 'beans', amount: 200, unit: 'g', optional: false }],
   instructions: ['Cook it.'],
   image_url: null,
@@ -37,7 +36,7 @@ const OWN: RecipeDetail = {
   owner_name: 'Ben',
   photo_generation: null,
 }
-const CARD: RecipeCard = { ...ANAS, total_time: '30 min' }
+const CARD: RecipeCard = { ...ANAS }
 
 const LINK = 'http://localhost:3000/shared/the-token'
 const NO_SHARING: Sharing = { link: null, public: null }

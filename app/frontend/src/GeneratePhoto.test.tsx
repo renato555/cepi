@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import RecipeDetail from './RecipeDetail'
 import type { PhotoGeneration, RecipeDetail as Recipe } from './api'
+import { TEXTS } from './texts'
 
 const OFFER: PhotoGeneration = { state: 'none', problem: null, left: 12, per_month: 30, new_on: '2027-01-01' }
 const PHOTO = '/api/recipes/00000000-0000-4000-8000-000000000001/image?v=1'
@@ -13,13 +14,12 @@ function soup(changes: Partial<PhotoGeneration> | null, image_url: string | null
     address: 'soup-k3v9x2',
     mine: true,
     owner_name: 'Ana',
+    language: 'en',
     title: 'Soup',
     description: '',
     servings: 2,
     prep_minutes: 10,
     cook_minutes: 20,
-    prep_time: '10 min',
-    cook_time: '20 min',
     ingredients: [{ item: 'lentil', amount: 200, unit: 'g', optional: false }],
     instructions: ['Simmer.'],
     image_url,
@@ -29,7 +29,8 @@ function soup(changes: Partial<PhotoGeneration> | null, image_url: string | null
   }
 }
 
-const refused = (status: number, detail: string) => () => Response.json({ detail }, { status })
+const refused = (status: number, code: string, values = {}) => () =>
+  Response.json({ detail: { code, values } }, { status })
 
 /** Answers the requests in turn; the last answer stays. Returns what was posted. */
 function serve(...answers: (Recipe | (() => Response | Promise<Response>))[]) {
@@ -121,11 +122,10 @@ test('leaving the page ends the checking', async () => {
 })
 
 test('a failure is shown and can be tried again', async () => {
-  const problem = "The image model wouldn't make this photo."
-  const { posted } = serve(soup({ state: 'running' }), soup({ state: 'failed', problem }), soup({ state: 'running' }))
+  const { posted } = serve(soup({ state: 'running' }), soup({ state: 'failed', problem: 'refused' }), soup({ state: 'running' }))
   await open()
   await pass(2500)
-  expect(screen.getByRole('alert')).toHaveTextContent(problem)
+  expect(screen.getByRole('alert')).toHaveTextContent(TEXTS.en.photoProblems.refused)
   expect(circle()).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
   await pass(0)
@@ -144,7 +144,7 @@ test('a used-up quota says when there are new ones, instead of the button', asyn
 })
 
 test('a refused start says why, and the page catches up with the recipe', async () => {
-  serve(soup({ left: 1 }), refused(429, 'All used up.'), soup({ left: 0 }))
+  serve(soup({ left: 1 }), refused(429, 'photos_used_up', { per_month: 30, new_on: '2027-01-01' }), soup({ left: 0 }))
   await open()
   fireEvent.click(generate()!)
   await pass(0)
@@ -153,7 +153,7 @@ test('a refused start says why, and the page catches up with the recipe', async 
 })
 
 test('a photo added in another tab appears when the start is refused', async () => {
-  serve(soup({}), refused(409, 'This recipe already has a photo.'), soup({}, PHOTO))
+  serve(soup({}), refused(409, 'has_photo'), soup({}, PHOTO))
   await open()
   fireEvent.click(generate()!)
   await pass(0)

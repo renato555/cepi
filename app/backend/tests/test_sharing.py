@@ -13,6 +13,7 @@ from cepi_api.models import Recipe, RecipeLink, User
 
 PHOTO = ("image/jpeg", b"a photo")
 TOAST = {
+    "language": "en",
     "title": "Toast",
     "servings": 1,
     "prep_minutes": 0,

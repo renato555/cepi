@@ -16,8 +16,8 @@ type State = {
   waiting: number
   /** CEPI couldn't be reached the last time. */
   offline: boolean
-  /** Why they couldn't be loaded, or a tick not saved. */
-  problem: string | null
+  /** The error, when they couldn't be loaded or a tick not saved. */
+  problem: unknown
 }
 
 const RETRY_MS = 10_000
@@ -99,7 +99,7 @@ export class GroceriesStore {
         } else {
           // CEPI refuses these ticks, now and later.
           this.forget(waiting)
-          this.set({ problem: error instanceof Error ? error.message : String(error) })
+          this.set({ problem: error })
         }
       }
     })

@@ -1,3 +1,5 @@
+import { useTexts } from './texts'
+
 type Props = {
   /** Same-origin photo URL, or null for the placeholder. */
   url: string | null
@@ -12,17 +14,18 @@ type Props = {
  * recipe's title is always right next to it.
  */
 export default function RecipePhoto({ url, className = '', loading = 'lazy', making = false }: Props) {
+  const t = useTexts()
   const classes = `recipe-photo ${className}`.trim()
   if (url) return <img className={classes} src={url} alt="" loading={loading} />
   if (making) {
     return (
-      <div className={`${classes} photo-placeholder`} role="img" aria-label="Photo being made">
+      <div className={`${classes} photo-placeholder`} role="img" aria-label={t.recipe.photoBeingMade}>
         <div className="spinner" />
       </div>
     )
   }
   return (
-    <div className={`${classes} photo-placeholder`} role="img" aria-label="No photo">
+    <div className={`${classes} photo-placeholder`} role="img" aria-label={t.recipe.noPhoto}>
       <svg viewBox="0 0 24 24" aria-hidden="true">
         {/* A plate with a fork and knife. */}
         <circle cx="12" cy="12" r="6" />

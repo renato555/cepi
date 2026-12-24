@@ -31,6 +31,7 @@ from cepi_api.models import (
     UsualItem,
 )
 from cepi_api.people import HOUSEHOLDS_LOCK, lock_households, member_name, public_name
+from cepi_api.refusals import Refusal
 
 router = APIRouter(prefix="/api")
 
@@ -38,8 +39,8 @@ DbSession = Annotated[Session, Depends(get_session)]
 AppSettings = Annotated[Settings, Depends(get_settings)]
 
 
-class HouseholdError(ValueError):
-    """This change to the household isn't possible; the message says why, for the user."""
+class HouseholdError(Refusal):
+    """This change to the household isn't possible."""
 
 
 def _lock(db: Session, user: User) -> None:
@@ -275,8 +276,9 @@ def accept(invitation_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Househ
     left = user.household_id
     if len(_members(db, left)) > 1:
         raise HouseholdError(
+            "in_household_with_others",
             "You are in a household with others. Leave it first, on the Groceries page, "
-            "to accept this."
+            "to accept this.",
         )
     theirs = select(literal(invitation.household_id), UsualItem.name).where(
         UsualItem.household_id == left

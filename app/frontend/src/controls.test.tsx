@@ -107,7 +107,7 @@ test('the recipes can be searched', async () => {
 test('the landing page shows the dish someone feels like', () => {
   render(
     <MemoryRouter>
-      <Landing error={null} />
+      <Landing />
     </MemoryRouter>,
   )
   expect(screen.getByRole('status')).toHaveTextContent('Shakshuka with feta 25 min')

@@ -5,7 +5,8 @@ Only the code finds the recipe. The readable part follows the title and may be o
 
 import re
 import secrets
-import unicodedata
+
+from cepi_api.language import plain
 
 CODE_LENGTH = 6
 # No vowels, so a code never looks like the last word of a title; nothing that reads like another
@@ -13,8 +14,6 @@ CODE_LENGTH = 6
 CODE_CHARACTERS = "bcdfghjkmnpqrstvwxz23456789"
 
 MAX_SLUG = 100
-# Letters that don't come apart into a plain letter and an accent.
-PLAIN_LETTERS = str.maketrans({"đ": "d", "ß": "ss", "ł": "l", "ø": "o", "æ": "ae", "œ": "oe"})
 
 
 def new_code() -> str:
@@ -23,10 +22,7 @@ def new_code() -> str:
 
 def slugify(title: str) -> str:
     """'Čobanac & Đuveč' → 'cobanac-duvec'."""
-    plain = unicodedata.normalize("NFKD", title.lower().translate(PLAIN_LETTERS))
-    plain = "".join(c for c in plain if not unicodedata.combining(c))
-    plain = re.sub(r"['’]", "", plain)
-    slug = re.sub(r"[^a-z0-9]+", "-", plain).strip("-")
+    slug = re.sub(r"[^a-z0-9]+", "-", re.sub(r"['’]", "", plain(title))).strip("-")
     if len(slug) > MAX_SLUG:
         slug = slug[: MAX_SLUG + 1].rpartition("-")[0] or slug[:MAX_SLUG]
     return slug or "recipe"

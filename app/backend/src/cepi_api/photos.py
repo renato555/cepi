@@ -9,6 +9,8 @@ from typing import IO
 
 from PIL import Image, ImageCms, ImageOps
 
+from cepi_api.refusals import Refusal
+
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 # What phone cameras make (50 megapixels). Such a JPEG is decoded at a fraction of its size.
 MAX_PIXELS = 52_000_000
@@ -24,12 +26,14 @@ _worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="photo")
 MAX_WAIT_SECONDS = 10
 
 
-class PhotoError(ValueError):
-    """The file can't become a photo; the message says why, for the user."""
+class PhotoError(Refusal):
+    """The file can't become a photo."""
 
 
-class PhotosBusy(Exception):
+class PhotosBusy(Refusal):
     """Other photos took too long; this one can be sent again."""
+
+    status = 503
 
 
 def _to_srgb(image: Image.Image) -> Image.Image:
@@ -80,25 +84,31 @@ def prepare_photo(upload: bytes | IO[bytes], max_wait: float = MAX_WAIT_SECONDS)
     """
     file = io.BytesIO(upload) if isinstance(upload, bytes) else upload
     if file.seek(0, io.SEEK_END) > MAX_UPLOAD_BYTES:
-        raise PhotoError("The photo is larger than 20 MB.")
+        raise PhotoError(
+            "photo_too_large", "The photo is larger than 20 MB.", max_mb=MAX_UPLOAD_BYTES // 1024**2
+        )
     file.seek(0)
     photo = _worker.submit(_prepare, file)
     try:
         return photo.result(timeout=max_wait)
     except TimeoutError:
         if photo.cancel():  # it hasn't started
-            raise PhotosBusy("CEPI is busy with other photos. Try again in a moment.") from None
+            raise PhotosBusy(
+                "photos_busy", "CEPI is busy with other photos. Try again in a moment."
+            ) from None
         return photo.result()
 
 
 def _prepare(file: IO[bytes]) -> bytes:
-    too_many_pixels = PhotoError("The photo has too many pixels. Use a smaller version of it.")
+    too_many_pixels = PhotoError(
+        "photo_too_many_pixels", "The photo has too many pixels. Use a smaller version of it."
+    )
     try:
         image = Image.open(file, formats=("JPEG", "PNG", "WEBP"))  # reads only what it is
     except Image.DecompressionBombError:
         raise too_many_pixels from None
     except Exception:  # Pillow raises all sorts of things for files that aren't images
-        raise PhotoError("This file isn't a JPEG, PNG or WebP image.") from None
+        raise PhotoError("photo_wrong_type", "This file isn't a JPEG, PNG or WebP image.") from None
     whole = image.format in ("PNG", "WEBP") or "progressive" in image.info
     if image.width * image.height > (MAX_PIXELS_UNPACKED if whole else MAX_PIXELS):
         raise too_many_pixels
@@ -107,7 +117,9 @@ def _prepare(file: IO[bytes]) -> bytes:
         image = ImageOps.exif_transpose(_shrink(image))
         image = _on_white(_to_srgb(image))
     except Exception:  # damaged or cut off
-        raise PhotoError("The photo can't be read; the file may be damaged.") from None
+        raise PhotoError(
+            "photo_unreadable", "The photo can't be read; the file may be damaged."
+        ) from None
 
     out = io.BytesIO()
     image.save(out, "JPEG", quality=JPEG_QUALITY, optimize=True, progressive=True)

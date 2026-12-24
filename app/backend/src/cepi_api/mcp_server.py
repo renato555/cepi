@@ -44,6 +44,7 @@ from cepi_api.groceries import (
     read_usual,
 )
 from cepi_api.ingredients import IngredientGroup, IngredientLine
+from cepi_api.language import Language, has_word
 from cepi_api.meals import MealName
 from cepi_api.models import Recipe, RecipeImage, RecipeIngredient, User
 from cepi_api.nutrition import Nutrition
@@ -96,7 +97,11 @@ item usual, or not any more, only when asked or after a yes; buying or removing 
 store tools, find products there, fill the cart only after a yes, and never place an order.
 - A recipe with an `owner` is that member's: say so. Only they can change it or get a photo made; \
 the person can save a copy on its page. Likewise only the person's own preferences can be changed.
-- In recipes and groceries, use the item names that are there already.
+- Talk in the language the person uses. Write recipes (and set their `language`) and new grocery \
+names in the `language` that get_overview gives, unless they ask for another. A translation, when \
+they ask for one, is a new recipe.
+- In recipes, use the item names that recipes in that language have already. In groceries, use the \
+name that is there, also when the recipe is in the other language: "onion" and "luk" don't add up.
 - You estimate all nutrition; CEPI never does. Every recipe you write gets it per serving, from \
 the amounts and servings; estimate again when those change. To fill in saved recipes, use \
 search_recipes (missing), get_recipe and update_recipe with only `nutrition` or `meals`, and say \
@@ -162,6 +167,7 @@ class RecipeRef(BaseModel):
 class RecipeText(BaseModel):
     """A saved recipe, in the shape of `RecipeContent`."""
 
+    language: Language
     title: str
     description: str
     servings: int
@@ -203,6 +209,7 @@ class FoundRecipe(BaseModel):
     id: uuid.UUID
     title: str
     owner: str | None
+    language: Language
     description: str
     servings: int
     total_minutes: int
@@ -297,9 +304,9 @@ def _find(
     for word in words:
         wanted.append(
             or_(
-                Recipe.title.icontains(word, autoescape=True),
-                Recipe.description.icontains(word, autoescape=True),
-                Recipe.ingredients.any(RecipeIngredient.item.icontains(word, autoescape=True)),
+                has_word(Recipe.title, word),
+                has_word(Recipe.description, word),
+                Recipe.ingredients.any(has_word(RecipeIngredient.item, word)),
             )
         )
     if max_minutes is not None:
@@ -343,6 +350,7 @@ def _find(
                 id=recipe.id,
                 title=recipe.title,
                 owner=None if owner.id == user_id else member_name(owner),
+                language=recipe.language,
                 description=_shorten(recipe.description, SHOWN_DESCRIPTION),
                 servings=recipe.servings,
                 total_minutes=recipe.prep_minutes + recipe.cook_minutes,
@@ -363,7 +371,8 @@ def search_recipes(
         Field(
             description="Words to find in the title, the description and the ingredients' item "
             "names. A recipe must have all of them, also as part of a longer word, so use few "
-            "words, in English and singular ('tuna', 'bean'). Leave it out to list every recipe.",
+            "words, singular ('tuna', 'bean'), in the language the recipe is in: search again in "
+            "the other one if recipes are in both. Leave it out to list every recipe.",
             max_length=200,
         ),
     ] = "",
@@ -429,7 +438,7 @@ def _photo_state(db: Session, recipe_id: uuid.UUID) -> tuple[PhotoState, str | N
     if db.scalar(select(RecipeImage.recipe_id).where(RecipeImage.recipe_id == recipe_id)):
         return "yes", None
     state, problem = generation.last_try(db, recipe_id)
-    return "being made" if state == "running" else state, problem
+    return "being made" if state == "running" else state, problem and generation.PROBLEMS[problem]
 
 
 def get_recipe(id: RecipeId) -> str:
@@ -458,6 +467,7 @@ def get_recipe(id: RecipeId) -> str:
                 photo_problem=photo_problem,
                 nutrition_outdated=_outdated(recipe),
                 recipe=RecipeText(
+                    language=recipe.language,
                     title=recipe.title,
                     description=recipe.description,
                     servings=recipe.servings,
@@ -706,6 +716,8 @@ Part = Literal["preferences", "groceries"]
 class Overview(BaseModel):
     """The parts that were asked for."""
 
+    # The person's, in the app and for new recipes.
+    language: Language
     preferences: PreferencesResult | None = None
     groceries: GroceriesResult | None = None
     # What didn't fit in one answer.
@@ -740,6 +752,8 @@ def get_overview(
     ] = None,
 ) -> str:
     """Read what you need before suggesting meals or changing anything here:
+    - language: the one to write the person's recipes and new grocery names in, 'en' for English or
+      'hr' for Croatian.
     - preferences: what to remember about the person: what they like, can't eat and need, and how
       they shop and cook. One markdown text with its version; `others` has the texts of their
       household's other members.
@@ -753,7 +767,7 @@ def get_overview(
 
     with new_session() as db:
         user = _user(db)
-        result = Overview()
+        result = Overview(language=user.language)
         if wanted("preferences"):
             result.preferences = _read_preferences(db, user.id)
         if wanted("groceries"):

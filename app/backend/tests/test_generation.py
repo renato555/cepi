@@ -7,7 +7,14 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from helpers import FakeImageModel, image_file, live_together, make_recipe, signed_in_client
+from helpers import (
+    FakeImageModel,
+    image_file,
+    live_together,
+    make_recipe,
+    refusal,
+    signed_in_client,
+)
 from sqlalchemy import func, select, update
 
 from cepi_api import config, db, generation, saving
@@ -15,6 +22,7 @@ from cepi_api.gemini import ImageModelError, ImageModelUnavailable, ImageRefused
 from cepi_api.models import PhotoGeneration, Recipe, RecipeImage, User
 
 SOUP = {
+    "language": "en",
     "title": "Secret Soup",
     "ingredients": [
         {"item": "lentil", "amount": 200, "amount_max": 250, "unit": "g"},
@@ -121,6 +129,19 @@ def test_the_model_gets_the_recipe_the_style_and_the_wish(ana, image_model) -> N
     assert "wish" not in image_model.requests[1]
 
 
+def test_a_croatian_recipe_is_asked_for_in_the_same_way(ana: User, image_model) -> None:
+    client = signed_in_client(ana)
+    lines = [{"item": "leća", "amount": 200, "unit": "g"}, {"item": "češnjak", "note": "zgnječen"}]
+    for recipe in (soup(ana), soup(ana, title="Čobanac", language="hr", ingredients=lines)):
+        generate(client, recipe)
+    image_model.work()
+    english, croatian = image_model.requests
+    assert "Croatian" not in english
+    assert "written in Croatian. That says nothing about the cuisine" in croatian
+    assert "- 200 g leća" in croatian and "- češnjak, zgnječen" in croatian
+    assert "Photorealistic" in croatian
+
+
 def test_a_wish_is_short(ana: User, image_model) -> None:
     client, recipe = signed_in_client(ana), soup(ana)
     for wrong in ("x" * 301, "null \x00 character"):
@@ -138,7 +159,7 @@ def test_a_recipe_with_a_photo_is_refused(ana: User, image_model) -> None:
     assert shown(client, recipe)["photo_generation"]["left"] == 30
     response = generate(client, recipe)
     assert response.status_code == 409
-    assert "already has a photo" in response.json()["detail"]
+    assert response.json() == refusal("has_photo")
     assert image_model.jobs == []
     assert count_tries() == 0
 
@@ -209,7 +230,7 @@ def test_one_at_a_time_per_recipe(ana: User, image_model) -> None:
     generate(client, recipe)
     again = generate(client, recipe)
     assert again.status_code == 409
-    assert "already being made" in again.json()["detail"]
+    assert again.json() == refusal("photo_being_made")
     assert len(image_model.jobs) == 1
 
 
@@ -234,8 +255,7 @@ def test_a_used_up_quota_sends_nothing_and_says_when_there_is_more(ana, image_mo
 
     response = generate(client, recipe)
     assert response.status_code == 429
-    new_on = datetime.fromisoformat(info["new_on"])
-    assert f"new ones from 1 {new_on:%B}" in response.json()["detail"]
+    assert response.json() == refusal("photos_used_up", per_month=30, new_on=info["new_on"])
     image_model.work()
     assert image_model.requests == []
     upload = client.put(f"/api/recipes/{recipe.id}/image", content=image_file())
@@ -314,18 +334,18 @@ def test_parallel_starts_for_one_recipe_make_one_photo(ana: User, image_model) -
 
 
 @pytest.mark.parametrize(
-    ("answer", "says"),
+    ("answer", "problem"),
     [
-        (ImageRefused("refused: safety"), "wouldn't make this photo"),
-        (ImageModelUnavailable("answered 429"), "isn't available"),
-        (ImageModelError("answered 400"), "couldn't be made"),
-        (b"not an image", "couldn't be made"),
-        (RuntimeError("quotes the Secret Soup"), "couldn't be made"),
+        (ImageRefused("refused: safety"), "refused"),
+        (ImageModelUnavailable("answered 429"), "unavailable"),
+        (ImageModelError("answered 400"), "failed"),
+        (b"not an image", "failed"),
+        (RuntimeError("quotes the Secret Soup"), "failed"),
     ],
     ids=["refused", "unavailable", "error", "not an image", "bug"],
 )
 def test_a_failure_is_shown_doesnt_count_and_can_be_retried(
-    ana: User, image_model, caplog, answer, says: str
+    ana: User, image_model, caplog, answer, problem: str
 ) -> None:
     caplog.set_level(logging.DEBUG)
     client, recipe = signed_in_client(ana), soup(ana)
@@ -336,7 +356,7 @@ def test_a_failure_is_shown_doesnt_count_and_can_be_retried(
     failed = shown(client, recipe)
     assert failed["image_url"] is None
     assert failed["photo_generation"]["state"] == "failed"
-    assert says in failed["photo_generation"]["problem"]
+    assert failed["photo_generation"]["problem"] == problem
     assert failed["photo_generation"]["left"] == 30
     assert "Photo generation" in caplog.text
     assert "Secret" not in caplog.text
@@ -361,7 +381,7 @@ def test_an_interrupted_generation_counts_as_failed_after_a_while(ana, image_mod
         s.commit()
     info = shown(client, recipe)["photo_generation"]
     assert (info["state"], info["left"]) == ("failed", 30)
-    assert "interrupted" in info["problem"]
+    assert info["problem"] == "interrupted"
 
     assert generate(client, recipe).status_code == 202
     image_model.work()

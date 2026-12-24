@@ -6,6 +6,7 @@ import {
   fetchInviteLinks,
   fetchPreferences,
   MAX_PREFERENCES,
+  saveLanguage,
   savePreferences,
   SIGN_IN_URL,
   SignedOutError,
@@ -16,12 +17,16 @@ import {
 import ConfirmDialog from './ConfirmDialog'
 import Copyable from './Copyable'
 import InviteSomeone from './InviteSomeone'
+import { LANGUAGE_NAMES, LANGUAGES, setLanguage, useLanguage, type Language } from './language'
 import { useLeaveWarning } from './leave-warning'
 import LeaveQuestion from './LeaveQuestion'
+import { describeProblem } from './problems'
+import { useTexts } from './texts'
+import { useTitle } from './use-title'
 
 type Load =
   | { kind: 'loading' }
-  | { kind: 'error'; message: string }
+  | { kind: 'error'; error: unknown }
   | {
       kind: 'loaded'
       preferences: string
@@ -31,21 +36,17 @@ type Load =
       inviteLinks: OpenLink[]
     }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
-
 /** `/settings` */
 export default function Settings({ onSignedOut }: { onSignedOut: () => void }) {
+  const t = useTexts()
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
   const [preferencesDirty, setPreferencesDirty] = useState(false)
   const { leaving } = useLeaveWarning(preferencesDirty)
 
   useEffect(() => {
     window.scrollTo(0, 0)
-    document.title = 'Settings · CEPI'
-    return () => {
-      document.title = 'CEPI'
-    }
   }, [])
+  useTitle(t.settingsPage)
 
   useEffect(() => {
     let active = true
@@ -57,7 +58,7 @@ export default function Settings({ onSignedOut }: { onSignedOut: () => void }) {
       .catch((error: unknown) => {
         if (!active) return
         if (error instanceof SignedOutError) onSignedOut()
-        else setLoad({ kind: 'error', message: messageOf(error) })
+        else setLoad({ kind: 'error', error })
       })
     return () => {
       active = false
@@ -66,9 +67,10 @@ export default function Settings({ onSignedOut }: { onSignedOut: () => void }) {
 
   return (
     <main className="page form-page settings">
-      <h1>Settings</h1>
-      {load.kind === 'loading' && <p className="status">Loading your settings…</p>}
-      {load.kind === 'error' && <p role="alert">Couldn't load your settings: {load.message}</p>}
+      <h1>{t.settingsPage}</h1>
+      <LanguageChoice onSignedOut={onSignedOut} />
+      {load.kind === 'loading' && <p className="status">{t.settings.loading}</p>}
+      {load.kind === 'error' && <p role="alert">{t.settings.couldntLoad(describeProblem(t, load.error))}</p>}
       {load.kind === 'loaded' && (
         <>
           <Preferences initial={load.preferences} othersRead={load.othersRead} onDirty={setPreferencesDirty} />
@@ -82,7 +84,51 @@ export default function Settings({ onSignedOut }: { onSignedOut: () => void }) {
   )
 }
 
-type SaveState = { kind: 'idle' | 'saving' | 'saved' } | { kind: 'failed'; message: string; signedOut: boolean }
+/** Saved at once. It asks nothing to load, so that whoever can't read the page finds it. */
+function LanguageChoice({ onSignedOut }: { onSignedOut: () => void }) {
+  const t = useTexts()
+  const language = useLanguage()
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<unknown>(null)
+
+  async function choose(next: Language) {
+    if (busy || next === language) return
+    setBusy(true)
+    setProblem(null)
+    try {
+      await saveLanguage(next)
+      setLanguage(next)
+    } catch (error) {
+      if (error instanceof SignedOutError) return onSignedOut()
+      setProblem(error)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section aria-labelledby="language-heading">
+      <h2 id="language-heading">{t.settings.language}</h2>
+      <div className="filter" role="group" aria-labelledby="language-heading" aria-describedby="language-hint">
+        {LANGUAGES.map((each) => (
+          <button key={each} type="button" lang={each} aria-pressed={each === language} onClick={() => void choose(each)}>
+            {LANGUAGE_NAMES[each]}
+          </button>
+        ))}
+      </div>
+      <p className="hint" id="language-hint">
+        {t.settings.languageHint}
+      </p>
+      {problem !== null && (
+        <p role="alert" className="problem">
+          {t.form.notSaved(describeProblem(t, problem))}
+        </p>
+      )}
+    </section>
+  )
+}
+
+type SaveState = { kind: 'idle' | 'saving' | 'saved' } | { kind: 'failed'; error: unknown }
 
 type PreferencesProps = {
   initial: string
@@ -93,6 +139,8 @@ type PreferencesProps = {
 }
 
 function Preferences({ initial, othersRead, onDirty }: PreferencesProps) {
+  const t = useTexts()
+  const { settings } = t
   const [text, setText] = useState(initial)
   const [savedText, setSavedText] = useState(initial)
   const [state, setState] = useState<SaveState>({ kind: 'idle' })
@@ -107,17 +155,16 @@ function Preferences({ initial, othersRead, onDirty }: PreferencesProps) {
       setSavedText(text)
       setState({ kind: 'saved' })
     } catch (error) {
-      setState({ kind: 'failed', message: messageOf(error), signedOut: error instanceof SignedOutError })
+      setState({ kind: 'failed', error })
     }
   }
 
   return (
     <section aria-labelledby="preferences-heading">
-      <h2 id="preferences-heading">Preferences</h2>
+      <h2 id="preferences-heading">{settings.preferences}</h2>
       <p className="hint" id="preferences-hint">
-        What Claude remembers about you: what you like and don't eat, who you cook for, how you shop. It reads
-        this before it suggests anything, and adds to it when you ask or say yes.
-        {othersRead && ' The Claude of everyone in your household reads it too, so keep private things out.'}
+        {settings.preferencesHint}
+        {othersRead && ` ${settings.preferencesOthers}`}
       </p>
       <form
         onSubmit={(event) => {
@@ -131,7 +178,7 @@ function Preferences({ initial, othersRead, onDirty }: PreferencesProps) {
             aria-describedby="preferences-hint"
             rows={8}
             maxLength={MAX_PREFERENCES}
-            placeholder={'- No coriander\n- Dinner on weekdays in under 30 minutes\n- We cook double on Sundays and eat leftovers on Mondays'}
+            placeholder={settings.preferencesExample}
             readOnly={state.kind === 'saving'}
             value={text}
             onChange={(event) => {
@@ -142,24 +189,25 @@ function Preferences({ initial, othersRead, onDirty }: PreferencesProps) {
         </div>
         {state.kind === 'failed' && (
           <div role="alert" className="notice">
-            {state.signedOut ? (
+            {state.error instanceof SignedOutError ? (
               <>
-                Not saved: you have been signed out. Nothing you typed is lost.{' '}
-                <a href={SIGN_IN_URL} target="_blank" rel="noreferrer">
-                  Sign in again in another tab
-                </a>
-                , then come back here and save again.
+                {t.form.notSavedSignedOut}{' '}
+                {t.form.signInAgain((text) => (
+                  <a href={SIGN_IN_URL} target="_blank" rel="noreferrer">
+                    {text}
+                  </a>
+                ))}
               </>
             ) : (
-              <>Not saved. {state.message}</>
+              t.form.notSaved(describeProblem(t, state.error))
             )}
           </div>
         )}
         <div className="save-row">
           <button type="submit" className="button" disabled={state.kind === 'saving' || !dirty}>
-            {state.kind === 'saving' ? 'Saving…' : 'Save'}
+            {state.kind === 'saving' ? t.saving : t.save}
           </button>
-          <span role="status">{state.kind === 'saved' && 'Saved'}</span>
+          <span role="status">{state.kind === 'saved' && settings.saved}</span>
         </div>
       </form>
     </section>
@@ -167,32 +215,32 @@ function Preferences({ initial, othersRead, onDirty }: PreferencesProps) {
 }
 
 function ConnectClaude({ url }: { url: string }) {
+  const { settings } = useTexts()
   return (
     <section aria-labelledby="connect-heading">
-      <h2 id="connect-heading">Connect Claude</h2>
-      <p>
-        With CEPI connected, Claude can save the recipes you agree on, find and change them, use your preferences, and
-        read and update your household's groceries.
-      </p>
-      <p>This is CEPI's address for Claude:</p>
+      <h2 id="connect-heading">{settings.connect}</h2>
+      <p>{settings.connectText}</p>
+      <p>{settings.address}</p>
       <Copyable text={url} what="address" />
-      <p>In Claude Code, add it with this command in a terminal:</p>
+      <p>{settings.command}</p>
       <Copyable text={`claude mcp add --transport http --scope user cepi ${url}`} what="command" />
       <p>
-        Then type <code>/mcp</code> in Claude Code, choose <strong>cepi</strong> and sign in.
+        {settings.then(
+          (text) => <code>{text}</code>,
+          (text) => <strong>{text}</strong>,
+        )}
       </p>
     </section>
   )
 }
 
-const DATE = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium' })
-const DATE_TIME = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
-
 function Apps({ initial }: { initial: ConnectedApp[] }) {
+  const t = useTexts()
+  const { settings } = t
   const [apps, setApps] = useState(initial)
   const [asking, setAsking] = useState<ConnectedApp | null>(null)
   const [busy, setBusy] = useState(false)
-  const [failure, setFailure] = useState<string | null>(null)
+  const [failure, setFailure] = useState<{ app: ConnectedApp; error: unknown } | null>(null)
 
   async function disconnect(app: ConnectedApp) {
     setBusy(true)
@@ -202,56 +250,51 @@ function Apps({ initial }: { initial: ConnectedApp[] }) {
       setApps((all) => all.filter((a) => a.id !== app.id))
     } catch (error) {
       // Stays on the page even when signed out: the preferences may have unsaved changes.
-      const why = error instanceof SignedOutError ? 'You have been signed out.' : messageOf(error)
-      setFailure(`${app.name} is still connected. ${why}`)
+      setFailure({ app, error })
     } finally {
       setBusy(false)
       setAsking(null)
     }
   }
 
+  const nameOf = (app: ConnectedApp) => app.name || t.connect.nameless
+
   return (
     <section aria-labelledby="apps-heading">
-      <h2 id="apps-heading">Connected apps</h2>
+      <h2 id="apps-heading">{settings.apps}</h2>
       {failure && (
         <div role="alert" className="notice">
-          {failure}
+          {settings.stillConnected(nameOf(failure.app), describeProblem(t, failure.error))}
         </div>
       )}
       {apps.length === 0 ? (
-        <p className="hint">No app is connected.</p>
+        <p className="hint">{settings.noApps}</p>
       ) : (
         <ul className="apps">
           {apps.map((app) => (
             <li key={app.id}>
               <div>
-                <strong>{app.name}</strong>
-                <p className="hint">
-                  Connected {DATE.format(new Date(app.connected_at))}, last used{' '}
-                  {DATE_TIME.format(new Date(app.last_used_at))}
-                </p>
+                <strong>{nameOf(app)}</strong>
+                <p className="hint">{settings.connectedOn(app.connected_at, app.last_used_at)}</p>
               </div>
-              <button type="button" aria-label={`Disconnect ${app.name}`} onClick={() => setAsking(app)}>
-                Disconnect
+              <button type="button" aria-label={settings.disconnectLabel(nameOf(app))} onClick={() => setAsking(app)}>
+                {settings.disconnect}
               </button>
             </li>
           ))}
         </ul>
       )}
-      <p className="hint">Signing out of CEPI doesn't disconnect them.</p>
+      <p className="hint">{settings.appsHint}</p>
       {asking && (
         <ConfirmDialog
-          title={`Disconnect ${asking.name}?`}
-          confirm="Disconnect"
-          cancel="Cancel"
+          title={settings.disconnectTitle(nameOf(asking))}
+          confirm={settings.disconnect}
+          cancel={t.cancel}
           busy={busy}
           onConfirm={() => void disconnect(asking)}
           onCancel={() => setAsking(null)}
         >
-          <p>
-            It can't use your recipes, preferences and groceries any more, until you connect it
-            again.
-          </p>
+          <p>{settings.disconnectText}</p>
         </ConfirmDialog>
       )}
     </section>

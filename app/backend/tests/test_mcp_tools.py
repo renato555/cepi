@@ -23,6 +23,7 @@ from cepi_api.gemini import ImageRefused
 from cepi_api.models import PhotoGeneration, Recipe, User
 
 STEW = {
+    "language": "en",
     "title": "Bean Stew",
     "description": "Thick and smoky.",
     "servings": 4,
@@ -113,7 +114,8 @@ def test_the_server_introduces_itself(web: TestClient, claude: Claude) -> None:
     assert result["serverInfo"]["name"] == "cepi"
     assert result["instructions"] == mcp_server.instructions(photos=False)
     assert "Photos can't be generated here" in result["instructions"]
-    assert len(mcp_server.instructions(photos=True)) < 4096  # Claude Code cuts off the rest
+    for photos in (True, False):
+        assert len(mcp_server.instructions(photos=photos)) < 4096  # Claude Code cuts off the rest
 
 
 def test_these_are_all_the_tools_and_none_deletes_or_shares_a_recipe(
@@ -227,6 +229,7 @@ def test_search_finds_words_in_title_description_and_ingredients(ana, claude: Cl
     assert set(entry) == {
         "id",
         "title",
+        "language",
         "description",
         "servings",
         "total_minutes",
@@ -492,6 +495,51 @@ def test_nutrition_is_checked(ana: User, claude: Claude) -> None:
     assert "nutrition" not in claude("get_recipe", id=id)["recipe"]
 
 
+# --- languages ------------------------------------------------------------------------------------
+
+
+def test_claude_is_told_which_language_to_write_in(web: TestClient, ana: User) -> None:
+    claude = Claude(web, ana)
+    told = initialize(web, claude)["instructions"]
+    assert "Talk in the language the person uses" in told
+    assert "in the `language` that get_overview gives, unless they ask for another" in told
+    assert claude("get_overview", only=["preferences"])["language"] == "en"
+    signed_in_client(ana).put("/api/me/language", json={"language": "hr"})
+    assert claude("get_overview", only=["groceries"])["language"] == "hr"
+
+    content = tools_of(web, claude)["create_recipe"]["inputSchema"]["$defs"]
+    assert "language" in content["RecipeContent"]["required"]
+    assert (
+        "in the recipe's language"
+        in (content["NewIngredientLine"]["properties"]["item"]["description"])
+    )
+
+
+def test_claude_writes_and_corrects_the_language_of_a_recipe(claude: Claude) -> None:
+    without = {key: value for key, value in STEW.items() if key != "language"}
+    assert "language" in claude.fails("create_recipe", recipe=without)
+
+    saved = claude("create_recipe", recipe=STEW | {"title": "Varivo od graha", "language": "hr"})
+    assert "/varivo-od-graha-" in saved["url"]
+    read = lambda: claude("get_recipe", id=saved["id"])["recipe"]  # noqa: E731
+    assert read()["language"] == "hr"
+    claude("update_recipe", id=saved["id"], version=1, changes={"servings": 6})
+    assert read()["language"] == "hr"  # a change that doesn't mention it keeps it
+    claude("update_recipe", id=saved["id"], version=2, changes={"language": "en"})
+    assert read()["language"] == "en"
+    [found] = claude("search_recipes", query="varivo")["recipes"]
+    assert found["language"] == "en"
+
+
+@pytest.mark.parametrize("query", ["češnjak", "cesnjak", "ČEŠNJAK", "duveč", "Đuveč", "zgnjecen"])
+def test_search_finds_words_with_and_without_their_accents(ana, claude: Claude, query) -> None:
+    lines = [{"item": "češnjak"}]
+    make_recipe(ana, "duvec", title="Đuveč", language="hr", ingredients=lines)
+    make_recipe(ana, "toast")
+    found = claude("search_recipes", query=query)["recipes"]
+    assert [recipe["title"] for recipe in found] == ([] if query == "zgnjecen" else ["Đuveč"])
+
+
 # --- generated photos -----------------------------------------------------------------------------
 
 
@@ -553,7 +601,7 @@ def test_claude_cant_go_over_the_quota_or_to_others(
 
 def preferences(claude: Claude) -> dict:
     answer = claude("get_overview", only=["preferences"])
-    assert set(answer) == {"preferences"}
+    assert set(answer) == {"language", "preferences"}
     return answer["preferences"]
 
 
@@ -693,6 +741,7 @@ def test_one_call_gives_what_a_suggestion_needs(
     caplog.set_level(logging.DEBUG)
     bens = Claude(web, ben)
     assert claude("get_overview") == {
+        "language": "en",
         "preferences": {"version": 0, "text": ""},
         "groceries": {"to_buy": {}, "usual": [], "left_out": []},
     }
@@ -711,6 +760,7 @@ def test_one_call_gives_what_a_suggestion_needs(
     )
     assert left.status_code == 200
     shared = {
+        "language": "en",
         "groceries": {
             "to_buy": {
                 "produce": [{"name": "leek", "amount": "2 piece"}],
@@ -731,7 +781,7 @@ def test_one_call_gives_what_a_suggestion_needs(
     assert bens("get_overview")["groceries"] == shared["groceries"]
 
     assert claude("get_overview", only=["groceries"]) == shared
-    assert set(claude("get_overview", only=["preferences"])) == {"preferences"}
+    assert set(claude("get_overview", only=["preferences"])) == {"language", "preferences"}
     assert "leek" not in caplog.text
 
 
@@ -741,9 +791,9 @@ def test_what_doesnt_fit_in_one_answer_is_named(
     claude("update_groceries", to_buy=[{"name": "rice"}])
     monkeypatch.setattr(mcp_server, "MAX_ANSWER", 50)
     answer = claude("get_overview")
-    assert set(answer) == {"preferences", "read_with_only"}
+    assert set(answer) == {"language", "preferences", "read_with_only"}
     assert answer["read_with_only"] == ["groceries"]
-    assert set(claude("get_overview", only=["groceries"])) == {"groceries"}
+    assert set(claude("get_overview", only=["groceries"])) == {"language", "groceries"}
 
 
 # --- the groceries --------------------------------------------------------------------------------

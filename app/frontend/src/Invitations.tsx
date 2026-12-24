@@ -4,27 +4,23 @@ import {
   acceptInvitation,
   declineInvitation,
   fetchInvitations,
-  NotFoundError,
   SignedOutError,
   type Household,
   type Invitation,
 } from './api'
 import { useGroceries } from './groceries-store'
 import Modal from './Modal'
-import { listOf } from './names'
+import { describeProblem } from './problems'
+import { useTexts } from './texts'
 
 /** What being in a household means: whoever invites and whoever is invited read the same. */
 export function WhatMembersSee() {
+  const { household } = useTexts()
   return (
     <ul className="what-members-see">
-      <li>Everyone in a household sees all recipes of everyone in it, new ones too, and can save copies.</li>
-      <li>Everyone's Claude can read the preferences of everyone in it: what they like and how they cook.</li>
-      <li>
-        Everyone in a household shares the groceries, and they and their Claudes can change them.
-        Whoever joins uses the household's, and their own are deleted. Whoever leaves starts with empty ones.
-      </li>
-      <li>Everyone's recipes and preferences stay their own: the others read them, but can't change them.</li>
-      <li>Only you can change your recipes and your preferences, and you can leave at any time.</li>
+      {household.whatMembersSee.map((each) => (
+        <li key={each}>{each}</li>
+      ))}
     </ul>
   )
 }
@@ -37,6 +33,7 @@ type NoticeProps = {
 
 /** Above the recipes and the groceries: who invites the user to their household. */
 export function InvitationNotice({ onJoined, onSignedOut }: NoticeProps) {
+  const { invitation: texts } = useTexts()
   const { pathname } = useLocation()
   // Whoever comes from an invite link wants to answer this one.
   const asked = useSearchParams()[0].get('invitation')
@@ -67,9 +64,9 @@ export function InvitationNotice({ onJoined, onSignedOut }: NoticeProps) {
       {joined && (
         <p role="status" className="invitation">
           <span>
-            You are in a household with {listOf(joined.members.filter((m) => !m.me).map((m) => m.name))} now.
+            {texts.joined(joined.members.filter((m) => !m.me).map((m) => m.name))}
           </span>
-          {pathname !== '/groceries' && <Link to="/groceries">See the groceries</Link>}
+          {pathname !== '/groceries' && <Link to="/groceries">{texts.seeGroceries}</Link>}
         </p>
       )}
       <Invitations
@@ -96,6 +93,7 @@ type InvitationsProps = {
 
 /** Each invitation with a button that opens it. */
 function Invitations({ invitations, asked, onJoined, onSignedOut }: InvitationsProps) {
+  const { invitation: texts } = useTexts()
   const [groceries] = useGroceries()
   const [answered, setAnswered] = useState<string[]>([])
   const [chosen, setChosen] = useState<Invitation | null>(null)
@@ -120,11 +118,9 @@ function Invitations({ invitations, asked, onJoined, onSignedOut }: InvitationsP
     <>
       {waiting.map((invitation) => (
         <div key={invitation.id} className="invitation">
-          <span>
-            <strong>{invitation.invited_by}</strong> invites you to a household.
-          </span>
+          <span>{texts.invites(<strong>{invitation.invited_by}</strong>)}</span>
           <button type="button" className="button" onClick={() => setChosen(invitation)}>
-            See the invitation
+            {texts.see}
           </button>
         </div>
       ))}
@@ -150,9 +146,11 @@ type DialogProps = {
 
 /** Says what accepting means, before the user can. */
 function InvitationDialog({ invitation, onAnswered, onClose, onSignedOut }: DialogProps) {
+  const t = useTexts()
+  const { invitation: texts } = t
   const [busy, setBusy] = useState(false)
-  const [problem, setProblem] = useState<string | null>(null)
-  const others = invitation.others.map((name) => name ?? 'someone without a name')
+  const [problem, setProblem] = useState<unknown>(null)
+  const others = invitation.others.map((name) => name ?? texts.nameless)
 
   async function answer(send: () => Promise<Household | null>) {
     setBusy(true)
@@ -162,39 +160,37 @@ function InvitationDialog({ invitation, onAnswered, onClose, onSignedOut }: Dial
     } catch (error) {
       if (error instanceof SignedOutError) return onSignedOut()
       setBusy(false)
-      if (error instanceof NotFoundError) setProblem('This invitation is no longer there.')
-      else setProblem(error instanceof Error ? error.message : String(error))
+      setProblem(error)
     }
   }
 
   return (
     <Modal
-      title={`Join ${invitation.invited_by} in a household?`}
+      title={texts.title(invitation.invited_by)}
       className="invitation-dialog"
       busy={busy}
       onClose={onClose}
     >
-      {others.length > 0 && <p>Also in it: {listOf(others)}.</p>}
+      {others.length > 0 && <p>{texts.others(others)}</p>}
       <p className="notice">
-        When you accept, your own groceries are deleted, and you use the household's. This can't be undone. Your
-        usual items are added to the household's. Your recipes and preferences stay.
+        {texts.warning}
       </p>
       <WhatMembersSee />
-      {problem && (
+      {problem !== null && (
         <p role="alert" className="problem">
-          {problem}
+          {describeProblem(t, problem, texts.gone)}
         </p>
       )}
       <div className="dialog-actions">
         <button type="button" disabled={busy} onClick={onClose}>
-          Not now
+          {t.notNow}
         </button>
         <button
           type="button"
           disabled={busy}
           onClick={() => void answer(async () => (await declineInvitation(invitation.id), null))}
         >
-          Decline
+          {texts.decline}
         </button>
         <button
           type="button"
@@ -202,7 +198,7 @@ function InvitationDialog({ invitation, onAnswered, onClose, onSignedOut }: Dial
           disabled={busy}
           onClick={() => void answer(() => acceptInvitation(invitation.id))}
         >
-          Accept
+          {texts.accept}
         </button>
       </div>
     </Modal>

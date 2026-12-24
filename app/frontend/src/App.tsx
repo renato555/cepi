@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createBrowserRouter, Link, Navigate, Outlet, useLocation, useSearchParams } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
-import { authErrorMessage, fetchMe, PUBLIC_LIST, signInUrl, signOut, type User } from './api'
+import { fetchMe, PUBLIC_LIST, signInUrl, signOut, type User } from './api'
 import Brand from './Brand'
 import ConnectApp from './ConnectApp'
 import Gallery from './Gallery'
@@ -10,25 +10,26 @@ import { GroceriesContext, GroceriesStore } from './groceries-store'
 import Header from './Header'
 import InvitePage from './InvitePage'
 import Landing from './Landing'
+import { setLanguage } from './language'
+import LanguageSwitch from './LanguageSwitch'
 import { UnsavedChanges } from './leave-warning'
 import LeaveQuestion from './LeaveQuestion'
+import { describeAuthError, describeProblem } from './problems'
 import PublicRecipes, { PublicRecipe } from './PublicRecipes'
 import RecipeDetail from './RecipeDetail'
 import { EditRecipe } from './RecipeForm'
 import Settings from './Settings'
 import SharedRecipe from './SharedRecipe'
+import { useTexts } from './texts'
 
 type State =
   | { kind: 'loading' }
   | { kind: 'signed-out' }
   | { kind: 'signed-in'; user: User }
-  | { kind: 'error'; message: string }
+  | { kind: 'error'; error: unknown }
 
-/** The message for `?auth_error=…`, which the backend sets when it refuses a sign-in. */
-function authErrorFromUrl(): string | null {
-  const code = new URLSearchParams(window.location.search).get('auth_error')
-  return code === null ? null : authErrorMessage(code)
-}
+/** The code in `?auth_error=…`, which the backend sets when it refuses a sign-in. */
+const authErrorFromUrl = () => new URLSearchParams(window.location.search).get('auth_error')
 
 /** Takes `?auth_error` off the URL, so a reload doesn't show the message again. */
 function removeAuthErrorFromUrl() {
@@ -39,14 +40,18 @@ function removeAuthErrorFromUrl() {
 }
 
 export default function App() {
+  const t = useTexts()
   const [state, setState] = useState<State>({ kind: 'loading' })
   const [authError, setAuthError] = useState(authErrorFromUrl)
 
   useEffect(() => {
     removeAuthErrorFromUrl()
     fetchMe()
-      .then((user) => setState(user ? { kind: 'signed-in', user } : { kind: 'signed-out' }))
-      .catch((error: unknown) => setState({ kind: 'error', message: String(error) }))
+      .then((user) => {
+        if (user) setLanguage(user.language)
+        setState(user ? { kind: 'signed-in', user } : { kind: 'signed-out' })
+      })
+      .catch((error: unknown) => setState({ kind: 'error', error }))
   }, [])
 
   // Stable, because the pages reload their data when it changes.
@@ -58,7 +63,7 @@ export default function App() {
       setAuthError(null)
       setState({ kind: 'signed-out' })
     } catch (error) {
-      setState({ kind: 'error', message: String(error) })
+      setState({ kind: 'error', error })
     }
   }
 
@@ -73,24 +78,37 @@ export default function App() {
       return (
         <main className="page empty">
           <Brand />
-          <p role="alert">Can't reach CEPI right now: {state.message}</p>
+          <p role="alert">{t.problems.cantReach(describeProblem(t, state.error))}</p>
         </main>
       )
   }
 }
 
+/** Why signing in didn't work, for the visitor's pages. */
+function AuthError({ code }: { code: string | null }) {
+  const text = describeAuthError(useTexts(), code)
+  return (
+    text && (
+      <p role="alert" className="notice">
+        {text}
+      </p>
+    )
+  )
+}
+
 /** The pages for someone who isn't signed in. Any other address shows what CEPI is, and signing in leads there. */
 function Visitor({ authError }: { authError: string | null }) {
+  const notice = <AuthError code={authError} />
   const [router] = useState(() =>
     createBrowserRouter([
       {
         element: <VisitorLayout />,
         children: [
-          { path: '/recipes', element: <VisitorRecipes authError={authError} /> },
-          { path: '/recipes/public/:address', element: <PublicRecipe notice={authError} /> },
-          { path: '/shared/:token', element: <SharedRecipe notice={authError} /> },
-          { path: '/invite', element: <InvitePage notice={authError} /> },
-          { path: '*', element: <Landing error={authError} /> },
+          { path: '/recipes', element: <VisitorRecipes notice={notice} /> },
+          { path: '/recipes/public/:address', element: <PublicRecipe notice={notice} /> },
+          { path: '/shared/:token', element: <SharedRecipe notice={notice} /> },
+          { path: '/invite', element: <InvitePage notice={notice} /> },
+          { path: '*', element: <Landing notice={notice} /> },
         ],
       },
     ]),
@@ -99,23 +117,21 @@ function Visitor({ authError }: { authError: string | null }) {
 }
 
 /** The public recipes, at the address they also have when signed in. */
-function VisitorRecipes({ authError }: { authError: string | null }) {
+function VisitorRecipes({ notice }: { notice: ReactNode }) {
+  const t = useTexts()
   const [params] = useSearchParams()
-  if (!params.has('public')) return <Landing error={authError} />
+  if (!params.has('public')) return <Landing notice={notice} />
   return (
     <main className="page gallery">
-      {authError && (
-        <p role="alert" className="notice">
-          {authError}
-        </p>
-      )}
-      <h1>Recipes</h1>
+      {notice}
+      <h1>{t.recipes}</h1>
       <PublicRecipes />
     </main>
   )
 }
 
 function VisitorLayout() {
+  const t = useTexts()
   // Read on every page, also so that signing in comes back to the one that is open.
   const { pathname, search } = useLocation()
   const onList = pathname === '/recipes' && new URLSearchParams(search).has('public')
@@ -125,15 +141,16 @@ function VisitorLayout() {
         <Link className="brand" to="/">
           <Brand />
         </Link>
-        <nav className="visitor-nav" aria-label="Pages">
+        <nav className="visitor-nav" aria-label={t.pages}>
           <Link to={PUBLIC_LIST} aria-current={onList || pathname.startsWith('/recipes/public/') ? 'page' : undefined}>
-            Recipes
+            {t.recipes}
           </Link>
         </nav>
+        <LanguageSwitch />
         {/* On an invite link's page, only its own button brings the link along. */}
         {pathname !== '/invite' && (
           <a className="button" href={signInUrl()}>
-            Sign in
+            {t.signIn}
           </a>
         )}
       </header>
@@ -195,13 +212,14 @@ function Layout({ user, onSignOut }: Omit<SignedInProps, 'onSignedOut'>) {
 }
 
 function PageNotFound() {
+  const t = useTexts()
   return (
     <main className="page">
       <section className="empty">
-        <h2>Page not found</h2>
+        <h2>{t.pageNotFound}</h2>
         <p>
           <Link className="button" to="/recipes">
-            Go to your recipes
+            {t.goToRecipes}
           </Link>
         </p>
       </section>

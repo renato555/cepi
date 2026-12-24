@@ -46,10 +46,11 @@ class IngredientLine(BaseModel):
     """One ingredient line. Fields the line doesn't have are left out."""
 
     item: str = Field(
-        description="What you buy, as a lowercase singular English name without amount, size, "
-        "brand or preparation. Use the same name for the same thing in every recipe: amounts add "
-        "up by it. When the line offers alternatives, the first one.",
-        examples=["cucumber", "canned tuna", "chicken breast"],
+        description="What you buy, as a lowercase singular name in the recipe's language, without "
+        "amount, size, brand or preparation; in Croatian in the nominative, however the sentence "
+        "would inflect it. Use the same name for the same thing in every recipe: amounts add up by "
+        "it. When the line offers alternatives, the first one.",
+        examples=["cucumber", "canned tuna", "chicken breast", "crveni luk", "brašno", "jaje"],
     )
     amount: float | None = Field(
         default=None,
@@ -76,13 +77,13 @@ class IngredientLine(BaseModel):
         default=None,
         exclude_if=_is_none,
         description="Everything else the cook needs: size, preparation, alternatives, pack "
-        "weight. Written after the item, and never scaled.",
-        examples=["large, diced", "or spaghetti", "(160 g)", "to taste"],
+        "weight. In the recipe's language, written at the end of the line, and never scaled.",
+        examples=["large, diced", "or spaghetti", "(160 g)", "to taste", "sitno nasjeckan"],
     )
     optional: bool = Field(
         default=False,
         description="True for optional lines and for every line of an optional group. The app "
-        "adds '(optional)' to the line.",
+        "adds '(optional)' to the line, in the recipe's language.",
     )
 
 
@@ -90,7 +91,8 @@ class IngredientGroup(BaseModel):
     """A named group of lines, for recipes with distinct components."""
 
     group: str = Field(
-        description="Group heading.", examples=["For the sauce", "For the dough", "To serve"]
+        description="Group heading, in the recipe's language.",
+        examples=["For the sauce", "For the dough", "To serve", "Za umak"],
     )
     items: list[IngredientLine]
 

@@ -35,6 +35,7 @@ from cepi_api.access import has_access, hash_token, may_enter
 from cepi_api.config import Settings, get_settings
 from cepi_api.db import get_session
 from cepi_api.google import GoogleClient, GoogleError, GoogleIdentity, get_google
+from cepi_api.language import DEFAULT_LANGUAGE, LANGUAGES, Language
 from cepi_api.models import Household, User, UserSession
 
 log = logging.getLogger(__name__)
@@ -139,10 +140,16 @@ def _refuse(
     return response
 
 
-def _upsert_user(db: Session, identity: GoogleIdentity) -> User:
+def _upsert_user(db: Session, identity: GoogleIdentity, language: Language) -> User:
+    """`language` is for a new account: the one the visitor saw."""
     user = db.scalar(select(User).where(User.google_sub == identity.sub))
     if user is None:
-        user = User(google_sub=identity.sub, email=identity.email, household=Household())
+        user = User(
+            google_sub=identity.sub,
+            email=identity.email,
+            household=Household(),
+            language=language,
+        )
         db.add(user)
     user.email = identity.email
     user.name = identity.name
@@ -224,6 +231,7 @@ class Me(BaseModel):
     email: str
     name: str | None
     picture_url: str | None
+    language: Language
 
 
 @router.get("/auth/google/login")
@@ -231,20 +239,28 @@ def google_login(
     settings: AppSettings,
     google: Google,
     next_page: Annotated[str, Query(alias="next")] = "/",
+    language: Annotated[str, Query(description="The one the page is in.")] = DEFAULT_LANGUAGE,
 ) -> RedirectResponse:
-    return _to_google(settings, google, _own_page(next_page))
+    return _to_google(settings, google, language, _own_page(next_page))
 
 
 @router.post("/auth/google/login")
 def google_login_with_invite(
-    settings: AppSettings, google: Google, invite: Annotated[str, Form(max_length=100)]
+    settings: AppSettings,
+    google: Google,
+    invite: Annotated[str, Form(max_length=100)],
+    language: Annotated[str, Form(description="The one the page is in.")] = DEFAULT_LANGUAGE,
 ) -> RedirectResponse:
     """From an invite link's page. A form, because the token must not be in an address."""
-    return _to_google(settings, google, invite_links.PAGE, invite)
+    return _to_google(settings, google, language, invite_links.PAGE, invite)
 
 
 def _to_google(
-    settings: Settings, google: GoogleClient, next_page: str, invite: str | None = None
+    settings: Settings,
+    google: GoogleClient,
+    language: str,
+    next_page: str,
+    invite: str | None = None,
 ) -> RedirectResponse:
     if not settings.google_configured:
         return _refuse("not_configured", settings, next_page, invite)
@@ -254,7 +270,14 @@ def _to_google(
     url = google.authorization_url(
         state=state, code_challenge=challenge, redirect_uri=redirect_uri(settings)
     )
-    saved = {"state": state, "verifier": verifier, "next": next_page, "iat": int(time.time())}
+    saved = {
+        "state": state,
+        "verifier": verifier,
+        "next": next_page,
+        # Nothing that is sent along may keep someone from signing in.
+        "language": language if language in LANGUAGES else DEFAULT_LANGUAGE,
+        "iat": int(time.time()),
+    }
     if invite:
         saved["invite"] = invite
     response = RedirectResponse(url, status.HTTP_303_SEE_OTHER)
@@ -317,7 +340,7 @@ def google_callback(
         # A new sign-in in this browser replaces its old session.
         if old := request.cookies.get(SESSION_COOKIE):
             db.execute(delete(UserSession).where(UserSession.id == hash_token(old)))
-        user = _upsert_user(db, identity)
+        user = _upsert_user(db, identity, saved.get("language", DEFAULT_LANGUAGE))
         if used is not None:
             user.let_in_at = _now()
             db.flush()
@@ -353,4 +376,16 @@ def logout(request: Request, db: DbSession, settings: AppSettings) -> Response:
 
 @router.get("/me")
 def me(user: CurrentUser) -> Me:
-    return Me(id=user.id, email=user.email, name=user.name, picture_url=user.picture_url)
+    return Me.model_validate(user, from_attributes=True)
+
+
+class ChosenLanguage(BaseModel):
+    language: Language
+
+
+@router.put("/me/language")
+def choose_language(chosen: ChosenLanguage, user: CurrentUser, db: DbSession) -> Me:
+    """The app's, and what Claude writes recipes in for them. Recipes stay as they are."""
+    user.language = chosen.language
+    db.commit()
+    return Me.model_validate(user, from_attributes=True)

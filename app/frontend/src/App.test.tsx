@@ -9,6 +9,7 @@ const ana: User = {
   email: 'ana@example.com',
   name: 'Ana Kovač',
   picture_url: 'https://lh3.googleusercontent.com/a/ana',
+  language: 'en',
 }
 
 const LINGUINE: RecipeDetail = {
@@ -16,13 +17,12 @@ const LINGUINE: RecipeDetail = {
   address: 'creamy-garlic-prawn-linguine-k3v9x2',
   mine: true,
   owner_name: 'Ana Kovač',
+  language: 'en',
   title: 'Creamy Garlic Prawn Linguine',
   description: 'Quick pasta with prawns in a garlic cream sauce.',
   servings: 2,
   prep_minutes: 10,
   cook_minutes: 20,
-  prep_time: '10 min',
-  cook_time: '20 min',
   ingredients: [
     { item: 'linguine', amount: 200, unit: 'g', optional: false },
     { item: 'prawns', amount: 300, unit: 'g', optional: false },
@@ -38,14 +38,12 @@ const LINGUINE: RecipeDetail = {
 const LINGUINE_CARD: RecipeCard = {
   id: LINGUINE.id,
   address: LINGUINE.address,
+  language: 'en',
   title: LINGUINE.title,
   description: LINGUINE.description,
   servings: LINGUINE.servings,
   prep_minutes: LINGUINE.prep_minutes,
   cook_minutes: LINGUINE.cook_minutes,
-  prep_time: LINGUINE.prep_time,
-  cook_time: LINGUINE.cook_time,
-  total_time: '30 min',
   image_url: null,
   mine: true,
   owner_name: LINGUINE.owner_name,
@@ -140,7 +138,7 @@ test("the menu under the person's name leads to the settings", async () => {
 })
 
 test('signed in without a name or picture: falls back to the email and its initial', async () => {
-  fakeApi({ ...ana, name: null, picture_url: null })
+  fakeApi({ ...ana, name: null, picture_url: null, language: 'en' })
   render(<App />)
   expect(await screen.findByText('ana@example.com')).toBeInTheDocument()
   expect(screen.getByText('A')).toHaveClass('avatar-initial')

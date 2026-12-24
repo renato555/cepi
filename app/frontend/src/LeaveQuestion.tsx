@@ -1,15 +1,17 @@
 import ConfirmDialog from './ConfirmDialog'
+import { useTexts } from './texts'
 
 export default function LeaveQuestion({ onLeave, onStay }: { onLeave: () => void; onStay: () => void }) {
+  const { leave } = useTexts()
   return (
     <ConfirmDialog
-      title="Leave without saving?"
-      confirm="Leave"
-      cancel="Keep editing"
+      title={leave.title}
+      confirm={leave.confirm}
+      cancel={leave.stay}
       onConfirm={onLeave}
       onCancel={onStay}
     >
-      <p>What you changed will be lost.</p>
+      <p>{leave.text}</p>
     </ConfirmDialog>
   )
 }

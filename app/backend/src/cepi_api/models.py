@@ -61,6 +61,9 @@ class User(Base):
     # Who lives together. Changes only in `households`, under its lock.
     household_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("households.id"), index=True)
 
+    # The app's, one of `language.LANGUAGES`; Claude writes recipes for them in it too.
+    language: Mapped[str] = mapped_column(String(2), server_default="en")
+
     # What the person likes and doesn't eat, as markdown (`preferences`). Read only when asked for.
     preferences: Mapped[str] = mapped_column(Text, server_default="", deferred=True)
     # One more with every save.
@@ -257,12 +260,13 @@ class Recipe(NutritionColumns, Base):
     )
     # Finds the recipe in its address (`addresses`); never changes. Knowing it gives no access.
     code: Mapped[str] = mapped_column(String(20), unique=True)
+    # The one it is written in, one of `language.LANGUAGES`.
+    language: Mapped[str] = mapped_column(String(2), server_default="en")
     title: Mapped[str] = mapped_column(Text)
     # Empty when the recipe has none.
     description: Mapped[str] = mapped_column(Text)
     # How many people the amounts feed as written.
     servings: Mapped[int] = mapped_column(Integer)
-    # Shown as "1 hr 15 min" (`recipes.format_minutes`).
     prep_minutes: Mapped[int] = mapped_column(Integer)
     cook_minutes: Mapped[int] = mapped_column(Integer)
     instructions: Mapped[list[str]] = mapped_column(ARRAY(Text))
@@ -372,7 +376,7 @@ class PhotoGeneration(Base):
     )
     # "running", "done" (the picture was delivered) or "failed".
     status: Mapped[str] = mapped_column(String(10))
-    # Why it failed: a key of `generation.PROBLEMS`.
+    # Why it failed: one of `generation.Problem`.
     problem: Mapped[str | None] = mapped_column(String(20))
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 

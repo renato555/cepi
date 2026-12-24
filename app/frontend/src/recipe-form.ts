@@ -10,8 +10,10 @@ import type {
   RecipeDetail,
   RecipeNutrition,
 } from './api'
+import type { Language } from './language'
 import { formatAmount, parseAmount } from './line'
 import { fromTyped, saysTheSame, toTyped, type TypedNutrition } from './nutrition'
+import type { Texts } from './texts'
 
 /** Rows keep their key when they move, so React keeps their inputs and problems find them. */
 type Keyed = { key: number }
@@ -27,6 +29,7 @@ export type Section = Keyed & { heading: string | null; lines: LineRow[] }
 export type TextRow = Keyed & { text: string }
 
 export type Form = {
+  language: Language
   title: string
   description: string
   servings: string
@@ -69,6 +72,7 @@ export function toForm(recipe: RecipeDetail): Form {
     else sections.push(newSection(null, [toRow(entry)]))
   }
   return {
+    language: recipe.language,
     title: recipe.title,
     description: recipe.description,
     servings: String(recipe.servings),
@@ -116,6 +120,7 @@ export function toContent(form: Form): RecipeContent {
     else ingredients.push({ group: tidy(heading), items })
   }
   return {
+    language: form.language,
     title: tidy(form.title),
     description: tidy(form.description),
     servings: wholeNumber(form.servings),
@@ -185,6 +190,7 @@ export const fieldId = {
 /** The id of the field a problem's `loc` points at, following the order `toContent` wrote. */
 function placeOf(form: Form, [top, ...rest]: Problem['loc']): string {
   switch (top) {
+    case 'language':
     case 'title':
     case 'description':
     case 'servings':
@@ -228,45 +234,51 @@ function placeInLine(row: LineRow, field: string | number | undefined): string {
   return fieldId.line(row, 'item')
 }
 
-export function explain({ loc, type, msg, ctx = {} }: Problem): string {
+export function explain({ loc, type, ctx = {} }: Problem, texts: Texts['fieldProblems']): string {
   switch (type) {
     case 'missing':
     case 'string_too_short':
-      return 'Fill this in.'
+      return texts.missing
     case 'string_too_long':
-      return `Too long: at most ${ctx.max_length} characters.`
+      return texts.tooLong(ctx.max_length)
     case 'int_type':
-      return 'Write a whole number.'
+      return texts.wholeNumber
     case 'float_type':
-      return 'Write a number like 200, 0.5, ½, 1 1/2 or 2–3.'
+      return texts.number
     case 'less_than_equal':
-      return `At most ${ctx.le}.`
+      return texts.atMost(ctx.le)
     case 'greater_than_equal':
-      return `At least ${ctx.ge}.`
+      return texts.atLeast(ctx.ge)
     case 'amount_missing':
-      return 'Add an amount, or take the unit out.'
+      return texts.amountMissing
     case 'amount_not_positive':
-      return 'Must be more than 0.'
+      return texts.notPositive
     case 'range_reversed':
-      return 'The second number must be the larger one.'
+      return texts.rangeReversed
     case 'unit_missing':
-      return 'Choose a unit; things you count are “piece”.'
+      return texts.unitMissing
     case 'too_short':
-      if (loc.length > 1) return 'Add an ingredient, or remove the heading.'
-      return loc[0] === 'ingredients' ? 'Add at least one ingredient.' : 'Add at least one step.'
+      if (loc.length > 1) return texts.emptyGroup
+      return loc[0] === 'ingredients' ? texts.noIngredients : texts.noSteps
     case 'too_long':
-      return `Too many: at most ${ctx.max_length}.`
+      return texts.tooMany(ctx.max_length)
+    case 'too_many_lines':
+      return texts.tooManyLines(ctx.max_lines)
+    case 'recipe_too_long':
+      return texts.recipeTooLong
+    case 'invalid_character':
+      return texts.badCharacter
     default:
-      return `${msg}.`
+      return texts.other
   }
 }
 
 /** The API's problems with the recipe `toContent(form)` made, by field. */
-export function placeProblems(form: Form, problems: Problem[]): Problems {
+export function placeProblems(form: Form, problems: Problem[], t: Texts): Problems {
   const placed: Problems = {}
   for (const problem of problems) {
     // The first problem of a field is enough to act on.
-    placed[placeOf(form, problem.loc)] ??= explain(problem)
+    placed[placeOf(form, problem.loc)] ??= explain(problem, t.fieldProblems)
   }
   return placed
 }

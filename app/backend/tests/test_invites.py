@@ -442,3 +442,15 @@ def test_tokens_are_in_no_log_and_no_address_that_is_sent(google, ana, caplog) -
     assert token not in caplog.text
     assert "eve@example.com" not in caplog.text.lower()
     assert SESSION_COOKIE not in caplog.text
+
+
+@pytest.mark.parametrize(("sent", "language"), [("hr", "hr"), ("en", "en"), ("de", "en")])
+def test_a_new_account_gets_the_language_of_the_links_page(
+    google, ana: User, sent: str, language: str
+) -> None:
+    google.identity = EVE
+    client = browser()
+    form = {"invite": app_link(ana), "language": sent}
+    asked = client.post("/api/auth/google/login", data=form)
+    back(client, query_of(asked.headers["location"])["state"])
+    assert client.get("/api/me").json()["language"] == language

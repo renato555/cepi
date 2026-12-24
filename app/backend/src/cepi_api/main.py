@@ -23,10 +23,7 @@ from cepi_api import (
 )
 from cepi_api.config import get_settings
 from cepi_api.db import get_session
-from cepi_api.generation import GenerationRefused, PhotoGenerationOff, PhotoQuotaUsedUp
-from cepi_api.groceries import GroceriesError
-from cepi_api.households import HouseholdError
-from cepi_api.photos import PhotoError, PhotosBusy
+from cepi_api.refusals import Refusal
 from cepi_api.saving import RecipeNotFound
 
 
@@ -59,26 +56,9 @@ def not_found(_request: Request, _error: Exception) -> JSONResponse:
     return JSONResponse({"detail": "Not found"}, status.HTTP_404_NOT_FOUND)
 
 
-@app.exception_handler(HouseholdError)
-@app.exception_handler(GroceriesError)
-@app.exception_handler(PhotoError)
-def refused(_request: Request, error: Exception) -> JSONResponse:
-    return JSONResponse({"detail": str(error)}, status.HTTP_422_UNPROCESSABLE_CONTENT)
-
-
-@app.exception_handler(PhotosBusy)
-def photos_busy(_request: Request, error: PhotosBusy) -> JSONResponse:
-    return JSONResponse({"detail": str(error)}, status.HTTP_503_SERVICE_UNAVAILABLE)
-
-
-@app.exception_handler(GenerationRefused)
-def generation_refused(_request: Request, error: GenerationRefused) -> JSONResponse:
-    code = status.HTTP_409_CONFLICT
-    if isinstance(error, PhotoQuotaUsedUp):
-        code = status.HTTP_429_TOO_MANY_REQUESTS
-    elif isinstance(error, PhotoGenerationOff):
-        code = status.HTTP_503_SERVICE_UNAVAILABLE
-    return JSONResponse({"detail": str(error)}, code)
+@app.exception_handler(Refusal)
+def refused(_request: Request, error: Refusal) -> JSONResponse:
+    return JSONResponse({"detail": {"code": error.code, "values": error.values}}, error.status)
 
 
 @app.get("/api/health")

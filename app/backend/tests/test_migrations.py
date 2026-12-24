@@ -634,3 +634,21 @@ def test_what_is_ticked_off_starts_the_history(alembic_cfg: Config) -> None:
         rows = c.execute(text("SELECT name, amounts FROM bought_items")).all()
         c.execute(text("DELETE FROM households WHERE id = :id"), {"id": household})
     assert [tuple(row) for row in rows] == [("leek", {"piece": 2})]
+
+
+def test_0025_says_that_everything_so_far_is_in_english(
+    old_database: None, alembic_cfg: Config
+) -> None:
+    insert_old_recipe("toast", "2", [])
+    command.upgrade(alembic_cfg, "0024")
+    tables = ("SELECT * FROM users", "SELECT * FROM recipes")
+    before = [query(table) for table in tables]
+
+    command.upgrade(alembic_cfg, "0025")
+
+    for table in ("users", "recipes"):
+        assert query(f"SELECT language FROM {table}") == [("en",)]
+
+    command.downgrade(alembic_cfg, "0024")
+
+    assert [query(table) for table in tables] == before

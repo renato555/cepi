@@ -25,7 +25,10 @@ AppSettings = Annotated[Settings, Depends(get_settings)]
 class AskingApp(BaseModel):
     """An app that wants to connect."""
 
-    name: str = Field(description="What the app calls itself; any program can use any name.")
+    name: str = Field(
+        description="What the app calls itself; any program can use any name. "
+        "Empty when it said none."
+    )
     return_host: str = Field(description="Where the person is sent back to.")
     on_this_computer: bool
 

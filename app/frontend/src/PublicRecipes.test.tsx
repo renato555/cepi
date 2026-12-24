@@ -3,18 +3,16 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
 import type { PublicCard, PublicRecipe, RecipeDetail, User } from './api'
 
-const ben: User = { id: 'ben', email: 'ben@example.com', name: 'Ben', picture_url: null }
+const ben: User = { id: 'ben', email: 'ben@example.com', name: 'Ben', picture_url: null, language: 'en' }
 
 const card = (title: string, more: Partial<PublicCard> = {}): PublicCard => ({
   address: `${title.toLowerCase()}-k3v9x2`,
+  language: 'en',
   title,
   description: `About ${title}.`,
   servings: 2,
   prep_minutes: 10,
   cook_minutes: 20,
-  prep_time: '10 min',
-  cook_time: '20 min',
-  total_time: '30 min',
   meals: ['dinner'],
   image_url: null,
   nutrition: null,

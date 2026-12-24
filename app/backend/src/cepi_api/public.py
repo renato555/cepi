@@ -24,7 +24,6 @@ from cepi_api.recipes import (
     RecipeInFull,
     basics,
     detail,
-    format_minutes,
     image_version,
     in_full,
     photo_response,
@@ -44,7 +43,6 @@ _MEALS = Field(description="The meals it suits, in the order of a day; empty whe
 
 class PublicCard(RecipeBasics):
     address: str = _ADDRESS
-    total_time: str = Field(description="Prep and cook time together.")
     meals: list[MealName] = _MEALS
 
 
@@ -71,7 +69,6 @@ def list_public(db: DbSession) -> list[PublicCard]:
     return [
         PublicCard(
             address=recipe.address,
-            total_time=format_minutes(recipe.prep_minutes + recipe.cook_minutes),
             meals=recipe.meals,
             **basics(recipe, _photo_url(recipe, updated_at)),
         )

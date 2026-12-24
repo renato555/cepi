@@ -4,7 +4,6 @@ owner. `test_sharing` has the other readers."""
 import uuid
 from datetime import UTC, datetime
 
-import pytest
 from fastapi.testclient import TestClient
 from helpers import make_lines, make_recipe, signed_in_client
 from sqlalchemy import update
@@ -12,17 +11,9 @@ from sqlalchemy import update
 from cepi_api import db
 from cepi_api.main import app
 from cepi_api.models import Recipe, RecipeImage, User
-from cepi_api.recipes import format_minutes
 
 JPEG = b"\xff\xd8\xff\xe0" + b"fake jpeg body"
 PNG = b"\x89PNG\r\n\x1a\n" + b"fake png body"
-
-
-@pytest.mark.parametrize(
-    ("minutes", "text"), [(0, "0 min"), (45, "45 min"), (60, "1 hr"), (75, "1 hr 15 min")]
-)
-def test_format_minutes(minutes: int, text: str) -> None:
-    assert format_minutes(minutes) == text
 
 
 # --- GET /api/recipes ---------------------------------------------------------------------------
@@ -52,12 +43,9 @@ def test_list_has_only_the_users_own_recipes_as_cards(ana: User, ben: User) -> N
     assert card["description"] == "About tuna-pasta."
     assert card["servings"] == 2
     assert (card["prep_minutes"], card["cook_minutes"]) == (10, 65)
-    assert card["prep_time"] == "10 min"
-    assert card["cook_time"] == "1 hr 5 min"
-    assert card["total_time"] == "1 hr 15 min"
+    assert card["language"] == "en"
     assert card["image_url"].startswith(f"/api/recipes/{pasta.id}/image?v=")
     assert cards[0]["image_url"] is None
-    assert cards[0]["total_time"] == "5 min"
     assert (card["meals"], cards[0]["meals"]) == (["lunch"], [])
     assert set(card) == {
         "id",
@@ -67,9 +55,7 @@ def test_list_has_only_the_users_own_recipes_as_cards(ana: User, ben: User) -> N
         "servings",
         "prep_minutes",
         "cook_minutes",
-        "prep_time",
-        "cook_time",
-        "total_time",
+        "language",
         "image_url",
         "mine",
         "owner_name",
@@ -237,8 +223,7 @@ def test_detail_in_full_with_groups_and_notes(ana: User) -> None:
         "servings": 2,
         "prep_minutes": 10,
         "cook_minutes": 65,
-        "prep_time": "10 min",
-        "cook_time": "1 hr 5 min",
+        "language": "en",
         "ingredients": ingredients,
         "instructions": ["Boil the pasta.", "Make the sauce.", "Toss together."],
         "notes": ["Use good tuna.", "Keeps for a day."],

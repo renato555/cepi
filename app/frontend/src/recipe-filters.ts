@@ -1,37 +1,30 @@
 // The filters on the Recipes page: what each asks of a recipe, and how they are written in the address.
 
 import { MEAL_LABELS, type PublicCard, type MealLabel } from './api'
+import type { Language } from './language'
 
 /** What a recipe may lack, so that a filter can't say whether it fits. */
 type Lacking = 'meals' | 'nutrition'
 
 type NumberFilter = {
-  /** Also its name in the address. */
+  /** Its name in the address, and in the texts. */
   key: 'quick' | 'light' | 'protein'
-  name: string
-  limit: string
   /** Null when the recipe doesn't say. */
   fits: (recipe: PublicCard) => boolean | null
 }
 
-/** They follow from a recipe's numbers; the limits are the same for everyone. */
+/** They follow from a recipe's numbers; the limits are the same for everyone, and the texts name them. */
 export const NUMBER_FILTERS: NumberFilter[] = [
   {
     key: 'quick',
-    name: 'Quick',
-    limit: 'up to 20 min',
     fits: ({ prep_minutes, cook_minutes }) => prep_minutes + cook_minutes <= 20,
   },
   {
     key: 'light',
-    name: 'Light',
-    limit: 'up to 450 kcal',
     fits: ({ nutrition }) => nutrition && nutrition.calories <= 450,
   },
   {
     key: 'protein',
-    name: 'High protein',
-    limit: '30 g or more',
     fits: ({ nutrition }) => nutrition && nutrition.protein >= 30,
   },
 ]
@@ -67,6 +60,12 @@ export function withoutFilters(params: URLSearchParams): URLSearchParams {
   for (const { key } of NUMBER_FILTERS) changed.delete(key)
   return changed
 }
+
+/** Those in the reader's language first, otherwise as they were. */
+export const byLanguage = <Card extends PublicCard>(recipes: Card[], language: Language): Card[] => [
+  ...recipes.filter((recipe) => recipe.language === language),
+  ...recipes.filter((recipe) => recipe.language !== language),
+]
 
 export type Filtered<Card> = {
   shown: Card[]

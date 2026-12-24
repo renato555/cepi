@@ -3,6 +3,8 @@
 // ingredient line.
 
 import type { Amount, IngredientLine } from './api'
+import { currentLanguage, type Language } from './language'
+import { TEXTS } from './texts'
 
 /** The backend's units (`ingredients.UNITS`). */
 export const UNITS = ['g', 'ml', 'tsp', 'tbsp', 'cup', 'piece', 'clove', 'can', 'sheet', 'handful', 'pinch', 'bunch']
@@ -44,30 +46,20 @@ function readable(value: number): number {
 }
 
 /** An amount as it is, with fraction signs except for grams and millilitres: 1.5 → "1½". */
-export function formatAmount(value: number, unit: string | undefined): string {
+export function formatAmount(value: number, unit: string | undefined, language: Language = currentLanguage()): string {
   if (!isMetric(unit)) {
     const whole = Math.floor(value)
     const fraction = FRACTIONS.find(([, size]) => Math.abs(value - whole - size) < 0.001)
     if (fraction) return `${whole || ''}${fraction[0]}`
   }
-  return String(round3(value))
-}
-
-const UNIT_PLURALS: Record<string, string> = {
-  cup: 'cups',
-  clove: 'cloves',
-  can: 'cans',
-  sheet: 'sheets',
-  handful: 'handfuls',
-  pinch: 'pinches',
-  bunch: 'bunches',
-  piece: 'pieces',
+  const written = String(round3(value))
+  return language === 'hr' ? written.replace('.', ',') : written
 }
 
 /** What to buy: "200 g + 1 piece", or nothing when nobody said how much. */
 export function writeAmounts(amounts: Amount[]): string {
   return amounts
-    .map(({ amount, unit }) => `${formatAmount(amount, unit)} ${(amount > 1 && UNIT_PLURALS[unit]) || unit}`)
+    .map(({ amount, unit }) => `${formatAmount(amount, unit)} ${TEXTS[currentLanguage()].unit(unit, amount)}`)
     .join(' + ')
 }
 
@@ -93,38 +85,68 @@ function plural(name: string): string {
   return `${name}s`
 }
 
-/**
- * The line as the cook reads it, with its amounts multiplied by `factor`. Scaled amounts are rounded
- * to something readable: whole grams and millilitres, simple fractions for the rest.
- */
-export function writeLine(line: IngredientLine, factor = 1): string {
-  const { amount, amount_max, unit, note, optional } = line
-  let { item } = line
-  let start: string
-  if (amount === undefined) {
-    start = item.charAt(0).toUpperCase() + item.slice(1)
-  } else {
-    const shown = [amount, amount_max ?? amount].map((value) => {
-      if (factor === 1) return value
-      return isMetric(unit) ? Math.max(1, Math.round(value * factor)) : readable(value * factor)
-    })
-    const [low, high] = shown.map((value) => formatAmount(value, unit))
-    const number = low === high ? low : `${low}–${high}`
-    const many = shown[1] > 1
-    if (unit === 'piece') {
-      start = `${number} ${many ? plural(item) : item}`
-    } else {
-      if (unit === 'can') item = item.replace(/^canned /, '')
-      start = `${number} ${(many && UNIT_PLURALS[unit ?? '']) || unit} ${item}`
-    }
-  }
-  const end = note ? (note.startsWith('(') ? ` ${note}` : `, ${note}`) : ''
-  return start + end + (optional ? ' (optional)' : '')
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
+/** The amount times `factor`, or both ends of the range: as text, and the number its unit goes by. */
+function writeAmount(line: IngredientLine, factor: number, language: Language): { number: string; upper: number } | null {
+  const { amount, amount_max, unit } = line
+  if (amount === undefined) return null
+  const shown = [amount, amount_max ?? amount].map((value) => {
+    if (factor === 1) return value
+    return isMetric(unit) ? Math.max(1, Math.round(value * factor)) : readable(value * factor)
+  })
+  const [low, high] = shown.map((value) => formatAmount(value, unit, language))
+  return { number: low === high ? low : `${low}–${high}`, upper: shown[1] }
 }
+
+const writeNote = (note: string | undefined) => (note ? (note.startsWith('(') ? ` ${note}` : `, ${note}`) : '')
+
+function writeEnglish({ item, unit, note, optional }: IngredientLine, amount: ReturnType<typeof writeAmount>): LinePart[] {
+  let start = capital(item)
+  if (amount) {
+    const { number, upper } = amount
+    if (unit === 'piece') start = `${number} ${upper > 1 ? plural(item) : item}`
+    else start = `${number} ${TEXTS.en.unit(unit!, upper)} ${unit === 'can' ? item.replace(/^canned /, '') : item}`
+  }
+  return [{ text: `${start}${writeNote(note)}${optional ? ` ${TEXTS.en.optional}` : ''}` }]
+}
+
+/**
+ * The item comes first and stays in the nominative: after an amount it would need another case, which can't be told
+ * from the nominative. "Crveni luk, 2 kom, sitno nasjeckan".
+ */
+function writeCroatian({ item, unit, note, optional }: IngredientLine, amount: ReturnType<typeof writeAmount>): LinePart[] {
+  const end = `${writeNote(note)}${optional ? ` ${TEXTS.hr.optional}` : ''}`
+  if (!amount) return [{ text: capital(item) + end }]
+  // "Tuna, 1 konzerva": the unit says it already.
+  const name = unit === 'can' ? item.replace(/^konzerviran\p{L}* | (iz|u) konzerv\p{L}*$/u, '') : item
+  return [
+    { text: `${capital(name)}, ` },
+    { text: `${amount.number} ${TEXTS.hr.unit(unit!, amount.upper)}`, amount: true },
+    ...(end ? [{ text: end }] : []),
+  ]
+}
+
+/** A part of a line; `amount` marks one that should stand out, where the item comes first. */
+export type LinePart = { text: string; amount?: boolean }
+
+/**
+ * The line as the cook reads it, in the recipe's language, with its amounts multiplied by `factor`. Scaled amounts are
+ * rounded to something readable: whole grams and millilitres, simple fractions for the rest.
+ */
+export function lineParts(line: IngredientLine, factor = 1, language: Language = 'en'): LinePart[] {
+  const amount = writeAmount(line, factor, language)
+  return language === 'hr' ? writeCroatian(line, amount) : writeEnglish(line, amount)
+}
+
+export const writeLine = (line: IngredientLine, factor = 1, language: Language = 'en') =>
+  lineParts(line, factor, language)
+    .map(({ text }) => text)
+    .join('')
 
 // --- reading --------------------------------------------------------------------------------------
 
-function parseNumber(written: string): number | null {
+function parseNumber(written: string, language: Language): number | null {
   const slash = /^(?:(\d+) +)?(\d+) ?\/ ?(\d+)$/.exec(written)
   if (slash) {
     const value = Number(slash[1] ?? 0) + Number(slash[2]) / Number(slash[3])
@@ -135,8 +157,8 @@ function parseNumber(written: string): number | null {
     const whole = written.slice(0, -1).trim()
     return /^\d*$/.test(whole) ? Number(whole) + fraction : null
   }
-  // "1,500" is 1500 to some and 1.5 to others.
-  if (/^[1-9]\d{0,2},\d{3}$/.test(written)) return null
+  // "1,500" is 1500 to some and 1.5 to others; in Croatian it is 1.5, and "1.500" is unclear.
+  if ((language === 'hr' ? /^[1-9]\d{0,2}\.\d{3}$/ : /^[1-9]\d{0,2},\d{3}$/).test(written)) return null
   return /^(\d+([.,]\d+)?|[.,]\d+)$/.test(written) ? Number(written.replace(',', '.')) : null
 }
 
@@ -144,10 +166,13 @@ function parseNumber(written: string): number | null {
  * The amount someone wrote: "200", "0,5", "½", "1 1/2", or a range ("2–3", "2-3"). Nothing written
  * is no amount; null means it can't be read.
  */
-export function parseAmount(written: string): Pick<IngredientLine, 'amount' | 'amount_max'> | null {
+export function parseAmount(
+  written: string,
+  language: Language = currentLanguage(),
+): Pick<IngredientLine, 'amount' | 'amount_max'> | null {
   const text = written.trim().replace(/\s+/g, ' ').replaceAll('⁄', '/')
   if (!text) return {}
-  const numbers = text.split(/ ?[-–—] ?/).map(parseNumber)
+  const numbers = text.split(/ ?[-–—] ?/).map((each) => parseNumber(each, language))
   if (numbers.length > 2 || numbers.includes(null)) return null
   const [amount, amount_max] = (numbers as number[]).map(round3)
   return amount_max === undefined ? { amount } : { amount, amount_max }

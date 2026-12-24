@@ -10,6 +10,7 @@ from cepi_api.models import User
 PER_SERVING = {"calories": 520, "protein": 31.5, "carbs": 60, "fat": 12}
 OTHER = {"calories": 480, "protein": 30, "carbs": 55, "fat": 11}
 STEW = {
+    "language": "en",
     "title": "Bean Stew",
     "servings": 4,
     "prep_minutes": 15,
