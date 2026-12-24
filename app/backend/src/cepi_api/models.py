@@ -128,6 +128,23 @@ class Grocery(Base):
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class BoughtItem(Base):
+    """That the household ticked an item off (`groceries`): it was bought, or was at home already.
+    This is kept when the item is gone, to see later what is bought again and again."""
+
+    __tablename__ = "bought_items"
+
+    household_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("households.id", ondelete="CASCADE"), primary_key=True
+    )
+    # Written like `Grocery.name`.
+    name: Mapped[str] = mapped_column(Text, primary_key=True)
+    # The same as `Grocery.bought_at` while the item is there: unticking it deletes this.
+    bought_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    # How much, by unit; empty when nobody said.
+    amounts: Mapped[dict[str, float]] = mapped_column(JSONB)
+
+
 class UsualItem(Base):
     """Something the household always wants to have (`groceries`), wherever it is now: it stays when
     the item is bought or removed."""
@@ -415,6 +432,7 @@ class OAuthToken(Base):
 __all__ = [
     "AppConnection",
     "Base",
+    "BoughtItem",
     "Grocery",
     "Household",
     "HouseholdInvitation",

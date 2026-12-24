@@ -755,6 +755,15 @@ def groceries_of(claude: Claude) -> dict[str, str | None]:
     return {each["name"]: each.get("amount") for items in found.values() for each in items}
 
 
+def test_claude_says_what_was_bought(ana: User, claude: Claude) -> None:
+    claude("update_groceries", to_buy=[{"name": "leek"}, {"name": "rice"}])
+    done = claude("update_groceries", bought=["Leek", "sugar"])
+    assert done == {"bought": ["leek"], "not_found": ["sugar"]}
+    assert groceries_of(claude) == {"rice": None}
+    items = signed_in_client(ana).get("/api/groceries").json()["items"]
+    assert {each["name"]: each["to_buy"] for each in items} == {"leek": False, "rice": True}
+
+
 def test_claude_changes_several_groceries_in_one_call(ana: User, claude: Claude) -> None:
     added = claude(
         "update_groceries",

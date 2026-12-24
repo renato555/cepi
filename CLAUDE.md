@@ -103,7 +103,9 @@ removed. A recipe's page shows first what the recipe needs, to untick what the h
 remembered (`left_out_items`), such as salt, and isn't selected the next time, until someone selects it; neither is
 what is optional. Adding a recipe again adds it again.
 A tick means bought, or at home already. The item stays in sight under **Done** for a few hours, and unticking brings
-its amounts back; then it is gone.
+its amounts back; then it is gone. That it was ticked off is kept, with the amounts and when (`bought_items`), so that
+CEPI can later suggest what is bought again and again as usual; nothing reads it yet. Unticking takes that back, and
+removing an item without a tick isn't buying it. Claude says what was bought with `bought` in `update_groceries`.
 
 `cepi_api/groceries.py` has the rules, the routes and every write, `cepi_api/grocery_needs.py` what a recipe
 needs, `cepi_api/sections.py` the built-in table of sections. Every change takes `households.hold_household_alone`

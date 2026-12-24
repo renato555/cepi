@@ -91,9 +91,9 @@ up what they need first.
 through the `usual` items that aren't to buy and ask which they need. Then read out what is to buy \
 and remove what they have after all. With store tools, offer prices, deals and the cart. Make an \
 item usual, or not any more, only when asked or after a yes; buying or removing it doesn't.
-- Bought, at home already or not wanted any more: remove it from what is to buy. A filled cart \
-isn't bought yet. CEPI has no products or prices; if the person has store tools, find products \
-there, fill the cart only after a yes, and never place an order.
+- Bought: say so in `bought`, which keeps it for later. At home already or not wanted any more: \
+`remove` it. A filled cart isn't bought yet. CEPI has no products or prices; if the person has \
+store tools, find products there, fill the cart only after a yes, and never place an order.
 - A recipe with an `owner` is that member's: say so. Only they can change it or get a photo made; \
 the person can save a copy on its page. Likewise only the person's own preferences can be changed.
 - In recipes and groceries, use the item names that are there already.
@@ -584,6 +584,7 @@ class GroceryUpdate(BaseModel):
     added: list[str] | None
     # The items that the change was about, as they are now.
     to_buy: list[GroceryEntry] | None
+    bought: list[str] | None
     removed: list[str] | None
     not_found: list[str] | None
     # The names that are usual now, and that aren't any more.
@@ -615,11 +616,18 @@ def update_groceries(
             max_length=MAX_ITEMS,
         ),
     ] = [],  # noqa: B006
+    bought: Annotated[
+        list[ItemName],
+        Field(
+            description="Names of items to buy that were bought. CEPI remembers that.",
+            max_length=MAX_ITEMS,
+        ),
+    ] = [],  # noqa: B006
     remove: Annotated[
         list[ItemName],
         Field(
-            description="Names of items that aren't to buy any more: bought, at home already, or "
-            "not wanted.",
+            description="Names of items that aren't to buy any more, but weren't bought: at home "
+            "already, or not wanted.",
             max_length=MAX_ITEMS,
         ),
     ] = [],  # noqa: B006
@@ -642,11 +650,12 @@ def update_groceries(
     """Change the household's groceries, when the person said what changed or said yes to your
     offer. Do everything in one call and name only the items it is about, by the names they have in
     get_overview: all others stay as they are. Says how the items are now, which ones are new
-    (`added`), and which to change, remove or make not usual were not found (`not_found`)."""
+    (`added`), and which to change, buy, remove or make not usual were not found (`not_found`)."""
     changes = _checked(
         GroceryChanges,
         to_buy=to_buy,
         change=change,
+        bought=bought,
         remove=remove,
         usual=usual,
         not_usual=not_usual,
@@ -663,6 +672,7 @@ def update_groceries(
         GroceryUpdate(
             added=done.added or None,
             to_buy=[_grocery(item) for item in now if item.to_buy] or None,
+            bought=done.bought or None,
             removed=[item.name for item in done.removed] or None,
             not_found=done.not_found or None,
             usual=done.usual or None,

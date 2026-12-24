@@ -604,3 +604,33 @@ def test_0020_keeps_the_chosen_sections(old_database: None, alembic_cfg: Config)
     command.downgrade(alembic_cfg, "0019")
     listed = "SELECT name, section FROM groceries WHERE removed_at IS NULL ORDER BY name"
     assert query(listed) == [("candle", "household"), ("leek", None)]
+
+
+def test_what_is_ticked_off_starts_the_history(alembic_cfg: Config) -> None:
+    household = uuid.uuid4()
+    command.downgrade(alembic_cfg, "0021")
+    try:
+        with db.get_engine().begin() as c:
+            c.execute(text("INSERT INTO households (id) VALUES (:id)"), {"id": household})
+            for name, to_buy, bought in (("leek", False, '{"piece": 2}'), ("rice", True, None)):
+                c.execute(
+                    text(
+                        "INSERT INTO groceries (id, household_id, name, to_buy, amounts, note,"
+                        " version, bought, bought_at) VALUES (:id, :household, :name, :to_buy,"
+                        " '{}', '', 1, CAST(:bought AS jsonb), :at)"
+                    ),
+                    {
+                        "id": uuid.uuid4(),
+                        "household": household,
+                        "name": name,
+                        "to_buy": to_buy,
+                        "bought": bought,
+                        "at": datetime.now(UTC) if bought else None,
+                    },
+                )
+    finally:
+        command.upgrade(alembic_cfg, "head")
+    with db.get_engine().begin() as c:
+        rows = c.execute(text("SELECT name, amounts FROM bought_items")).all()
+        c.execute(text("DELETE FROM households WHERE id = :id"), {"id": household})
+    assert [tuple(row) for row in rows] == [("leek", {"piece": 2})]

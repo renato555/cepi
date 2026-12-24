@@ -22,7 +22,16 @@ from sqlalchemy import func, select, update
 from cepi_api import db, groceries, households
 from cepi_api.groceries import shown
 from cepi_api.main import app
-from cepi_api.models import Grocery, Household, ItemSection, LeftOutItem, Recipe, User, UsualItem
+from cepi_api.models import (
+    BoughtItem,
+    Grocery,
+    Household,
+    ItemSection,
+    LeftOutItem,
+    Recipe,
+    User,
+    UsualItem,
+)
 from cepi_api.sections import section_of
 
 URL = "/api/groceries"
@@ -188,6 +197,7 @@ def test_a_removal_can_be_undone_for_a_while(ana: User, ben: User) -> None:
         {"to_buy": [new("egg", -2, "piece")]},
         {"to_buy": [new("egg", section="garden")]},
         {"to_buy": [new("Rice")], "remove": ["rice"]},
+        {"bought": ["rice"], "remove": ["rice"]},
         {"to_buy": [new("rice")], "change": [{"name": "rice"}]},
         {"change": [{"name": "rice"}, {"name": "Rice"}]},
         {"usual": ["egg"], "not_usual": ["Egg"]},
@@ -522,6 +532,53 @@ def test_what_was_ticked_off_a_while_ago_is_gone(ana: User) -> None:
     assert set(full(ana)) == {"rice"} and stored() == 1
     change(ana, to_buy=[new("leek")])
     assert to_buy(ana) == {"leek": "", "rice": ""}
+
+
+def history(user: User) -> list[tuple[str, dict]]:
+    with db.new_session() as s:
+        rows = s.scalars(
+            select(BoughtItem)
+            .join(User, User.household_id == BoughtItem.household_id)
+            .where(User.id == user.id)
+            .order_by(BoughtItem.bought_at, BoughtItem.name)
+        )
+        return [(row.name, row.amounts) for row in rows]
+
+
+def test_what_was_bought_is_kept_when_the_item_is_gone(ana: User, ben: User) -> None:
+    live_together(ana, ben)
+    change(ana, to_buy=[new("leek", 2, "piece"), new("rice"), new("egg"), new("oat")])
+    tick(ana, "leek", "rice")
+    tick(ben, "leek")  # twice is once
+    tick(ben, "rice", ticked=False)
+    assert history(ana) == [("leek", {"piece": 2})]
+
+    # Removed without a tick it wasn't bought; removed after one it was.
+    change(ana, remove=["egg", "leek"])
+    # Bought again, this time as Claude says it.
+    change(ana, to_buy=[new("leek", 1, "piece")])
+    answer = change(ana, bought=["leek", "candle"])
+    assert answer["not_found"] == ["candle"] and ticked_off(ana) == {"leek"}
+    with db.new_session() as s:
+        long_ago = datetime.now(UTC) - groceries.JUST_BOUGHT
+        s.execute(update(Grocery).where(Grocery.bought_at.is_not(None)).values(bought_at=long_ago))
+        s.commit()
+    change(ana, to_buy=[new("leek")])
+    assert history(ben) == [("leek", {"piece": 2}), ("leek", {"piece": 1})]
+
+    # It is the household's.
+    move_out(ben)
+    assert history(ben) == [] and len(history(ana)) == 2
+
+
+def test_ticking_back_and_forth_in_one_go_is_bought_once(ana: User) -> None:
+    item = change(ana, to_buy=[new("leek")])["items"][0]
+    ticks = [
+        {"id": item["id"], "version": item["version"], "ticked": ticked}
+        for ticked in (True, False, True)
+    ]
+    ok(signed_in_client(ana).post(f"{URL}/ticks", json={"ticks": ticks}))
+    assert history(ana) == [("leek", {})]
 
 
 def test_late_ticks(ana: User, ben: User) -> None:

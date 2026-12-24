@@ -2,7 +2,8 @@
 and change.
 
 An item goes by its name and is there once. Ticked off, it stays for a few hours to undo that, and
-then it is gone: CEPI doesn't know what is at home. What is usual is a list of names next to that,
+then it is gone: CEPI doesn't know what is at home. That it was ticked off is kept
+(`BoughtItem`); nothing reads that yet. What is usual is a list of names next to that,
 which only `usual` and `not_usual` change. The API's routes and the MCP's
 tools call the same functions, and every change goes through `Groceries`. What recipes
 need is in `grocery_needs`. See docs/plans/simplify.md.
@@ -27,6 +28,7 @@ from cepi_api.db import get_session
 from cepi_api.households import hold_household_alone
 from cepi_api.ingredients import UNITS, WRITE_CONFIG, IngredientLine, Name, Storable, Unit
 from cepi_api.models import (
+    BoughtItem,
     Grocery,
     ItemSection,
     LeftOutItem,
@@ -168,10 +170,27 @@ class Groceries:
         if item.to_buy:
             item.bought, item.bought_at = item.amounts, self.now
             item.to_buy, item.amounts = False, {}
+            self.db.add(
+                BoughtItem(
+                    household_id=self.household_id,
+                    name=item.name,
+                    bought_at=self.now,
+                    amounts=item.bought,
+                )
+            )
+            # One change can tick, untick and tick again.
+            self.db.flush()
 
     def put_back(self, item: Grocery) -> None:
         """It wasn't ticked off rightly: it is to buy as it was."""
         if item.bought is not None:
+            self.db.execute(
+                delete(BoughtItem).where(
+                    BoughtItem.household_id == self.household_id,
+                    BoughtItem.name == item.name,
+                    BoughtItem.bought_at == item.bought_at,
+                )
+            )
             item.to_buy, item.amounts = True, item.bought
             item.bought = item.bought_at = None
 
@@ -433,6 +452,7 @@ class GroceryChanges(BaseModel):
 
     to_buy: list[ToBuy] = Field(default=[], max_length=MAX_ITEMS)
     change: list[ItemChange] = Field(default=[], max_length=MAX_ITEMS)
+    bought: list[ItemName] = Field(default=[], max_length=MAX_ITEMS)
     remove: list[ItemName] = Field(default=[], max_length=MAX_ITEMS)
     # Apart from the others: an item can become usual and be to buy in one go. There can be any
     # number of usual items, only not in one change.
@@ -443,7 +463,7 @@ class GroceryChanges(BaseModel):
     def _check_names(self) -> Self:
         # The same item can be needed twice, for two dishes; anything else is said once.
         said = [*{each.name for each in self.to_buy}, *(each.name for each in self.change)]
-        said += self.remove
+        said += [*self.bought, *self.remove]
         usual = [*self.usual, *self.not_usual]
         if len(set(said)) < len(said) or len(set(usual)) < len(usual):
             raise PydanticCustomError("item_twice", "Say only one thing about each item")
@@ -462,6 +482,7 @@ class RemovedItem(BaseModel):
 class Changed(NamedTuple):
     added: list[str]
     changed: list[str]
+    bought: list[str]
     removed: list[RemovedItem]
     not_found: list[str]
     usual: list[str]
@@ -487,12 +508,19 @@ def _wanted_amounts(
 
 
 def change_groceries(db: Session, user_id: uuid.UUID, changes: GroceryChanges) -> Changed:
-    """Makes all the changes, except to items to change or remove, or to take off what is usual,
-    that aren't there (any more)."""
+    """Makes all the changes, except to items to change, tick off or remove, or to take off what
+    is usual, that aren't there (any more)."""
     groceries = Groceries(db, user_id)
     items = groceries.items
     before = set(items)
-    done = Changed([], [], [], [], [], [])
+    done = Changed([], [], [], [], [], [], [])
+
+    for name in changes.bought:
+        if name in items:
+            groceries.tick_off(items[name])
+            done.bought.append(name)
+        else:
+            done.not_found.append(name)
 
     for name in changes.remove:
         if name in items:
@@ -593,7 +621,7 @@ class ChangedGroceries(AllGroceries):
 
     removed: list[RemovedItem] = Field(description="They can be restored for a while.")
     not_found: list[str] = Field(
-        description="Items to change, remove or take off what is usual that aren't there."
+        description="Items to change, tick off, remove or take off what is usual that aren't there."
     )
 
 
