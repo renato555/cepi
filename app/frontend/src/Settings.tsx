@@ -69,23 +69,22 @@ export default function Settings({ onSignedOut }: { onSignedOut: () => void }) {
   }, [onSignedOut])
 
   return (
-    <main className="page form-page settings">
-      <h1>{t.settingsPage}</h1>
-      <LanguageChoice onSignedOut={onSignedOut} />
+    <main className="page settings-page">
+      <div className="settings-head">
+        <h1>{t.settingsPage}</h1>
+        <LanguageChoice onSignedOut={onSignedOut} />
+      </div>
       {load.kind === 'loading' && <p className="status">{t.settings.loading}</p>}
       {load.kind === 'error' && <p role="alert">{t.settings.couldntLoad(describeProblem(t, load.error))}</p>}
       {load.kind === 'loaded' && (
-        <>
+        <div className="settings-cards">
+          <Assistant url={load.connected.mcp_url} initial={load.connected.apps} />
           <Preferences initial={load.preferences} othersRead={load.othersRead} onDirty={setPreferencesDirty} />
-          <InviteSomeone initial={load.inviteLinks} />
-          <section aria-labelledby="connect-heading">
-            <h2 id="connect-heading">{t.settings.connect}</h2>
-            <p>{t.settings.connectText}</p>
-            <ConnectAssistant url={load.connected.mcp_url} command />
-          </section>
-          <Apps initial={load.connected.apps} />
-          <Account othersStay={load.othersRead} onDeleted={onSignedOut} />
-        </>
+          <div className="settings-side">
+            <InviteSomeone initial={load.inviteLinks} />
+            <Account othersStay={load.othersRead} onDeleted={onSignedOut} />
+          </div>
+        </div>
       )}
       {leaving && <LeaveQuestion {...leaving} />}
     </main>
@@ -115,9 +114,8 @@ function LanguageChoice({ onSignedOut }: { onSignedOut: () => void }) {
   }
 
   return (
-    <section aria-labelledby="language-heading">
-      <h2 id="language-heading">{t.settings.language}</h2>
-      <div className="filter" role="group" aria-labelledby="language-heading" aria-describedby="language-hint">
+    <div className="settings-language">
+      <div className="filter" role="group" aria-label={t.settings.language} aria-describedby="language-hint">
         {LANGUAGES.map((each) => (
           <button key={each} type="button" lang={each} aria-pressed={each === language} onClick={() => void choose(each)}>
             {LANGUAGE_NAMES[each]}
@@ -132,7 +130,7 @@ function LanguageChoice({ onSignedOut }: { onSignedOut: () => void }) {
           {t.form.notSaved(describeProblem(t, problem))}
         </p>
       )}
-    </section>
+    </div>
   )
 }
 
@@ -168,7 +166,7 @@ function Preferences({ initial, othersRead, onDirty }: PreferencesProps) {
   }
 
   return (
-    <section aria-labelledby="preferences-heading">
+    <section className="settings-card settings-preferences" aria-labelledby="preferences-heading">
       <h2 id="preferences-heading">{settings.preferences}</h2>
       <p className="hint" id="preferences-hint">
         {settings.preferencesHint}
@@ -222,7 +220,8 @@ function Preferences({ initial, othersRead, onDirty }: PreferencesProps) {
   )
 }
 
-function Apps({ initial }: { initial: ConnectedApp[] }) {
+/** The apps that are connected, or how to connect the first one. */
+function Assistant({ url, initial }: { url: string; initial: ConnectedApp[] }) {
   const t = useTexts()
   const { settings } = t
   const [apps, setApps] = useState(initial)
@@ -248,31 +247,44 @@ function Apps({ initial }: { initial: ConnectedApp[] }) {
   const nameOf = (app: ConnectedApp) => app.name || t.connect.nameless
 
   return (
-    <section aria-labelledby="apps-heading">
-      <h2 id="apps-heading">{settings.apps}</h2>
-      {failure && (
-        <div role="alert" className="notice">
-          {settings.stillConnected(nameOf(failure.app), describeProblem(t, failure.error))}
+    <>
+      <section className="settings-card settings-assistant tinted" aria-labelledby="assistant-heading">
+        <div>
+          <h2 id="assistant-heading">{apps.length > 0 ? settings.connected : settings.connect}</h2>
+          <p>{apps.length > 0 ? `${settings.connectedText} ${settings.appsHint}` : settings.connectText}</p>
         </div>
-      )}
-      {apps.length === 0 ? (
-        <p className="hint">{settings.noApps}</p>
-      ) : (
-        <ul className="apps">
-          {apps.map((app) => (
-            <li key={app.id}>
-              <div>
-                <strong>{nameOf(app)}</strong>
-                <p className="hint">{settings.connectedOn(app.connected_at, app.last_used_at)}</p>
-              </div>
-              <button type="button" aria-label={settings.disconnectLabel(nameOf(app))} onClick={() => setAsking(app)}>
-                {settings.disconnect}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="hint">{settings.appsHint}</p>
+        <div>
+          {failure && (
+            <div role="alert" className="notice">
+              {settings.stillConnected(nameOf(failure.app), describeProblem(t, failure.error))}
+            </div>
+          )}
+          {apps.length === 0 ? (
+            <ConnectAssistant url={url} />
+          ) : (
+            <>
+              <ul className="apps" aria-label={settings.apps}>
+                {apps.map((app) => (
+                  <li key={app.id}>
+                    <div>
+                      <strong>{nameOf(app)}</strong>
+                      <p className="hint">{settings.connectedOn(app.connected_at, app.last_used_at)}</p>
+                    </div>
+                    <button type="button" aria-label={settings.disconnectLabel(nameOf(app))} onClick={() => setAsking(app)}>
+                      {settings.disconnect}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <details>
+                <summary>{settings.connectAnother}</summary>
+                <ConnectAssistant url={url} />
+              </details>
+            </>
+          )}
+        </div>
+      </section>
+      {/* Not in the card, whose colours it would take. */}
       {asking && (
         <ConfirmDialog
           title={settings.disconnectTitle(nameOf(asking))}
@@ -285,7 +297,7 @@ function Apps({ initial }: { initial: ConnectedApp[] }) {
           <p>{settings.disconnectText}</p>
         </ConfirmDialog>
       )}
-    </section>
+    </>
   )
 }
 
@@ -315,7 +327,7 @@ function Account({ othersStay, onDeleted }: { othersStay: boolean; onDeleted: ()
   }
 
   return (
-    <section aria-labelledby="account-heading">
+    <section className="settings-card" aria-labelledby="account-heading">
       <h2 id="account-heading">{settings.account}</h2>
       <p>{settings.privacy((text) => <Link to="/privacy">{text}</Link>)}</p>
       {problem !== null && (
@@ -323,7 +335,7 @@ function Account({ othersStay, onDeleted }: { othersStay: boolean; onDeleted: ()
           {settings.notDeleted(describeProblem(t, problem))}
         </div>
       )}
-      <button type="button" className="danger" onClick={() => setAsking(true)}>
+      <button type="button" className="settings-delete" onClick={() => setAsking(true)}>
         {settings.deleteAccount}
       </button>
       {asking && (

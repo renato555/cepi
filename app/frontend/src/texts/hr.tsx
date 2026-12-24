@@ -179,7 +179,6 @@ export const hr: Texts = {
     copied: 'Kopirano',
     link: 'Kopiraj poveznicu',
     address: 'Kopiraj adresu',
-    command: 'Kopiraj naredbu',
     message: 'Kopiraj poruku',
   },
 
@@ -489,7 +488,7 @@ export const hr: Texts = {
     loading: 'Učitavanje postavki…',
     couldntLoad: (why) => `Postavke se ne mogu učitati. ${why}`,
     language: 'Language / Jezik',
-    languageHint: 'Na ovom je jeziku aplikacija, a AI asistent na njemu piše tvoje nove recepte. Postojeći recepti ostaju kakvi jesu.',
+    languageHint: 'Na njemu AI asistent piše i nove recepte.',
     preferences: 'Preferencije',
     preferencesHint:
       'Što AI asistent pamti o tebi: što voliš i što ne jedeš, za koga kuhaš, kako kupuješ. Pročita to prije svakog prijedloga i dopuni kad to tražiš ili odobriš.',
@@ -498,10 +497,11 @@ export const hr: Texts = {
       '- Bez korijandera\n- Radnim danom večera za manje od 30 minuta\n- Nedjeljom kuhamo dvostruko, a ponedjeljkom jedemo ostatke',
     saved: 'Spremljeno',
     connect: 'Poveži AI asistenta',
-    connectText:
-      'Kad je CEPI povezan, AI asistent može spremati recepte koje dogovorite, pronalaziti ih i mijenjati, uzeti u obzir tvoje preferencije te čitati i mijenjati namirnice tvog kućanstva.',
+    connectText: 'Tada može spremati recepte koje dogovorite, uzeti u obzir tvoje preferencije i voditi popis namirnica.',
+    connected: 'Tvoj AI asistent',
+    connectedText: 'Može koristiti tvoje recepte, preferencije i namirnice.',
     apps: 'Povezane aplikacije',
-    noApps: 'Nijedna aplikacija nije povezana.',
+    connectAnother: 'Poveži još jednu aplikaciju',
     connectedOn: (connected, used) =>
       `Povezano ${shortDate(connected)}, zadnji put korišteno ${DATE_TIME.format(new Date(used))}`,
     disconnect: 'Prekini vezu',
@@ -509,7 +509,7 @@ export const hr: Texts = {
     disconnectTitle: (app) => `Prekinuti vezu: ${app}?`,
     disconnectText: 'Aplikacija više neće moći koristiti tvoje recepte, preferencije i namirnice dok je ponovno ne povežeš.',
     stillConnected: (app, why) => `${app} još uvijek ima pristup. ${why}`,
-    appsHint: 'Odjava iz CEPI-ja ne prekida vezu s njima.',
+    appsHint: 'Veza ostaje i kad se odjaviš iz CEPI-ja.',
     account: 'Tvoj račun',
     privacy: (link) => <>Što CEPI čuva o tebi piše na stranici {link('Privatnost')}.</>,
     deleteAccount: 'Izbriši račun',
@@ -534,20 +534,9 @@ export const hr: Texts = {
   },
 
   connecting: {
-    add: 'U AI aplikaciji koju koristiš dodaj MCP poslužitelj s ovom adresom. Neke ga aplikacije zovu konektor ili dodatak.',
-    signIn: 'Zatim se prijavi u CEPI kad aplikacija to zatraži.',
-    help: (chatgpt, claude) => (
-      <>
-        Radi sa svakom aplikacijom koja podržava MCP, ali ne uvijek u svakom paketu. Upute: {chatgpt('ChatGPT')} i{' '}
-        {claude('Claude')}.
-      </>
-    ),
-    command: 'Za Claude Code dodaj je ovom naredbom u terminalu:',
-    then: (code, strong) => (
-      <>
-        Zatim u njemu upiši {code('/mcp')}, odaberi {strong('cepi')} i prijavi se.
-      </>
-    ),
+    add: 'U AI aplikaciji koju koristiš dodaj ovu adresu kao MCP poslužitelj, a zatim se prijavi u CEPI kad to zatraži. Neke ga aplikacije zovu konektor ili dodatak.',
+    help: 'Upute za:',
+    anyApp: 'Radi sa svakom aplikacijom koja podržava MCP, ali ne uvijek u svakom paketu.',
   },
 
   privacy: {

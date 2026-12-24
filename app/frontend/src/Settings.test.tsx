@@ -90,17 +90,27 @@ test('preferences: leaving with unsaved changes asks first', async () => {
   expect(await screen.findByText('The gallery')).toBeInTheDocument()
 })
 
-test('shows the address for AI apps and the command for Claude Code, and copies them', async () => {
+test('no app is connected: shows the address, copies it, and leads to how it is done in each app', async () => {
   const writeText = vi.fn(async () => {})
   vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+  fakeApi({ apps: [] })
+  renderSettings()
+  expect(await screen.findByRole('heading', { name: 'Connect your AI assistant' })).toBeInTheDocument()
+  expect(screen.getByText(MCP_URL)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Copy the address' }))
+  expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
+  expect(writeText).toHaveBeenCalledWith(MCP_URL)
+  for (const name of ['ChatGPT', 'Claude', 'Claude Code'])
+    expect(screen.getByRole('link', { name })).toHaveAttribute('target', '_blank')
+})
+
+test('an app is connected: how to connect another one is folded away', async () => {
   fakeApi()
   renderSettings()
-  const command = `claude mcp add --transport http --scope user cepi ${MCP_URL}`
-  expect(await screen.findByText(MCP_URL)).toBeInTheDocument()
-  expect(screen.getByText(command)).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Copy the command' }))
-  expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
-  expect(writeText).toHaveBeenCalledWith(command)
+  expect(await screen.findByRole('heading', { name: 'Your AI assistant' })).toBeInTheDocument()
+  const folded = screen.getByText('Connect another app').closest('details')!
+  expect(folded).not.toHaveAttribute('open')
+  expect(folded).toHaveTextContent(MCP_URL)
 })
 
 test('the account: Delete asks, then deletes it and signs out', async () => {
@@ -134,7 +144,7 @@ test('the account: says so when it was not deleted', async () => {
 test('connected apps: Disconnect asks, then removes the app', async () => {
   const fetchMock = fakeApi()
   renderSettings()
-  const app = (await screen.findByText('Claude Code')).closest('li')!
+  const app = (await screen.findByText('Claude Code', { selector: 'strong' })).closest('li')!
   expect(app).toHaveTextContent('Connected 1 Dec 2026, last used 20 Dec 2026')
 
   fireEvent.click(screen.getByRole('button', { name: 'Disconnect Claude Code' }))
@@ -143,8 +153,8 @@ test('connected apps: Disconnect asks, then removes the app', async () => {
 
   fireEvent.click(screen.getByRole('button', { name: 'Disconnect Claude Code' }))
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Disconnect' }))
-  expect(await screen.findByText('No app is connected.')).toBeInTheDocument()
-  expect(screen.queryByText('Claude Code')).not.toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Connect your AI assistant' })).toBeInTheDocument()
+  expect(screen.queryByText('Claude Code', { selector: 'strong' })).not.toBeInTheDocument()
   expect(fetchMock.mock.calls.some(([u, i]) => i?.method === 'DELETE' && u === `/api/connected-apps/${CLAUDE.id}`)).toBe(true)
 })
 
@@ -154,7 +164,7 @@ test.each([401, 500])('connected apps: a disconnect that fails (%i) says it is s
   fireEvent.click(await screen.findByRole('button', { name: 'Disconnect Claude Code' }))
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Disconnect' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('Claude Code is still connected.')
-  expect(screen.getByText('Claude Code')).toBeInTheDocument()
+  expect(screen.getByText('Claude Code', { selector: 'strong' })).toBeInTheDocument()
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 

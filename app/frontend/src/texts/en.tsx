@@ -180,7 +180,6 @@ export const en = {
     copied: 'Copied',
     link: 'Copy the link',
     address: 'Copy the address',
-    command: 'Copy the command',
     message: 'Copy the message',
   },
 
@@ -506,7 +505,7 @@ export const en = {
     couldntLoad: (why: string) => `Couldn't load your settings. ${why}`,
     /** In both languages: someone may be looking for it in the wrong one. */
     language: 'Language / Jezik',
-    languageHint: 'The app is in this language, and your AI assistant writes your new recipes in it. Recipes you have stay as they are.',
+    languageHint: 'Your AI assistant writes new recipes in it too.',
     preferences: 'Preferences',
     preferencesHint:
       "What your AI assistant remembers about you: what you like and don't eat, who you cook for, how you shop. It reads this before it suggests anything, and adds to it when you ask or say yes.",
@@ -515,10 +514,11 @@ export const en = {
       '- No coriander\n- Dinner on weekdays in under 30 minutes\n- We cook double on Sundays and eat leftovers on Mondays',
     saved: 'Saved',
     connect: 'Connect your AI assistant',
-    connectText:
-      "With CEPI connected, your AI assistant can save the recipes you agree on, find and change them, use your preferences, and read and update your household's groceries.",
+    connectText: 'Then it can save the recipes you agree on, use your preferences and keep your groceries up to date.',
+    connected: 'Your AI assistant',
+    connectedText: 'It can use your recipes, preferences and groceries.',
     apps: 'Connected apps',
-    noApps: 'No app is connected.',
+    connectAnother: 'Connect another app',
     connectedOn: (connected: string, used: string) =>
       `Connected ${shortDate(connected)}, last used ${DATE_TIME.format(new Date(used))}`,
     disconnect: 'Disconnect',
@@ -526,7 +526,7 @@ export const en = {
     disconnectTitle: (app: string) => `Disconnect ${app}?`,
     disconnectText: "It can't use your recipes, preferences and groceries any more, until you connect it again.",
     stillConnected: (app: string, why: string) => `${app} is still connected. ${why}`,
-    appsHint: "Signing out of CEPI doesn't disconnect them.",
+    appsHint: "It stays connected when you sign out of CEPI.",
     account: 'Your account',
     privacy: (link: Wrap): ReactNode => <>What CEPI keeps about you is on the {link('privacy page')}.</>,
     deleteAccount: 'Delete account',
@@ -553,20 +553,9 @@ export const en = {
 
   /** How to connect an AI app: on the empty Recipes page and in Settings. */
   connecting: {
-    add: 'In the AI app you use, add an MCP server with this address. Some apps call it a connector or a plugin.',
-    signIn: 'Then sign in to CEPI when the app asks.',
-    help: (chatgpt: Wrap, claude: Wrap): ReactNode => (
-      <>
-        It works with any app that supports MCP, though not always on every plan. See how in {chatgpt('ChatGPT')} and in{' '}
-        {claude('Claude')}.
-      </>
-    ),
-    command: 'In Claude Code, add it with this command in a terminal:',
-    then: (code: Wrap, strong: Wrap): ReactNode => (
-      <>
-        Then type {code('/mcp')} in Claude Code, choose {strong('cepi')} and sign in.
-      </>
-    ),
+    add: 'In the AI app you use, add this address as an MCP server, then sign in to CEPI when it asks. Some apps call it a connector or a plugin.',
+    help: 'See how to do it in:',
+    anyApp: 'Any app that supports MCP works, though not always on every plan.',
   },
 
   /** What CEPI keeps, in plain words: it has to be true of the code (`models.py` in the backend). */

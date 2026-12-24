@@ -36,7 +36,7 @@ export default function InviteSomeone({ initial }: { initial: OpenLink[] }) {
     })
 
   return (
-    <section aria-labelledby="invite-heading">
+    <section className="settings-card" aria-labelledby="invite-heading">
       <h2 id="invite-heading">{invite.title}</h2>
       <p>
         {invite.text(

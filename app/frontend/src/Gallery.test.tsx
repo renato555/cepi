@@ -125,7 +125,6 @@ test('no recipes: says that an AI assistant is the way in, how to connect it and
   expect(screen.getByText(/by talking to your AI assistant/)).toBeInTheDocument()
   expect(await screen.findByText(MCP_URL)).toBeInTheDocument()
   for (const name of ['ChatGPT', 'Claude']) expect(screen.getByRole('link', { name })).toHaveAttribute('target', '_blank')
-  expect(screen.queryByText(/claude mcp add/)).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Copy the message' })).toBeInTheDocument()
 })
 

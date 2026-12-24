@@ -1084,7 +1084,7 @@ section.empty::before {
     padding-bottom: calc(3rem + var(--bar-bottom));
   }
 
-  .page > :is(h1, .gallery-head, .section-head, .list-bar, .recipe-filters, .left-out, .back-link, .notice, .status), .page > section > .section-head {
+  .page > :is(h1, .gallery-head, .settings-head, .section-head, .list-bar, .recipe-filters, .left-out, .back-link, .notice, .status), .page > section > .section-head {
     margin-inline: 0.4rem;
   }
 }
@@ -2100,19 +2100,33 @@ img.detail-photo {
   margin: 0 0 1.25rem;
 }
 
-/* Next to the step's number there is no room for both the text and its button. */
+.connecting .button-quiet {
+  min-height: 2.75rem;
+  padding-inline: 1.15rem 0.95rem;
+}
+
+.connecting .button-quiet .icon {
+  width: 1.1em;
+  height: 1.1em;
+}
+
+.connecting :is(p, .start-steps p).hint {
+  margin: 1rem 0 0;
+}
+
+/* There is no room for both the text and its button. */
 @media (max-width: 30rem) {
   .start-steps li {
     grid-template-columns: 2.25rem minmax(0, 1fr);
   }
 
-  .start-steps .copyable {
+  :is(.start-steps, .connecting) .copyable {
     flex-wrap: wrap;
     justify-content: flex-end;
     padding: 1rem;
   }
 
-  .start-steps .copyable code {
+  :is(.start-steps, .connecting) .copyable code {
     flex-basis: 100%;
   }
 }
@@ -2330,21 +2344,6 @@ img.detail-photo {
   margin-bottom: 0.75rem;
 }
 
-.settings p.hint {
-  max-width: 44rem;
-  margin: 0 0 1rem;
-  font-size: 1rem;
-}
-
-.settings .filter + .hint {
-  margin-top: 0.75rem;
-}
-
-.settings textarea {
-  min-height: 11rem;
-  line-height: 1.6;
-}
-
 .save-row {
   display: flex;
   align-items: center;
@@ -2355,10 +2354,6 @@ img.detail-photo {
 .save-row [role='status'] {
   color: var(--done);
   font-weight: 650;
-}
-
-.settings .notice {
-  margin: 0.75rem 0;
 }
 
 .copyable {
@@ -2392,9 +2387,187 @@ img.detail-photo {
   font-size: 1rem;
 }
 
-.settings h3 {
+/* The switch of the language is where the Recipes page has its own. */
+.settings-page {
+  max-width: 72rem;
+}
+
+.settings-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: 1rem 2rem;
+  margin-bottom: 1.75rem;
+}
+
+.settings-language .filter {
+  margin-left: auto;
+}
+
+.settings-language .hint {
+  margin: 0.5rem 0.3rem 0;
+  text-align: right;
+}
+
+.settings-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: 1.25rem;
+}
+
+.settings-side {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+.settings-card {
+  min-width: 0;
+  padding: 2rem;
+  border-radius: 2rem;
+}
+
+.settings-card:not(.tinted) {
+  background: var(--sunken);
+}
+
+.settings-card h2 {
+  margin: 0 0 0.6rem;
+}
+
+.settings-card h3 {
   margin: 1.75rem 0 0.25rem;
-  font-size: 1.2rem;
+  font-size: 1.15rem;
+}
+
+.settings-card p {
+  margin: 0 0 1rem;
+}
+
+.settings-card .copyable:not(.tinted *),
+.settings-card .field textarea {
+  background: var(--surface);
+}
+
+.settings-card .notice {
+  margin: 0 0 1rem;
+}
+
+.settings-card .apps li:last-child {
+  border-bottom: none;
+}
+
+.settings-card > .apps:last-child {
+  margin-bottom: -0.9rem;
+}
+
+/* An invite link is long: its button goes below it. */
+.settings-card .invite-link .copyable {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-bottom: 0.75rem;
+  padding: 1rem;
+}
+
+.settings-card .invite-link code {
+  flex-basis: 100%;
+}
+
+/* The one card in the colour of the day: what it is about, and next to it what to do. */
+.settings-assistant {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr);
+  gap: 1rem 3rem;
+  padding: 2.25rem;
+  border-radius: var(--round);
+}
+
+.settings-assistant h2 {
+  font-size: clamp(1.9rem, 1.4rem + 1.6vw, 2.6rem);
+}
+
+.tinted .copyable {
+  background: #ffffff8c;
+}
+
+.tinted .button-quiet,
+.settings-assistant .apps button {
+  background: #ffffff73;
+}
+
+.settings-assistant .apps {
+  margin: 0 0 0.5rem;
+}
+
+.settings-assistant .apps li {
+  padding: 0.35rem 0 0.9rem;
+  border-color: color-mix(in srgb, currentColor 20%, transparent);
+}
+
+.settings-assistant .apps li + li {
+  padding-top: 0.9rem;
+}
+
+.settings-assistant details[open] summary {
+  margin-bottom: 0.5rem;
+}
+
+/* The text field takes the height that the cards next to it have. */
+.settings-preferences,
+.settings-preferences form,
+.settings-preferences .field {
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-preferences form,
+.settings-preferences .field,
+.settings-preferences textarea {
+  flex: 1 0 auto;
+}
+
+/* Invite links make the column next to it long; then it keeps its own height. */
+.settings-cards:has(.settings-side .apps) .settings-preferences {
+  align-self: start;
+}
+
+.settings-preferences textarea {
+  min-height: 13rem;
+  line-height: 1.6;
+}
+
+.settings-delete {
+  color: var(--problem);
+}
+
+@media (max-width: 60rem) {
+  .settings-cards,
+  .settings-assistant {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-assistant {
+    row-gap: 0;
+  }
+}
+
+@media (max-width: 40rem) {
+  .settings-card {
+    padding: 1.5rem 1.25rem;
+    border-radius: 1.75rem;
+  }
+
+  .settings-language,
+  .settings-language .filter {
+    width: 100%;
+  }
+
+  .settings-language .hint {
+    text-align: left;
+  }
 }
 
 .apps {

@@ -110,8 +110,8 @@ one markdown text that the app's Settings page edits too; and change the househo
 share recipes. It also reads the recipes and preferences of the other members of the person's household, and says
 whose they are, but can't change them. What it tells Claude at the start (`_INSTRUCTIONS` in
 `cepi_api/mcp_server.py`) is cut off at 4,096 characters. Create or change something only when the user asked for
-it, then give the link. The command that connects it is on the Settings page (click your name in the app). Without
-it a recipe agreed in a conversation stays there.
+it, then give the link. The MCP's address and links to how AI apps add it are on the Settings page (click your name in
+the app). Without it a recipe agreed in a conversation stays there.
 
 Recipe content (titles, ingredient lines, photos), preferences, what is in the groceries, the email addresses
 households invite, and the tokens of share and invite links never go into git or logs.

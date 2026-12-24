@@ -3,7 +3,7 @@ import Icon from './Icon'
 import { useTexts } from './texts'
 
 /** A text to take elsewhere, with a button that copies it. */
-export default function Copyable({ text, what }: { text: string; what: 'link' | 'address' | 'command' | 'message' }) {
+export default function Copyable({ text, what }: { text: string; what: 'link' | 'address' | 'message' }) {
   const { copy } = useTexts()
   const [copied, setCopied] = useState(false)
 
