@@ -7,7 +7,7 @@ import sys
 
 import pytest
 from fastapi.testclient import TestClient
-from helpers import FakeImageModel, image_file, make_recipe, signed_in_client
+from helpers import FakeImageModel, dish, image_file, make_recipe, publish, signed_in_client
 from pydantic import ValidationError
 from sqlalchemy import select, text
 
@@ -15,36 +15,6 @@ from cepi_api import collection, db, gemini, saving
 from cepi_api.collection import PublicDish
 from cepi_api.main import app
 from cepi_api.models import Recipe, RecipeImage, User
-
-
-def dish(key: str = "bean-stew", en: str = "Bean Stew", hr: str = "Varivo od graha") -> dict:
-    def version(language: str, title: str, item: str, heading: str) -> dict:
-        return {
-            "language": language,
-            "title": title,
-            "servings": 4,
-            "prep_minutes": 10,
-            "cook_minutes": 40,
-            "ingredients": [
-                {"item": item, "amount": 400, "unit": "g"},
-                {"group": heading, "items": [{"item": "sol" if language == "hr" else "salt"}]},
-            ],
-            "instructions": ["Cook it."],
-            "notes": ["Keeps for three days."],
-            "meals": ["lunch", "dinner"],
-            "nutrition": {"calories": 300, "protein": 20, "carbs": 40, "fat": 6},
-        }
-
-    return {
-        "key": key,
-        "en": version("en", en, "bean", "To serve"),
-        "hr": version("hr", hr, "grah", "Za posluživanje"),
-    }
-
-
-def publish(*dishes: dict) -> dict[str, int]:
-    with db.new_session() as s:
-        return dict(collection.import_dishes(s, [PublicDish.model_validate(d) for d in dishes]))
 
 
 def in_croatian(user: User) -> TestClient:

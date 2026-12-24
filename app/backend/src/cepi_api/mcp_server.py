@@ -1,5 +1,6 @@
 """The CEPI MCP: what Claude can do with the signed-in person's recipes and preferences and their
-household's groceries, and read of the other members' recipes and preferences.
+household's groceries, and read of the other members' recipes and preferences and of the public
+recipes.
 
 The tools are thin. They find the person from the access token and call the functions the API's
 routes use, and `RecipeContent` tells Claude how a recipe is written. See docs/plans/cepi-mcp.md
@@ -22,7 +23,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy import func, or_, select
+from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 from starlette.applications import Starlette
 from starlette.requests import HTTPConnection
@@ -51,7 +52,7 @@ from cepi_api.groceries import (
 from cepi_api.ingredients import IngredientGroup, IngredientLine
 from cepi_api.language import Language, has_word
 from cepi_api.meals import MealName
-from cepi_api.models import Recipe, RecipeImage, RecipeIngredient, User
+from cepi_api.models import PublicDish, Recipe, RecipeImage, RecipeIngredient, User
 from cepi_api.nutrition import Nutrition
 from cepi_api.oauth import SCOPE, OAuthProvider, mcp_url
 from cepi_api.people import member_name
@@ -62,6 +63,7 @@ from cepi_api.preferences import (
     read_preferences,
     save_preferences,
 )
+from cepi_api.public import is_public, mixed
 from cepi_api.recipes import can_read, group_lines, nutrition_of
 from cepi_api.saving import (
     OutOfDate,
@@ -80,15 +82,18 @@ have, or what they bought or ran out of.
 
 - Create or change something only when the person asked for it or said yes; offering is fine. Do \
 it in one call, never from a guess, and say what changed, with the link of a recipe you saved.
-- Before suggesting meals, for one evening or several, call get_overview and search_recipes. Mind \
-the preferences of everyone who eats (ask who when it isn't clear). CEPI doesn't know what is at \
-home: ask what needs using up, and favour that.
+- Before suggesting meals, call get_overview and search_recipes. Mind the preferences of \
+everyone who eats (ask who if unclear). CEPI doesn't know what is at home: ask what needs using \
+up, and favour that.
 - The preferences are what you remember about the person: tastes, what they can't eat, who eats, \
 how they shop and cook. Don't ask what they answer, and follow them over the advice here. When \
 you learn something that lasts, not a wish for today, offer to remember it, best once the meal \
 is settled (update_preferences after a yes). The household reads them: nothing private there.
 - When you suggest saved recipes or they want to see some, call show_recipes with the ones that \
 fit: the app shows cards with photos, so don't list the same again.
+- Public recipes are CEPI's own, ideas for everyone: search_recipes with `public`, when the person \
+asks or few saved ones fit. Say that they are public, and don't take them for the person's taste. \
+To keep one: save_copy.
 - For several meals at once, ask in one go only what is still open: how many, who eats, how much \
 time, what they feel like. Propose them with links to saved recipes, and use the same ingredients \
 in several so that there is less to buy. CEPI keeps no meal plan: what lasts is the groceries.
@@ -104,7 +109,7 @@ item usual, or not any more, only when asked or after a yes; buying or removing 
 `remove` it. A filled cart isn't bought yet. CEPI has no products or prices; if the person has \
 store tools, find products there, fill the cart only after a yes, and never place an order.
 - A recipe with an `owner` is that member's: say so. Only they can change it or get a photo made; \
-the person can save a copy on its page. Likewise only the person's own preferences can be changed.
+the person can keep a copy (save_copy).
 - Talk in the language the person uses. Write recipes (and set their `language`) and new grocery \
 names in the `language` that get_overview gives, unless they ask for another. A translation, when \
 they ask for one, is a new recipe.
@@ -199,6 +204,8 @@ class FullRecipe(BaseModel):
     version: int | None
     # The member's name when it isn't the person's own.
     owner: str | None
+    # Said only when it is so, here and below: it is CEPI's own, for everyone.
+    public: Literal[True] | None
     url: str
     photo: PhotoState
     photo_problem: str | None
@@ -217,6 +224,7 @@ class FoundRecipe(BaseModel):
     id: uuid.UUID
     title: str
     owner: str | None
+    public: Literal[True] | None
     language: Language
     description: str
     servings: int
@@ -239,7 +247,22 @@ RecipeId = Annotated[str, Field(description="The recipe's id, from search_recipe
 
 
 def _url(recipe: Recipe) -> str:
-    return f"{get_settings().public_origin}/recipes/{recipe.address}"
+    folder = "recipes/public" if recipe.dish_key else "recipes"
+    return f"{get_settings().public_origin}/{folder}/{recipe.address}"
+
+
+def _readable(user: User) -> ColumnElement[bool]:
+    """What the person may read here: their household's recipes, and the public ones."""
+    return or_(can_read(user.id), is_public(user.language))
+
+
+def _owner_name(owner: User | None, user_id: uuid.UUID) -> str | None:
+    """None for the person's own recipes, and for public ones, which are nobody's."""
+    return None if owner is None or owner.id == user_id else member_name(owner)
+
+
+def _public(recipe: Recipe) -> Literal[True] | None:
+    return True if recipe.dish_key else None
 
 
 def _ref(recipe: Recipe) -> str:
@@ -253,20 +276,25 @@ def _not_found() -> ToolError:
 
 
 def _not_theirs(db: Session, user_id: uuid.UUID, recipe_id: uuid.UUID) -> ToolError:
-    """Why the person can't change a recipe that isn't their own: it is another member's, or for all
-    they may know there is none."""
+    """Why the person can't change a recipe that isn't their own: it is another member's or public,
+    or for all they may know there is none."""
     found = db.execute(
         select(Recipe, User)
-        .join(User, User.id == Recipe.owner_id)
-        .where(Recipe.id == recipe_id, can_read(user_id))
+        .outerjoin(User, User.id == Recipe.owner_id)
+        .where(Recipe.id == recipe_id, _readable(db.get_one(User, user_id)))
     ).first()
     if found is None:
         return _not_found()
     recipe, owner = found
+    why = (
+        "this is a public recipe, which nobody can change here."
+        if owner is None
+        else f"this recipe belongs to {member_name(owner)}, and only they can change it or get a "
+        "photo made for it."
+    )
     return ToolError(
-        f"Nothing was changed: this recipe belongs to {member_name(owner)}, and only they can "
-        "change it or get a photo made for it. The person can save a copy on the recipe's page, "
-        f"{_url(recipe)}, and that copy is theirs to change."
+        f"Nothing was changed: {why} The person can keep a copy, which is theirs to change: offer "
+        "that, and call save_copy after a yes."
     )
 
 
@@ -298,9 +326,10 @@ Missing = Literal["nutrition", "meals", "either"]
 
 def _find(
     db: Session,
-    user_id: uuid.UUID,
+    user: User,
     words: list[str],
     *,
+    public: bool,
     max_minutes: int | None,
     meal: MealName | None,
     max_calories: float | None,
@@ -308,7 +337,7 @@ def _find(
     missing: Missing | None,
     page: int,
 ) -> FoundRecipes:
-    wanted = [can_read(user_id)]
+    wanted = [is_public(user.language) if public else can_read(user.id)]
     for word in words:
         wanted.append(
             or_(
@@ -328,7 +357,7 @@ def _find(
         wanted.append(Recipe.protein >= min_protein)
     if missing is not None:
         # Only their own: nobody can fill it in for another member.
-        wanted.append(Recipe.owner_id == user_id)
+        wanted.append(Recipe.owner_id == user.id)
         no_nutrition = or_(Recipe.calories.is_(None), Recipe.nutrition_outdated)
         no_meals = Recipe.meals == []
         wanted.append(
@@ -342,10 +371,11 @@ def _find(
     total = db.scalar(select(func.count()).select_from(Recipe).where(*wanted)) or 0
     recipes = db.execute(
         select(Recipe, User)
-        .join(User, User.id == Recipe.owner_id)
+        .outerjoin(User, User.id == Recipe.owner_id)
+        .outerjoin(PublicDish, PublicDish.key == Recipe.dish_key)
         .where(*wanted)
         .options(selectinload(Recipe.ingredients).load_only(RecipeIngredient.item))
-        .order_by(func.lower(Recipe.title), Recipe.code)
+        .order_by(*(mixed() if public else (func.lower(Recipe.title), Recipe.code)))
         .limit(PAGE_SIZE)
         .offset((page - 1) * PAGE_SIZE)
     )
@@ -357,7 +387,8 @@ def _find(
             FoundRecipe(
                 id=recipe.id,
                 title=recipe.title,
-                owner=None if owner.id == user_id else member_name(owner),
+                owner=_owner_name(owner, user.id),
+                public=_public(recipe),
                 language=recipe.language,
                 description=_shorten(recipe.description, SHOWN_DESCRIPTION),
                 servings=recipe.servings,
@@ -384,6 +415,13 @@ def search_recipes(
             max_length=200,
         ),
     ] = "",
+    public: Annotated[
+        bool,
+        Field(
+            description="Search CEPI's public recipes instead of the saved ones. They are only in "
+            "the `language` that get_overview gives, so search with words in it."
+        ),
+    ] = False,
     max_total_minutes: Annotated[
         int | None, Field(description="Only recipes with at most this prep and cook time.", ge=0)
     ] = None,
@@ -422,16 +460,21 @@ def search_recipes(
 ) -> str:
     """Find saved recipes by words, total time, meal, calories and protein, which must all fit, or
     list them all: the person's own and those of their household's other members, which name their
-    owner. Gives short entries, by title, with each recipe's item names, the meals it suits and its
-    estimated nutrition per serving, if it has them; get_recipe has the rest."""
+    owner. With `public`, find CEPI's public recipes instead, which are ideas for everyone and
+    nobody's in particular. Gives short entries, saved ones by title, with each recipe's item names,
+    the meals it suits and its estimated nutrition per serving, if it has them; get_recipe has the
+    rest."""
+    if public and missing:
+        raise ToolError("Only the person's own recipes can be filled in: leave out `public`.")
     # PostgreSQL has no text with a null character, so nothing can match one.
     words = query.replace("\x00", " ").split()
     with new_session() as db:
         return _json(
             _find(
                 db,
-                _user_id(),
+                _user(db),
                 words,
+                public=public,
                 max_minutes=max_total_minutes,
                 meal=meal,
                 max_calories=max_calories,
@@ -449,19 +492,24 @@ def _photo_state(db: Session, recipe_id: uuid.UUID) -> tuple[PhotoState, str | N
     return "being made" if state == "running" else state, problem and generation.PROBLEMS[problem]
 
 
+def _read(db: Session, user: User, recipe_id: uuid.UUID) -> Recipe:
+    recipe = db.scalar(select(Recipe).where(Recipe.id == recipe_id, _readable(user)))
+    if recipe is None:
+        raise _not_found()
+    return recipe
+
+
 def get_recipe(id: RecipeId) -> str:
-    """Read one saved recipe in full, with its version (needed to change it), the link to its page,
-    whether it has a photo, is getting one ('being made') or the last try failed, and whether its
-    nutrition is outdated: the ingredients or servings changed after it was estimated. One of
-    another member of the household names its owner and has no version, because only they can change
-    it."""
+    """Read one recipe in full, saved or public, with its version (needed to change it), the link to
+    its page, whether it has a photo, is getting one ('being made') or the last try failed, and
+    whether its nutrition is outdated: the ingredients or servings changed after it was estimated.
+    One of another member of the household names its owner and has no version, because only they can
+    change it; neither has a public one."""
     with new_session() as db:
-        user_id = _user_id()
-        recipe = db.scalar(select(Recipe).where(Recipe.id == _parse_id(id), can_read(user_id)))
-        if recipe is None:
-            raise _not_found()
-        owner = db.get_one(User, recipe.owner_id)
-        mine = owner.id == user_id
+        user = _user(db)
+        recipe = _read(db, user, _parse_id(id))
+        owner = recipe.owner_id and db.get_one(User, recipe.owner_id)
+        mine = recipe.owner_id == user.id
         photo, photo_problem = _photo_state(db, recipe.id)
         if not mine and photo != "yes":  # how a try stands is for the owner only
             photo, photo_problem = "none", None
@@ -469,7 +517,8 @@ def get_recipe(id: RecipeId) -> str:
             FullRecipe(
                 id=recipe.id,
                 version=recipe.version if mine else None,
-                owner=None if mine else member_name(owner),
+                owner=_owner_name(owner, user.id),
+                public=_public(recipe),
                 url=_url(recipe),
                 photo=photo,
                 photo_problem=photo_problem,
@@ -500,6 +549,7 @@ MAX_CARD_PHOTOS = 100_000
 class ShownRecipe(BaseModel):
     title: str
     owner: str | None
+    public: Literal[True] | None
     total_minutes: int
     # Per serving, unless it is outdated.
     calories: float | None
@@ -529,11 +579,11 @@ def show_recipes(
         ),
     ],
 ) -> CallToolResult:
-    """Show saved recipes to the person as cards in the conversation, with the photo, the time, the
-    protein and a link to the recipe's page: when they want to see their recipes, or for those you
-    suggest. Not for looking something up; search_recipes and get_recipe do that. An app that can't
-    show cards shows nothing, so when the person doesn't see them, give the titles with the links
-    from the answer."""
+    """Show recipes, saved or public, to the person as cards in the conversation, with the photo,
+    the time, the protein and a link to the recipe's page: when they want to see recipes, or for
+    those you suggest. Not for looking something up; search_recipes and get_recipe do that. An app
+    that can't show cards shows nothing, so when the person doesn't see them, give the titles with
+    the links from the answer."""
     wanted = list(dict.fromkeys(_parse_id(id) for id in ids))
     with new_session() as db:
         user = _user(db)
@@ -542,8 +592,8 @@ def show_recipes(
             recipe.id: (recipe, owner)
             for recipe, owner in db.execute(
                 select(Recipe, User)
-                .join(User, User.id == Recipe.owner_id)
-                .where(Recipe.id.in_(wanted), can_read(user.id))
+                .outerjoin(User, User.id == Recipe.owner_id)
+                .where(Recipe.id.in_(wanted), _readable(user))
             )
         }
         if len(found) < len(wanted):
@@ -554,7 +604,8 @@ def show_recipes(
             shown.append(
                 ShownRecipe(
                     title=recipe.title,
-                    owner=None if owner.id == user.id else member_name(owner),
+                    owner=_owner_name(owner, user.id),
+                    public=_public(recipe),
                     total_minutes=recipe.prep_minutes + recipe.cook_minutes,
                     calories=nutrition and nutrition.calories,
                     protein=nutrition and nutrition.protein,
@@ -587,6 +638,19 @@ def create_recipe(recipe: RecipeContent) -> str:
     its page. To change a saved recipe, use update_recipe instead."""
     with new_session() as db:
         return _ref(saving.create_recipe(db, _user_id(), recipe))
+
+
+def save_copy(id: RecipeId) -> str:
+    """Save a copy of a public recipe, or of another household member's, as the person's own, photo
+    included, when they asked to keep it or said yes. Returns the copy's id, version and link; from
+    then on it is theirs to change and has nothing to do with the first one. Cooking a recipe or
+    adding it to the groceries doesn't need a copy."""
+    with new_session() as db:
+        user = _user(db)
+        recipe = _read(db, user, _parse_id(id))
+        if recipe.owner_id == user.id:
+            raise ToolError("Nothing was saved: this recipe is the person's own already.")
+        return _ref(saving.copy_recipe(db, user.id, recipe))
 
 
 def update_recipe(
@@ -891,6 +955,7 @@ TOOLS = (
     (search_recipes, "Search recipes", READS),
     (get_recipe, "Get a recipe", READS),
     (create_recipe, "Save a new recipe", ADDS),
+    (save_copy, "Save a copy of a recipe", ADDS),
     (update_recipe, "Change a recipe", REPLACES),
     (generate_photo, "Generate a photo of a recipe", ADDS),
     (update_preferences, "Change the preferences", REPLACES),

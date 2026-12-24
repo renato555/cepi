@@ -103,16 +103,18 @@ page filters by one meal and by Quick (at most 20 min), Light (at most 450 kcal)
 which follow from the recipe's numbers and are not saved: `app/frontend/src/recipe-filters.ts` has the limits. The
 filters are in the address. Recipes that lack what a filter asks about are left out and counted in a line.
 
-**The CEPI MCP** (server name `cepi`) has 9 tools. `get_overview` reads what a suggestion needs in one call:
+**The CEPI MCP** (server name `cepi`) has 10 tools. `get_overview` reads what a suggestion needs in one call:
 everyone's preferences and the groceries, what is usual included. The others find, read, add and change recipes
-(`search_recipes` filters by words, time, meal, calories, protein and what is missing; `update_recipe` changes only
-the parts that are sent, meals and nutrition included), show them and start generated photos; change the person's preferences,
-one markdown text that the app's Settings page edits too; and change the household's groceries. It can't delete or
-share recipes. It also reads the recipes and preferences of the other members of the person's household, and says
-whose they are, but can't change them. What it tells Claude at the start (`_INSTRUCTIONS` in
-`cepi_api/mcp_server.py`) is cut off at 4,096 characters. Create or change something only when the user asked for
-it, then give the link. The MCP's address and links to how AI apps add it are on the Settings page (click your name in
-the app). Without it a recipe agreed in a conversation stays there.
+(`search_recipes` filters by words, time, meal, calories, protein and what is missing; `update_recipe` changes only the
+parts that are sent, meals and nutrition included), show them and start generated photos; change the person's
+preferences, one markdown text that the app's Settings page edits too; and change the household's groceries. It can't
+delete or share recipes. It also reads the recipes and preferences of the other members of the person's household, and
+says whose they are, but can't change them. Public recipes it finds only when asked for them (`public` in
+`search_recipes`), so that they are never taken for the person's taste. `save_copy` makes a public or a member's recipe
+the person's own. What it tells Claude at the start (`_INSTRUCTIONS` in `cepi_api/mcp_server.py`) is cut off at 4,096
+characters. Create or change something only when the user asked for it, then give the link. The MCP's address and links
+to how AI apps add it are on the Settings page (click your name in the app). Without it a recipe agreed in a
+conversation stays there.
 
 `show_recipes` puts up to 8 recipes into the conversation as cards with their photos, in AI apps that support MCP Apps;
 others get the text. The cards are one page that stands on its own, `cepi_api/recipe_cards.html`, texts included. The

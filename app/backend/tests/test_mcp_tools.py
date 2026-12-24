@@ -5,6 +5,7 @@ import io
 import json
 import logging
 import re
+import uuid
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
@@ -14,10 +15,12 @@ from helpers import (
     FakeImageModel,
     call_mcp,
     connect,
+    dish,
     image_file,
     live_together,
     make_recipe,
     move_out,
+    publish,
     signed_in_client,
 )
 from PIL import Image
@@ -25,7 +28,7 @@ from sqlalchemy import func, select
 
 from cepi_api import db, mcp_server
 from cepi_api.gemini import ImageRefused
-from cepi_api.models import PhotoGeneration, Recipe, User
+from cepi_api.models import PhotoGeneration, Recipe, RecipeImage, User
 
 STEW = {
     "language": "en",
@@ -133,6 +136,7 @@ def test_these_are_all_the_tools_and_none_deletes_or_shares_a_recipe(
         "get_recipe",
         "show_recipes",
         "create_recipe",
+        "save_copy",
         "update_recipe",
         "update_preferences",
         "update_groceries",
@@ -453,6 +457,106 @@ def test_cards_show_only_what_the_person_can_read(web, ana, ben, claude: Claude)
     assert card["title"] == "Secret Stew" and card["owner"]
 
 
+# --- public recipes -------------------------------------------------------------------------------
+
+
+def public_id(title: str) -> str:
+    with db.new_session() as s:
+        found = select(Recipe.id).where(Recipe.title == title, Recipe.dish_key.is_not(None))
+        return str(s.scalars(found).one())
+
+
+def test_public_recipes_come_only_when_asked_for(ana: User, claude: Claude) -> None:
+    publish(dish(), dish("soup", "Leek Soup", "Juha od poriluka"))
+    make_recipe(ana, "toast")
+    assert titles(claude("search_recipes")) == ["Toast"]
+    assert claude("search_recipes", query="stew")["total"] == 0
+
+    found = claude("search_recipes", public=True)
+    assert sorted(titles(found)) == ["Bean Stew", "Leek Soup"]
+    # In the order of the app's page.
+    assert titles(found) == [
+        card["title"] for card in signed_in_client(ana).get("/api/public").json()
+    ]
+    [stew] = claude("search_recipes", public=True, query="stew", meal="lunch")["recipes"]
+    assert stew["public"] is True and "owner" not in stew
+    assert claude("search_recipes", public=True, max_calories=299)["total"] == 0
+    assert claude("search_recipes", public=True, min_protein=20)["total"] == 2
+    assert "leave out `public`" in claude.fails("search_recipes", public=True, missing="meals")
+
+
+def test_public_recipes_are_in_the_persons_language(ana: User, claude: Claude) -> None:
+    publish(dish())
+    english = public_id("Bean Stew")
+    signed_in_client(ana).put("/api/me/language", json={"language": "hr"})
+    [found] = claude("search_recipes", public=True)["recipes"]
+    assert (found["title"], found["language"]) == ("Varivo od graha", "hr")
+    for tool, arguments in (
+        ("get_recipe", {"id": english}),
+        ("show_recipes", {"ids": [english]}),
+        ("save_copy", {"id": english}),
+    ):
+        assert "no recipe with this id" in claude.fails(tool, **arguments)
+
+
+def test_claude_reads_and_shows_a_public_recipe(ana: User, claude: Claude) -> None:
+    publish(dish())
+    id = public_id("Bean Stew")
+    read = claude("get_recipe", id=id)
+    assert read["public"] is True and not {"owner", "version"} & read.keys()
+    assert read["recipe"]["instructions"] == ["Cook it."]
+    # The link's path is the API's, but for the order of its parts.
+    path = urlsplit(read["url"]).path
+    assert path.startswith("/recipes/public/bean-stew-")
+    shown = signed_in_client(ana).get(path.replace("/recipes/public", "/api/public"))
+    assert shown.json()["title"] == "Bean Stew"
+
+    mine = str(make_recipe(ana, "toast").id)
+    cards = claude("show_recipes", ids=[id, mine])["recipes"]
+    assert [(card["title"], card.get("public")) for card in cards] == [
+        ("Bean Stew", True),
+        ("Toast", None),
+    ]
+    assert cards[0]["url"] == read["url"]
+
+
+def test_claude_saves_a_copy_that_is_the_persons_own(ana: User, claude: Claude) -> None:
+    publish(dish())
+    id = public_id("Bean Stew")
+    with db.new_session() as s:
+        s.get_one(Recipe, uuid.UUID(id)).image = RecipeImage(content_type="image/jpeg", data=b"x")
+        s.commit()
+    saved = claude("save_copy", id=id)
+    assert saved["id"] != id and "/public/" not in saved["url"]
+    copy = claude("get_recipe", id=saved["id"])
+    assert (copy["version"], copy["photo"], "public" in copy) == (1, "yes", False)
+    assert copy["recipe"] == claude("get_recipe", id=id)["recipe"]
+    claude("update_recipe", id=saved["id"], version=1, changes={"title": "My Stew"})
+    assert titles(claude("search_recipes")) == ["My Stew"]
+    assert titles(claude("search_recipes", public=True)) == ["Bean Stew"]
+    assert "own already" in claude.fails("save_copy", id=saved["id"])
+
+
+def test_claude_copies_a_members_recipe_but_not_a_strangers(ana, ben, claude: Claude) -> None:
+    theirs = str(make_recipe(ben, "soup").id)
+    assert "no recipe with this id" in claude.fails("save_copy", id=theirs)
+    live_together(ana, ben)
+    saved = claude("save_copy", id=theirs)
+    assert "owner" not in claude("get_recipe", id=saved["id"])
+
+
+def test_nobody_changes_a_public_recipe(photo_claude: Claude) -> None:
+    publish(dish())
+    id = public_id("Bean Stew")
+    changes = {"title": "Mine Now"}
+    for message in (
+        photo_claude.fails("update_recipe", id=id, version=1, changes=changes),
+        photo_claude.fails("generate_photo", id=id),
+    ):
+        assert "public recipe" in message and "save_copy" in message
+    assert photo_claude("get_recipe", id=id)["recipe"]["title"] == "Bean Stew"
+
+
 # --- nutrition ------------------------------------------------------------------------------------
 
 PER_SERVING = {"calories": 520, "protein": 31.5, "carbs": 60, "fat": 12}
@@ -764,7 +868,7 @@ def test_claude_cant_change_a_members_recipe_and_hears_why(
         photo_claude.fails("generate_photo", id=str(stew.id)),
     ):
         assert "Nothing was changed: this recipe belongs to ben" in message
-        assert f"http://localhost/recipes/{stew.address}" in message
+        assert "keep a copy" in message and "save_copy" in message
     assert signed_in_client(ben).get(f"/api/recipes/{stew.address}").json() == before
     assert image_model.jobs == []
 

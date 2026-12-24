@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from cepi_api import auth, db
+from cepi_api import auth, collection, db
 from cepi_api.addresses import new_code
 from cepi_api.config import get_settings
 from cepi_api.google import GoogleClient, GoogleError, GoogleIdentity
@@ -297,3 +297,38 @@ def works(web: TestClient, access_token: str) -> bool:
     status = call_mcp(web, access_token, "tools/list").status_code
     assert status in (200, 401)
     return status == 200
+
+
+# --- public recipes ---
+
+
+def dish(key: str = "bean-stew", en: str = "Bean Stew", hr: str = "Varivo od graha") -> dict:
+    def version(language: str, title: str, item: str, heading: str) -> dict:
+        return {
+            "language": language,
+            "title": title,
+            "servings": 4,
+            "prep_minutes": 10,
+            "cook_minutes": 40,
+            "ingredients": [
+                {"item": item, "amount": 400, "unit": "g"},
+                {"group": heading, "items": [{"item": "sol" if language == "hr" else "salt"}]},
+            ],
+            "instructions": ["Cook it."],
+            "notes": ["Keeps for three days."],
+            "meals": ["lunch", "dinner"],
+            "nutrition": {"calories": 300, "protein": 20, "carbs": 40, "fat": 6},
+        }
+
+    return {
+        "key": key,
+        "en": version("en", en, "bean", "To serve"),
+        "hr": version("hr", hr, "grah", "Za posluživanje"),
+    }
+
+
+def publish(*dishes: dict) -> dict[str, int]:
+    with db.new_session() as s:
+        return dict(
+            collection.import_dishes(s, [collection.PublicDish.model_validate(d) for d in dishes])
+        )
