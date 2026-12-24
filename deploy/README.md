@@ -66,6 +66,9 @@ docker --context cepi compose -f deploy/compose.yaml exec -T api python -m cepi_
 
 `remove <key>` instead of `import` takes a dish out for good.
 
+A dish has one photo for both languages. `generate-photos <key> …` has them made, and each costs money; do that in
+development, look at them, and bring them over with `export-photos` and `import-photos`, the same way as the dishes.
+
 ## Look after it
 
 - Logs: `docker --context cepi compose -f deploy/compose.yaml logs -f api`. There is no log of requests. A warning that

@@ -18,7 +18,6 @@ and everyone sees each dish once, in the language of their app.
 **Out:**
 - Two languages for people's own recipes
 - Editing public recipes in the app
-- Photos of public dishes (see Deferred)
 
 ## Scenarios
 
@@ -42,6 +41,9 @@ and everyone sees each dish once, in the language of their app.
 - The check refuses a dish whose versions differ in servings, times, meals, nutrition, number of steps or notes, or in
   a line's amount, unit, group or being optional. So only the words differ.
 
+- A dish has one photo, stored with each version. `generate-photos` makes them for the dishes that are named, outside
+  people's monthly quota; `export-photos` and `import-photos` bring them to another CEPI, so each is paid for once.
+
 ## Constraints
 
 - Recipe content stays out of git, public recipes included.
@@ -60,10 +62,6 @@ and everyone sees each dish once, in the language of their app.
 
 - 2026-12-24 — Who owns public recipes → CEPI, nobody's account
 - 2026-12-24 — Which language → the app's setting; the other version isn't shown
-
-## Deferred
-
-- Photos: generating them costs money, so only when the user asks. One picture then goes to both versions.
 
 ## Tasks
 

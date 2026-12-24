@@ -6,22 +6,35 @@ them. See docs/plans/public-collection.md.
 """
 
 import argparse
+import base64
+import json
 import sys
 from collections import Counter
+from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Annotated, Any, Self
 
-from pydantic import BaseModel, StringConstraints, TypeAdapter, ValidationError, model_validator
+from pydantic import (
+    Base64Bytes,
+    BaseModel,
+    StringConstraints,
+    TypeAdapter,
+    ValidationError,
+    model_validator,
+)
 from pydantic_core import PydanticCustomError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from cepi_api import saving
+from cepi_api import gemini, generation, saving
 from cepi_api.db import new_session
 from cepi_api.ingredients import WRITE_CONFIG
-from cepi_api.language import LANGUAGES, Language
+from cepi_api.language import DEFAULT_LANGUAGE, LANGUAGES, Language
 from cepi_api.models import PublicDish as DishRow
-from cepi_api.models import Recipe
+from cepi_api.models import Recipe, RecipeImage
+from cepi_api.photos import prepare_photo
 from cepi_api.recipes import group_lines, nutrition_of
+from cepi_api.refusals import Refusal
 from cepi_api.saving import RecipeContent
 
 Key = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", max_length=100)]
@@ -131,14 +144,79 @@ def import_dishes(db: Session, dishes: list[PublicDish]) -> Counter[str]:
     return done
 
 
+def _there(db: Session, keys: Iterable[str]) -> list[DishRow]:
+    """The dishes with these keys, which must all be there."""
+    rows = list(db.scalars(select(DishRow).where(DishRow.key.in_(keys)).order_by(DishRow.key)))
+    if missing := set(keys) - {row.key for row in rows}:
+        raise ValueError(f"Not there: {', '.join(sorted(missing))}. Nothing was changed")
+    return rows
+
+
 def remove_dishes(db: Session, keys: list[str]) -> None:
     """Takes them out for good. Copies that people saved stay theirs."""
-    rows = list(db.scalars(select(DishRow).where(DishRow.key.in_(keys))))
-    if missing := set(keys) - {row.key for row in rows}:
-        raise ValueError(f"Not there: {', '.join(sorted(missing))}. Nothing was removed")
-    for row in rows:
+    for row in _there(db, keys):
         db.delete(row)
     db.commit()
+
+
+# --- photos ---------------------------------------------------------------------------------------
+
+# Base64, by the dish's key. A dish has one photo, which all its versions show.
+Photos = TypeAdapter(dict[Key, Base64Bytes])
+
+# How many are made at the same time.
+_AT_ONCE = 4
+
+
+def export_photos(db: Session) -> dict[str, bytes]:
+    rows = db.execute(
+        select(Recipe.dish_key, RecipeImage.data)
+        .join(RecipeImage, RecipeImage.recipe_id == Recipe.id)
+        .where(Recipe.dish_key.is_not(None), Recipe.language == DEFAULT_LANGUAGE)
+        .order_by(Recipe.dish_key)
+    )
+    return {key: data for key, data in rows}
+
+
+def import_photos(db: Session, photos: dict[str, bytes]) -> Counter[str]:
+    """Photos from `export_photos`, stored as they are, in place of those that are there."""
+    _there(db, photos)
+    before = export_photos(db)
+    done: Counter[str] = Counter()
+    for key, photo in photos.items():
+        if before.get(key) == photo:
+            done["unchanged"] += 1
+        else:
+            saving.set_dish_photo(db, key, photo)
+            done["changed" if key in before else "added"] += 1
+    return done
+
+
+def generate_photos(db: Session, keys: list[str], *, again: bool = False) -> dict[str, str]:
+    """Has the image model make a photo of each dish, which costs money; one that has a photo only
+    `again`. Says how it went for each. What was made is stored at once."""
+    _there(db, keys)
+    model = gemini.get_image_model()
+    if model is None:
+        raise ValueError("Generating photos isn't set up: GEMINI_API_KEY is empty")
+    result = {} if again else {key: "has a photo" for key in export_photos(db) if key in keys}
+    recipes = select(Recipe).where(Recipe.dish_key.in_(keys), Recipe.language == DEFAULT_LANGUAGE)
+    requests = {
+        recipe.dish_key: generation.image_request(recipe, "")
+        for recipe in db.scalars(recipes)
+        if recipe.dish_key not in result
+    }
+    db.commit()  # no transaction stays open while Google works
+    with ThreadPoolExecutor(_AT_ONCE) as pool:
+        tries = {pool.submit(model.make_image, text): key for key, text in requests.items()}
+        for each in as_completed(tries):
+            key = tries[each]
+            try:
+                saving.set_dish_photo(db, key, prepare_photo(each.result(), max_wait=60))
+                result[key] = "made"
+            except (gemini.ImageModelError, Refusal) as error:
+                result[key] = f"failed: {error}"
+    return result
 
 
 def main() -> None:
@@ -151,6 +229,13 @@ def main() -> None:
     commands.add_parser("export", help="write all dishes to standard output")
     remove = commands.add_parser("remove", help="take dishes out for good")
     remove.add_argument("keys", nargs="+", metavar="key")
+    generate = commands.add_parser(
+        "generate-photos", help="have photos made of these dishes; each costs money"
+    )
+    generate.add_argument("keys", nargs="+", metavar="key")
+    generate.add_argument("--again", action="store_true", help="also in place of a photo")
+    commands.add_parser("export-photos", help="write all photos to standard output")
+    commands.add_parser("import-photos", help="store the photos on standard input")
     args = parser.parse_args()
 
     try:
@@ -170,6 +255,20 @@ def main() -> None:
                 case "remove":
                     remove_dishes(db, args.keys)
                     print(f"{len(set(args.keys))} removed")
+                case "generate-photos":
+                    results = generate_photos(db, args.keys, again=args.again)
+                    for key, result in sorted(results.items()):
+                        print(f"{key}: {result}")
+                    if any(result.startswith("failed") for result in results.values()):
+                        sys.exit("Some photos weren't made.")
+                case "export-photos":
+                    encoded = {
+                        k: base64.b64encode(p).decode() for k, p in export_photos(db).items()
+                    }
+                    print(json.dumps(encoded, indent=0))
+                case "import-photos":
+                    done = import_photos(db, Photos.validate_json(sys.stdin.buffer.read()))
+                    print(", ".join(f"{n} {what}" for what, n in done.items()) or "Nothing to do")
     except ValidationError as error:
         # Where and what, without the whole recipe.
         for each in error.errors(include_input=False, include_url=False):

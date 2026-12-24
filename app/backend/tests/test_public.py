@@ -7,11 +7,11 @@ import sys
 
 import pytest
 from fastapi.testclient import TestClient
-from helpers import make_recipe, signed_in_client
+from helpers import FakeImageModel, image_file, make_recipe, signed_in_client
 from pydantic import ValidationError
 from sqlalchemy import select, text
 
-from cepi_api import collection, db, saving
+from cepi_api import collection, db, gemini, saving
 from cepi_api.collection import PublicDish
 from cepi_api.main import app
 from cepi_api.models import Recipe, RecipeImage, User
@@ -226,3 +226,68 @@ def test_every_recipe_is_a_persons_or_a_public_dish(ana: User) -> None:
         with pytest.raises(Exception, match="ck_recipes_owner_or_dish"):
             with db.get_engine().begin() as c:
                 c.execute(text(f"UPDATE recipes SET {change} WHERE id = '{recipe.id}'"))
+
+
+def photo_of(client: TestClient, title: str) -> bytes | None:
+    [url] = [c["image_url"] for c in client.get("/api/public").json() if c["title"] == title]
+    return url and client.get(url).content
+
+
+def test_a_dish_gets_one_generated_photo_for_both_languages(
+    ana: User,
+    ben: User,
+    image_model: FakeImageModel,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    publish(dish(), dish("toast", "Toast", "Tost"))
+    out = run(monkeypatch, capsys, "generate-photos", "bean-stew")
+    assert out == "bean-stew: made\n"
+    [request] = image_model.requests
+    assert "Bean Stew" in request and "Varivo" not in request
+    english, croatian = signed_in_client(ana), in_croatian(ben)
+    photo = photo_of(english, "Bean Stew")
+    assert photo and photo == photo_of(croatian, "Varivo od graha")
+    assert photo_of(english, "Toast") is None
+
+    # It is paid for once, unless someone asks for another.
+    assert "has a photo" in run(monkeypatch, capsys, "generate-photos", "bean-stew")
+    with pytest.raises(SystemExit, match="Not there: gone"):
+        run(monkeypatch, capsys, "generate-photos", "toast", "gone")
+    assert len(image_model.requests) == 1
+    image_model.answer = image_file("JPEG", "red")
+    run(monkeypatch, capsys, "generate-photos", "--again", "bean-stew")
+    red = photo_of(english, "Bean Stew")
+    assert red != photo
+
+    # A correction keeps the photo, and another CEPI can have it.
+    publish(dish(en="Smoky Bean Stew"))
+    assert photo_of(english, "Smoky Bean Stew") == red
+    exported = run(monkeypatch, capsys, "export-photos")
+    assert run(monkeypatch, capsys, "import-photos", given=exported) == "1 unchanged\n"
+    with db.get_engine().begin() as c:
+        c.execute(text("DELETE FROM recipe_images"))
+    assert run(monkeypatch, capsys, "import-photos", given=exported) == "1 added\n"
+    assert photo_of(croatian, "Varivo od graha") == red
+
+
+def test_a_photo_that_fails_does_not_stop_the_others(
+    ana: User,
+    image_model: FakeImageModel,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    publish(dish(), dish("toast", "Toast", "Tost"))
+    make = image_model.make_image
+
+    def refuses_toast(request: str) -> bytes:
+        if "Toast" in request:
+            raise gemini.ImageRefused("refused: safety")
+        return make(request)
+
+    monkeypatch.setattr(image_model, "make_image", refuses_toast)
+    with pytest.raises(SystemExit, match="weren't made"):
+        run(monkeypatch, capsys, "generate-photos", "bean-stew", "toast")
+    assert "toast: failed: refused: safety" in capsys.readouterr().out
+    client = signed_in_client(ana)
+    assert photo_of(client, "Bean Stew") and photo_of(client, "Toast") is None

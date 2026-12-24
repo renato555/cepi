@@ -43,7 +43,7 @@ Recipes page says how to start with an AI assistant (`StartGuide.tsx`) and shows
 
 Only who runs CEPI writes public recipes, with the command `python -m cepi_api.collection` (`check`, `import`, `export`,
 `remove`); the app can't. To correct one, export, change both versions and import again. It refuses a dish whose versions
-differ in more than words. The steps for the server are in `deploy/README.md`.
+differ in more than words. Photos of them are generated with it too (`generate-photos`), one for both versions. The steps for the server are in `deploy/README.md`.
 
 **Visitors**, who aren't signed in, see only the home page, at every address, and signing in leads to that address.
 Only the privacy page opens too, and what someone sent them: an invite link, and a recipe behind its link. Nothing leads them to a page they

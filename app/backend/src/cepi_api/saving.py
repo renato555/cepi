@@ -443,6 +443,21 @@ def save_public_dish(db: Session, key: str, versions: Iterable[RecipeContent]) -
         db.flush()
 
 
+def set_dish_photo(db: Session, key: str, photo: bytes) -> None:
+    """Store a photo that is ready (`photos.prepare_photo`) for a public dish, in place of any
+    earlier one: the same for each of its versions."""
+    values = {"content_type": STORED_TYPE, "data": photo}
+    for recipe_id in db.scalars(select(Recipe.id).where(Recipe.dish_key == key)).all():
+        db.execute(
+            insert(RecipeImage)
+            .values(recipe_id=recipe_id, **values)
+            .on_conflict_do_update(
+                index_elements=[RecipeImage.recipe_id], set_={**values, "updated_at": func.now()}
+            )
+        )
+    db.commit()
+
+
 def delete_recipe(db: Session, owner_id: uuid.UUID, recipe_id: uuid.UUID) -> None:
     """Delete the recipe for good, with its lines and photo."""
     db.delete(lock_recipe(db, owner_id, recipe_id))
