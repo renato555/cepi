@@ -21,18 +21,29 @@ window.addEventListener('message', ({ source, data }) => {
   else if (data.method === 'ui/notifications/host-context-changed') dress(data.params)
 })
 
-/** The app's own colours and type. */
+// The colour of the day, from Monday: `weekdayTint` in the frontend's `tint.ts`, as [--tint, --tint-ink, --deep, --pale].
+const DAYS = [
+  ['.840 .038 122.2', '.270 .038 122.2', '.270 .038 122.2', '.900 .038 122.2'],
+  ['.855 .115 87.7', '.270 .070 87.7', '.270 .070 87.7', '.900 .080 87.7'],
+  ['.851 .035 312.4', '.270 .035 312.4', '.270 .035 312.4', '.900 .035 312.4'],
+  ['.770 .118 34.3', '.270 .070 34.3', '.270 .070 34.3', '.900 .080 34.3'],
+  ['.376 .053 339.9', '.900 .053 339.9', '.270 .053 339.9', '.900 .053 339.9'],
+  ['.833 .040 169.5', '.270 .040 169.5', '.270 .040 169.5', '.900 .040 169.5'],
+  ['.794 .102 78.1', '.270 .070 78.1', '.270 .070 78.1', '.900 .080 78.1'],
+]
+const today = DAYS[(new Date().getDay() + 6) % 7]
+for (const [at, name] of ['--tint', '--tint-ink', '--deep', '--pale'].entries()) document.documentElement.style.setProperty(name, `oklch(${today[at]})`)
+
+/** What we take from the AI app: light or dark, and its font for where ours isn't allowed. */
 function dress(context) {
   const page = document.documentElement
   if (context?.theme) page.style.colorScheme = context.theme
-  for (const [name, value] of Object.entries(context?.styles?.variables ?? {})) {
-    if (name.startsWith('--') && value) page.style.setProperty(name, value)
-  }
-  const fonts = context?.styles?.css?.fonts
-  if (fonts) {
+  const { variables, css } = context?.styles ?? {}
+  if (variables?.['--font-sans']) page.style.setProperty('--font-sans', variables['--font-sans'])
+  if (css?.fonts) {
     const style = document.getElementById('fonts') ?? document.head.appendChild(document.createElement('style'))
     style.id = 'fonts'
-    style.textContent = fonts
+    style.textContent = css.fonts
   }
 }
 

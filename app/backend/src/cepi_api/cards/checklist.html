@@ -9,28 +9,42 @@
 <title>CEPI</title>
 <style>
   /* shared.css */
-  main:not(:empty) { padding: 16px; }
-  h1 { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.25; letter-spacing: -.015em; }
-  fieldset { min-width: 0; margin: 18px 0 0; padding: 0; border: 0; }
-  legend { padding: 0; font-weight: 700; }
-  fieldset p { margin-top: 0; }
-  .items { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(136px, 100%), 1fr)); gap: 6px; margin-top: 10px; }
-  label { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); line-height: 1.2; cursor: pointer; }
-  label span { min-width: 0; overflow-wrap: anywhere; }
-  label small { display: block; color: var(--muted); font-size: 13px; }
+  main:not(:empty) { overflow: hidden; border-radius: 28px; background: var(--panel); }
+  .head { position: relative; min-height: 176px; padding: 20px 22px; overflow: hidden; border-radius: 28px; background: var(--tint); color: var(--tint-ink); }
+  .head h1 { font-size: 24px; }
+  .count { width: fit-content; margin-top: 12px; font-weight: 700; }
+  .count strong { display: block; font-size: 76px; font-weight: 800; letter-spacing: -.06em; line-height: .9; font-variant-numeric: tabular-nums; }
+  .count span { display: block; margin-top: 8px; }
+  .head img { position: absolute; right: 8px; bottom: -34px; width: 148px; }
+  .body { padding: 18px 14px 16px; }
+  .body > p, legend, fieldset p { padding-inline: 8px; }
+  .body > p + p { margin-top: 6px; }
+  fieldset { min-width: 0; margin: 24px 0 0; padding: 0; border: 0; }
+  fieldset:first-child { margin-top: 2px; }
+  legend { font-size: 20px; font-weight: 800; letter-spacing: -.02em; word-spacing: .05em; line-height: 1.15; }
+  fieldset p { color: var(--muted); }
+  .items { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr)); gap: 6px; margin-top: 10px; }
+  label { position: relative; display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 52px; padding: 6px 12px 6px 10px; border-radius: 18px; background: var(--surface); font-weight: 650; line-height: 1.15; cursor: pointer; transition: background-color .15s; }
+  label > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+  label small { display: block; margin-top: 2px; color: var(--muted); font-size: 14px; font-weight: 450; }
   input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
-  .box { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border: 1.5px solid var(--muted); border-radius: 50%; color: transparent; }
-  .box svg { width: 14px; height: 14px; stroke-width: 2.6; }
-  label:has(:checked) { border-color: var(--picked); background: color-mix(in srgb, var(--picked) 16%, var(--surface)); }
-  :checked + .box { border-color: var(--picked); background: var(--picked); color: #fff; }
-  label:has(:focus-visible) { outline: 2px solid var(--color-ring-primary, currentColor); outline-offset: 2px; }
+  .box { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border: 2px solid var(--edge); border-radius: 50%; color: var(--on-main); transition: background-color .15s, border-color .15s; }
+  .box svg { width: 15px; height: 15px; stroke-width: 3; transform: scale(0); transition: transform .2s cubic-bezier(.3, 1.8, .6, 1); }
+  label:has(:checked) { background: var(--chosen); }
+  :checked + .box { border-color: var(--main); background: var(--main); }
+  :checked + .box svg { transform: none; }
+  label:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: 2px; }
   label:has(:disabled), :disabled { cursor: default; }
-  .end { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-top: 20px; }
-  button { min-height: 44px; padding: 10px 20px; border: 0; border-radius: 22px; background: var(--ink); color: var(--surface); font: inherit; font-weight: 600; cursor: pointer; }
-  button:disabled { opacity: .5; cursor: default; }
-  a { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink); font-weight: 600; text-underline-offset: .2em; }
-  a:focus-visible, button:focus-visible { outline: 2px solid var(--color-ring-primary, currentColor); outline-offset: 2px; }
-  main { --picked: light-dark(#2f7d4f, #4c9f6d); }
+  .end { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-top: 22px; }
+  .main { display: inline-flex; align-items: center; justify-content: center; min-height: 50px; padding: 8px 24px; border: 0; border-radius: 26px; background: var(--main); color: var(--on-main); font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
+  .main:hover:not(:disabled) { background: color-mix(in oklab, var(--main) 88%, var(--on-main)); }
+  .main:disabled { opacity: .5; }
+  .end:first-child { margin-top: 0; }
+  .end p:empty { position: absolute; } /* no gap for it */
+  .end p:not(:empty) { flex: 1 1 200px; }
+  .end p a { color: var(--main); font-weight: 700; text-underline-offset: .2em; }
+  @media (max-width: 480px) { .end .main { flex: 1; } .head img { width: 122px; } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
@@ -42,26 +56,28 @@
     en: {
       title: 'What do you need to buy?',
       onList: 'On your list', haveHint: 'Untick what you have.',
-      toBuy: 'For the recipes', serves: (n) => `for ${n}`, onListToo: (amounts) => `and ${amounts} on your list`, there: 'on your list',
+      toBuy: 'For the recipes', serves: (n) => `for\u00a0${n}`, onListToo: (amounts) => `and ${amounts} on your list`, there: 'on your list',
       had: 'You had these last time', hadHint: 'Tick what you’re out of.',
       optional: 'Optional',
       usual: 'Usual', usualHint: 'Tick what you need.',
+      count: (n) => (n === 1 ? 'thing to buy' : 'things to buy'),
       save: (n) => `Save the list (${n})`, saving: 'Saving…',
       failed: 'This wasn’t saved. Try again, or change the list in CEPI.',
-      saved: (n) => `Saved. To buy: ${n}`, before: 'This list was saved before.',
+      saved: 'Saved', before: 'This list was saved before.',
       added: (names) => `Added: ${names}`, removed: (names) => `Taken off: ${names}`,
       open: 'Open groceries',
     },
     hr: {
       title: 'Što treba kupiti?',
       onList: 'Na popisu', haveHint: 'Makni kvačicu s onoga što imaš.',
-      toBuy: 'Za recepte', serves: (n) => `za ${n}`, onListToo: (amounts) => `i ${amounts} na popisu`, there: 'na popisu',
+      toBuy: 'Za recepte', serves: (n) => `za\u00a0${n}`, onListToo: (amounts) => `i ${amounts} na popisu`, there: 'na popisu',
       had: 'Ovo je prošli put bilo kod kuće', hadHint: 'Označi ako je nečega ponestalo.',
       optional: 'Po želji',
       usual: 'Uobičajeno', usualHint: 'Označi što treba kupiti.',
+      count: (n) => ({ one: 'stvar za kupnju', few: 'stvari za kupnju', other: 'stvari za kupnju' })[new Intl.PluralRules('hr').select(n)],
       save: (n) => `Spremi popis (${n})`, saving: 'Spremanje…',
       failed: 'Ovo nije spremljeno. Pokušaj ponovno ili promijeni popis u CEPI-ju.',
-      saved: (n) => `Spremljeno. Za kupnju: ${n}`, before: 'Ovaj je popis već spremljen.',
+      saved: 'Spremljeno', before: 'Ovaj je popis već spremljen.',
       added: (names) => `Dodano: ${names}`, removed: (names) => `Uklonjeno: ${names}`,
       open: 'Otvori namirnice',
     },
@@ -110,8 +126,21 @@
     made.append(element('div', 'items', ...labels))
     return made
   }
-  function link(url, text) {
-    const made = element('a', '', text)
+  /** The panel in the colour of the day, like the one on the app's Groceries page. */
+  function head(title) {
+    const [n, what] = [element('strong'), element('span')]
+    const bag = element('img')
+    bag.alt = ''
+    bag.addEventListener('error', () => bag.remove()) // not every app lets it load
+    bag.src = '%ORIGIN%/art/bag.webp'
+    const write = (count) => {
+      n.textContent = count
+      what.textContent = TEXTS[language].count(count)
+    }
+    return { write, panel: element('div', 'head', element('h1', '', title), element('p', 'count', n, ' ', what), bag) }
+  }
+  function link(url, text, className) {
+    const made = element('a', className, text)
     made.href = url
     made.target = '_blank'
     made.rel = 'noopener'
@@ -136,7 +165,8 @@
     language = TEXTS[list.language] ? list.language : 'en'
     document.documentElement.lang = language
     const texts = TEXTS[language]
-    const button = element('button')
+    const button = element('button', 'main')
+    const top = head(texts.title)
     button.type = 'button'
     const status = element('p')
     status.setAttribute('role', 'status')
@@ -145,6 +175,7 @@
 
     const count = () => {
       const ticked = [...onList, ...needed, ...usual].filter(({ input }) => input.checked).length
+      top.write(ticked)
       button.textContent = busy ? texts.saving : texts.save(ticked)
       button.disabled = busy
     }
@@ -169,10 +200,14 @@
     ]
     const cooking = list.recipes.map(({ title, servings }) => `${title} (${texts.serves(servings)})`).join(', ')
     root.replaceChildren(
-      element('h1', '', texts.title),
-      ...(cooking ? [element('p', '', cooking)] : []),
-      ...parts.filter(([, , chips]) => chips.length).map(([title, hint, chips]) => group(title, hint, chips.map(({ label }) => label))),
-      element('div', 'end', button, status),
+      top.panel,
+      element(
+        'div',
+        'body',
+        ...(cooking ? [element('p', '', cooking)] : []),
+        ...parts.filter(([, , chips]) => chips.length).map(([title, hint, chips]) => group(title, hint, chips.map(({ label }) => label))),
+        element('div', 'end', button, status),
+      ),
     )
     count()
 
@@ -181,10 +216,11 @@
       finished = true
       const names = (which) => (answer[which] ?? []).join(', ')
       const parts = [['added', texts.added], ['removed', texts.removed]].filter(([which]) => answer[which])
+      const top = head(answer.saved_before ? texts.before : texts.saved)
+      top.write(answer.to_buy)
       root.replaceChildren(
-        element('h1', '', answer.saved_before ? texts.before : texts.saved(answer.to_buy)),
-        ...parts.map(([which, write]) => element('p', '', write(names(which)))),
-        element('div', 'end', link(answer.url, texts.open)),
+        top.panel,
+        element('div', 'body', ...parts.map(([which, write]) => element('p', '', write(names(which)))), element('div', 'end', link(answer.url, texts.open, 'main'))),
       )
       root.setAttribute('role', 'status')
       const text = answer.saved_before

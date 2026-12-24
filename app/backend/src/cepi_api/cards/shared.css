@@ -1,14 +1,25 @@
-/* What the pages in this folder share: the app's colours and type, or CEPI's. */
-:root {
-  color-scheme: light dark;
-  --ink: var(--color-text-primary, light-dark(#22201c, #f5f1ea));
-  --muted: var(--color-text-secondary, light-dark(#625b50, #b9b1a5));
-  --line: var(--color-border-tertiary, light-dark(#22201c1f, #f5f1ea26));
-  --surface: var(--color-background-primary, light-dark(#ffffff, #24211d));
-  font: 400 15px/1.4 var(--font-sans, system-ui, sans-serif);
-  color: var(--ink);
-  background: transparent;
-}
-* { box-sizing: border-box; }
-body { margin: 0; }
-[hidden] { display: none !important; }
+/* What the pages in this folder share: CEPI's look, as in the app's `index.css`. `shared.js` sets the colour of the day
+   (--tint, --tint-ink, --deep, --pale). Where the AI app doesn't allow the font, its own is used. */
+  @font-face { font-family: 'Rethink Sans'; src: url('%ORIGIN%/fonts/rethink-sans-latin-ext-wght-normal.woff2') format('woff2'); font-weight: 400 800; font-display: swap; unicode-range: U+0100-02BA, U+1E00-1E9F, U+20A0-20AB, U+20AD-20C0; }
+  @font-face { font-family: 'Rethink Sans'; src: url('%ORIGIN%/fonts/rethink-sans-latin-wght-normal.woff2') format('woff2'); font-weight: 400 800; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+2000-206F, U+20AC, U+2122, U+2212, U+2215; }
+  :root {
+    color-scheme: light dark;
+    --ink: light-dark(#22201c, #f5f1ea);
+    --muted: light-dark(#5b5449, #c9c2b7);
+    --edge: light-dark(#22201c73, #f5f1ea73);
+    --surface: light-dark(#ffffff, #1f1c19);
+    --panel: light-dark(color-mix(in oklab, var(--pale) 40%, #fff), color-mix(in oklab, var(--pale) 12%, #24211d));
+    --chosen: light-dark(var(--pale), color-mix(in oklab, var(--pale) 27%, #24211d));
+    --main: light-dark(var(--deep), var(--pale));
+    --on-main: light-dark(var(--pale), var(--deep));
+    font: 400 16px/1.4 'Rethink Sans', var(--font-sans, system-ui), sans-serif;
+    font-variant-ligatures: none; /* they make a circled digit of "(8)" */
+    color: var(--ink);
+    background: transparent;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  h1, h2 { margin: 0; font-weight: 800; letter-spacing: -.02em; word-spacing: .05em; line-height: 1.1; text-wrap: balance; overflow-wrap: anywhere; }
+  p { margin: 0; }
+  :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+  [hidden] { display: none !important; }

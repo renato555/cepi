@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from mcp.server.apps import Apps
+from mcp.server.apps import Apps, ResourceCsp
 from mcp.server.auth.handlers.metadata import MetadataHandler
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.routes import build_metadata, cors_middleware
@@ -1208,18 +1208,20 @@ CARDS_URI = "ui://cepi/recipe-cards.html"
 CHECKLIST_URI = "ui://cepi/grocery-checklist.html"
 
 
-def _page(name: str) -> str:
+def _page(name: str, origin: str) -> str:
     """One of the pages in `cards/`, with what they share put into it: an AI app gets one file."""
     folder = Path(__file__).parent / "cards"
     page = (folder / f"{name}.html").read_text("utf-8")
     for shared in ("shared.css", "shared.js"):
         page = page.replace(f"/* {shared} */", (folder / shared).read_text("utf-8"))
-    return page
+    return page.replace("%ORIGIN%", origin)
 
 
-def _cards() -> Apps:
+def _cards(origin: str) -> Apps:
     """The tools whose answer an AI app shows in a page of ours (MCP Apps), and those pages."""
     apps = Apps()
+    # Their font and the picture of the groceries. An app that refuses shows the pages without.
+    csp = ResourceCsp(resource_domains=[origin])
     apps.tool(
         resource_uri=CARDS_URI, title="Show recipes", annotations=READS, structured_output=False
     )(show_recipes)
@@ -1238,16 +1240,13 @@ def _cards() -> Apps:
         annotations=SAVES_ONCE,
         structured_output=False,
     )(save_checklist_choices)
-    apps.add_html_resource(
-        CARDS_URI, _page("recipes"), name="recipe-cards", title="Recipe cards", prefers_border=False
-    )
-    apps.add_html_resource(
-        CHECKLIST_URI,
-        _page("checklist"),
-        name="grocery-checklist",
-        title="Grocery checklist",
-        prefers_border=True,
-    )
+    for uri, page, title in (
+        (CARDS_URI, "recipes", "Recipe cards"),
+        (CHECKLIST_URI, "checklist", "Grocery checklist"),
+    ):
+        name = title.lower().replace(" ", "-")
+        html = _page(page, origin)
+        apps.add_html_resource(uri, html, name=name, title=title, csp=csp, prefers_border=False)
     return apps
 
 
@@ -1275,7 +1274,7 @@ def create_mcp_app(settings: Settings) -> Starlette:
         website_url=origin,
         auth=auth,
         auth_server_provider=OAuthProvider(settings),
-        extensions=[_cards()],
+        extensions=[_cards(settings.public_origin)],
         log_level=None,  # logging stays as the backend has it
     )
     for function, title, annotations in TOOLS:

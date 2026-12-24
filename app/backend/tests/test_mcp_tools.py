@@ -425,8 +425,11 @@ def test_the_pages_belong_to_their_tools(web: TestClient, claude: Claude) -> Non
         [page] = read["contents"]
         assert page["mimeType"] == "text/html;profile=mcp-app"
         assert "ui/initialize" in page["text"] and "--surface:" in page["text"]
-        # The sandbox loads nothing from elsewhere.
-        assert not re.search(r'(src|href)="|@import|url\(', page["text"])
+        # It asks for CEPI's address, and loads nothing from elsewhere.
+        assert page["_meta"]["ui"]["csp"] == {"resourceDomains": ["http://localhost"]}
+        assert not re.search(
+            r"""(src|href)="|@import|url\((?!'http://localhost/)|%ORIGIN%""", page["text"]
+        )
 
 
 def test_only_the_cards_get_the_photos(ana: User, claude: Claude) -> None:

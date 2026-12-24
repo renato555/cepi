@@ -128,7 +128,9 @@ that a second press, or an old conversation, changes nothing. Only a recipe's in
 it: `recipes` in `update_groceries`, which leaves out what a recipe's page wouldn't select.
 
 What these look like is in `cepi_api/cards/`: a page for each, and what they share, which `_page` puts into them,
-because an AI app gets one file that loads nothing. Their texts are in them.
+because an AI app gets one file. They have CEPI's look, the colour of the day included, and their texts are in them. The
+font and the picture of the groceries come from CEPI's address (`/fonts`, `/art`); an app that refuses to load them shows
+the pages without.
 
 Recipe content (titles, ingredient lines, photos), preferences, what is in the groceries, the email addresses
 households invite, and the tokens of share and invite links never go into git or logs.
