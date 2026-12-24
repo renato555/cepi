@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 import App from './App'
 import type { PublicCard, User } from './api'
@@ -36,32 +36,45 @@ function open(path: string) {
 const titles = () => [...document.querySelectorAll('.card-link')].map((link) => link.textContent)
 
 test('a visitor switches the language, which is remembered and goes along to the sign-in', async () => {
-  serve({ 'GET /api/me': 401, 'GET /api/public': [card('Stew', 'en'), card('Češnjak juha', 'hr')] })
-  open('/recipes?public')
-  expect(await screen.findByRole('heading', { name: 'Recipes' })).toBeInTheDocument()
-  expect(await screen.findByText('In Croatian')).toBeInTheDocument()
-  const signIn = () => screen.getAllByRole('link', { name: /Sign in|Prijava/ })[0].getAttribute('href')
+  serve({ 'GET /api/me': 401 })
+  open('/')
+  expect(await screen.findByRole('heading', { level: 1, name: 'Cook what you like' })).toBeInTheDocument()
+  const signIn = () => screen.getByRole('link', { name: /with Google|putem Googlea/ }).getAttribute('href')
   expect(signIn()).not.toContain('language')
 
-  // What is typed stays.
-  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'cesnjak' } })
   fireEvent.click(screen.getByRole('button', { name: 'Hrvatski' }))
-
-  expect(screen.getByRole('heading', { name: 'Recepti' })).toBeInTheDocument()
-  expect(screen.getByRole('searchbox')).toHaveValue('cesnjak')
-  expect(screen.getByText('Češnjak juha')).toBeInTheDocument()
-  expect(screen.queryByText('Stew')).not.toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 1, name: 'Kuhaj što voliš' })).toBeInTheDocument()
   expect(document.documentElement.lang).toBe('hr')
   expect(document.cookie).toContain('cepi_language=hr')
   expect(signIn()).toContain('language=hr')
 })
 
+test('the home page has only the logo and the languages at the top', async () => {
+  serve({ 'GET /api/me': 401, 'GET /api/public': [] })
+  open('/')
+  expect(await screen.findByRole('link', { name: 'Sign in with Google' })).toBeInTheDocument()
+  expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
+  expect(within(screen.getByRole('banner')).getAllByRole('link')).toHaveLength(1)
+
+  const top = within(screen.getByRole('banner'))
+  expect(top.getByRole('button', { name: 'English' })).toHaveAttribute('aria-pressed', 'true')
+  fireEvent.click(top.getByRole('button', { name: 'Hrvatski' }))
+  expect(screen.getByRole('link', { name: 'Prijavi se putem Googlea' })).toBeInTheDocument()
+  expect(top.getByRole('button', { name: 'Hrvatski' })).toHaveAttribute('aria-pressed', 'true')
+})
+
 test('public recipes in the language of the reader come first, the others say theirs', async () => {
-  serve({ 'GET /api/me': 401, 'GET /api/public': [card('Juha', 'hr'), card('Stew', 'en'), card('Toast', 'en')] })
-  open('/recipes?public')
+  const PUBLIC = [card('Juha', 'hr'), card('Stew', 'en'), card('Toast', 'en')]
+  const member = { 'GET /api/public': PUBLIC, 'GET /api/recipes': [], 'GET /api/invitations': [] }
+  serve({ ...member, 'GET /api/me': ana })
+  const page = open('/recipes?public')
   await screen.findByText('Stew')
   expect(titles()).toEqual(['Stew', 'Toast', 'Juha'])
-  fireEvent.click(screen.getByRole('button', { name: 'Hrvatski' }))
+  page.unmount()
+
+  serve({ ...member, 'GET /api/me': { ...ana, language: 'hr' } })
+  open('/recipes?public')
+  await screen.findByText('Stew')
   expect(titles()).toEqual(['Juha', 'Stew', 'Toast'])
   expect(screen.getAllByText('Na engleskom')).toHaveLength(2)
   expect(screen.getByText('Juha')).toHaveAttribute('lang', 'hr')

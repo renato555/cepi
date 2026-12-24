@@ -1,4 +1,4 @@
-"""Sharing a recipe with anyone, by a link or as a public recipe, and saving a copy.
+"""Sharing a recipe by a link or as a public recipe, and saving a copy.
 
 A shared recipe stays its owner's; the reader sees it live, read-only, and can save a copy that is
 theirs. See docs/plans/recipe-sharing.md. `recipes.can_read` is the rule for the household; here a
@@ -104,7 +104,8 @@ def turn_link_off(
 def publish(
     recipe_id: RecipeId, user: CurrentUser, db: DbSession, settings: AppSettings
 ) -> Sharing:
-    """Anyone finds and reads it from now on, as it is at any time, without its owner's name."""
+    """Everyone who uses CEPI finds and reads it from now on, as it is at any time, without its
+    owner's name."""
     recipe = saving.lock_recipe(db, user.id, recipe_id)
     if not settings.may_publish(user.email):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "You can't publish recipes")

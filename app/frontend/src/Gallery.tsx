@@ -100,7 +100,7 @@ export default function Gallery({ onSignedOut }: Props) {
           ))}
         </div>
       </div>
-      {showing === PUBLIC ? <PublicRecipes /> : own()}
+      {showing === PUBLIC ? <PublicRecipes onSignedOut={onSignedOut} /> : own()}
     </main>
   )
 }

@@ -1,8 +1,6 @@
 import { useState, type ReactNode } from 'react'
-import { Link } from 'react-router'
-import { PUBLIC_LIST, signInUrl } from './api'
+import { signInUrl } from './api'
 import { writeAmounts } from './line'
-import PublicSample from './PublicSample'
 import { SAMPLE_DISHES, SAMPLE_GROCERIES } from './sample-dishes'
 import { useTexts } from './texts'
 import { useAppTint, useTint, weekdayTint } from './tint'
@@ -14,7 +12,7 @@ export default function Landing({ notice }: { notice?: ReactNode }) {
   const t = useTexts()
   const [chosen, setChosen] = useState(1)
   const { photo, minutes, protein } = SAMPLE_DISHES[chosen]
-  const { dishes, talk, list, sample, kitchen, food } = t.landing
+  const { dishes, talk, list, kitchen, food } = t.landing
   useAppTint(useTint(dishPhoto(chosen), weekdayTint(chosen)))
   return (
     <div className="landing">
@@ -31,9 +29,6 @@ export default function Landing({ notice }: { notice?: ReactNode }) {
               <a className="button" href={signInUrl()}>
                 {t.landing.signIn}
               </a>
-              <Link className="button-quiet" to={PUBLIC_LIST}>
-                {t.landing.browse}
-              </Link>
             </div>
           </div>
           <div className="landing-dishes" role="group" aria-label={t.landing.feelLike}>
@@ -76,11 +71,6 @@ export default function Landing({ notice }: { notice?: ReactNode }) {
             <p>{list.online}</p>
           </div>
         </section>
-
-        <PublicSample
-          title={sample.title}
-          lead={sample.lead}
-        />
 
         <section className="landing-more" aria-label={t.landing.more}>
           <div>

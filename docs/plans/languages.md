@@ -25,8 +25,8 @@ that sounds as if it was written in Croatian, and recipes and groceries in Croat
 
 ## Scenarios
 
-1. A visitor whose browser prefers Croatian sees CEPI in Croatian, and the Croatian public recipes first. They sign in
-   for the first time, and their account is in Croatian.
+1. A visitor whose browser prefers Croatian sees CEPI in Croatian. They sign in for the first time, their account is
+   in Croatian, and the Croatian public recipes come first.
 2. Someone chooses "Hrvatski" in Settings while there is unsaved text in their preferences. The app is Croatian at once,
    and the text is still there.
 3. They ask Claude for a dish. Claude writes it in Croatian and saves it; its page says "Crveni luk, 2 kom, sitno

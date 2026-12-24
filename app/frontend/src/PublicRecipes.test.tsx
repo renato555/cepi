@@ -43,7 +43,7 @@ function serve(answers: Record<string, object | number>) {
   return fetchMock
 }
 
-const VISITOR = { 'GET /api/me': 401, 'GET /api/public': CARDS, 'GET /api/public/stew-k3v9x2': STEW }
+const MEMBER = { 'GET /api/me': ben, 'GET /api/public': CARDS, 'GET /api/public/stew-k3v9x2': STEW }
 const open = (path: string) => {
   window.history.replaceState(null, '', path)
   render(<App />)
@@ -53,14 +53,26 @@ const titles = () => screen.queryAllByRole('article').map((each) => within(each)
 beforeEach(() => sessionStorage.clear())
 afterEach(() => vi.unstubAllGlobals())
 
-test('a visitor goes from the landing page to the public recipes and one of them, and signs in to keep it', async () => {
-  serve(VISITOR)
-  open('/')
-  expect(await screen.findByRole('heading', { name: 'Start with a good one' })).toBeInTheDocument()
-  expect(titles()).toEqual(['Stew', 'Toast', 'Salad'])
-  fireEvent.click(screen.getByRole('link', { name: 'Browse recipes' }))
-  expect(await screen.findByRole('heading', { level: 1, name: 'Recipes' })).toBeInTheDocument()
+test('a visitor sees only the home page, at any address, and signing in leads to that address', async () => {
+  const fetchMock = serve({ 'GET /api/me': 401 })
+  for (const path of ['/', '/recipes', '/recipes?public', '/recipes/public/stew-k3v9x2', '/groceries', '/settings']) {
+    open(path)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Cook what you like' })).toBeInTheDocument()
+    const next = path === '/' ? '' : `?next=${encodeURIComponent(path)}`
+    const signIn = screen.getByRole('link', { name: 'Sign in with Google' })
+    expect(signIn).toHaveAttribute('href', `/api/auth/google/login${next}`)
+    // Nothing leads to a page they can't open.
+    for (const link of screen.getAllByRole('link')) {
+      expect(link.getAttribute('href')).toMatch(/^(\/|\/api\/auth\/google\/login.*)$/)
+    }
+    cleanup()
+  }
+  expect(fetchMock.mock.calls.some(([url]) => url.startsWith('/api/public'))).toBe(false)
+})
 
+test('someone signed in finds a public recipe by its meal and opens it', async () => {
+  serve({ ...MEMBER, 'GET /api/recipes': [], 'GET /api/invitations': [] })
+  open('/recipes?public')
   fireEvent.click(await screen.findByRole('button', { name: 'Breakfast' }))
   expect(titles()).toEqual(['Toast'])
   // Nobody here can fill it in.
@@ -71,16 +83,23 @@ test('a visitor goes from the landing page to the public recipes and one of them
   expect(await screen.findByRole('heading', { level: 1, name: 'Stew' })).toBeInTheDocument()
   expect(screen.getByText('From CEPI')).toBeInTheDocument()
   expect(screen.getByText('200 g beans')).toBeInTheDocument()
-  expect(document.querySelector('meta[name="robots"]')).toBeNull()
-  const next = '/api/auth/google/login?next=%2Frecipes%2Fpublic%2Fstew-k3v9x2'
-  expect(screen.getByRole('link', { name: 'Sign in to save a copy' })).toHaveAttribute('href', next)
-  expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', next)
+})
+
+test('when the session has ended, the public recipes give way to the home page', async () => {
+  for (const [path, url] of [
+    ['/recipes?public', '/api/public'],
+    ['/recipes/public/stew-k3v9x2', '/api/public/stew-k3v9x2'],
+  ]) {
+    serve({ ...MEMBER, 'GET /api/recipes': [], 'GET /api/invitations': [], [`GET ${url}`]: 401 })
+    open(path)
+    expect(await screen.findByRole('link', { name: 'Sign in with Google' })).toBeInTheDocument()
+    cleanup()
+  }
 })
 
 test('someone signed in saves a copy and lands on it', async () => {
   const fetchMock = serve({
-    ...VISITOR,
-    'GET /api/me': ben,
+    ...MEMBER,
     'POST /api/public/stew-k3v9x2/copy': COPY,
     'GET /api/recipes/stew-w7tq4m': COPY,
   })
@@ -91,31 +110,32 @@ test('someone signed in saves a copy and lands on it', async () => {
 })
 
 test('someone without recipes is offered a few public ones', async () => {
-  serve({ ...VISITOR, 'GET /api/me': ben, 'GET /api/recipes': [], 'GET /api/invitations': [] })
+  serve({ ...MEMBER, 'GET /api/recipes': [], 'GET /api/invitations': [] })
   open('/recipes')
   expect(await screen.findByRole('heading', { name: 'Or start with one of these' })).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Stew' })).toHaveAttribute('href', '/recipes/public/stew-k3v9x2')
 })
 
-test('with nothing public, the page says so and the landing page leaves it out', async () => {
-  serve({ 'GET /api/me': 401, 'GET /api/public': [] })
+test('with nothing public, the page says so', async () => {
+  serve({ 'GET /api/me': ben, 'GET /api/public': [], 'GET /api/recipes': [], 'GET /api/invitations': [] })
   open('/recipes?public')
   expect(await screen.findByRole('heading', { name: 'No public recipes yet' })).toBeInTheDocument()
-  cleanup()
-  open('/')
-  expect(await screen.findByRole('link', { name: 'Sign in with Google' })).toBeInTheDocument()
-  expect(screen.queryByRole('heading', { name: 'Start with a good one' })).not.toBeInTheDocument()
 })
 
-test('a recipe that is not public, and a refused sign-in, say so', async () => {
-  serve({ 'GET /api/me': 401 })
-  open('/recipes/public/gone-k3v9x2?auth_error=not_invited')
+test('a recipe that is not public any more says so', async () => {
+  serve({ 'GET /api/me': ben })
+  open('/recipes/public/gone-k3v9x2')
   expect(await screen.findByRole('heading', { name: 'Recipe not found' })).toBeInTheDocument()
-  expect(screen.getByRole('alert')).toHaveTextContent('CEPI is by invitation')
+})
+
+test('a refused sign-in says so on the home page', async () => {
+  serve({ 'GET /api/me': 401 })
+  open('/recipes/public/stew-k3v9x2?auth_error=not_invited')
+  expect(await screen.findByRole('alert')).toHaveTextContent('CEPI is by invitation')
 })
 
 test('the Recipes page shows your own first and the public ones on request, and Back finds them again', async () => {
-  serve({ ...VISITOR, 'GET /api/me': ben, 'GET /api/recipes': [COPY], 'GET /api/invitations': [] })
+  serve({ ...MEMBER, 'GET /api/recipes': [COPY], 'GET /api/invitations': [] })
   open('/recipes?meal=dinner')
   await waitFor(() => expect(titles()).toEqual(['Stew']))
   expect(screen.getByRole('link', { name: 'Stew' })).toHaveAttribute('href', '/recipes/stew-w7tq4m')
@@ -138,10 +158,4 @@ test('the Recipes page shows your own first and the public ones on request, and 
   fireEvent.click(screen.getByRole('button', { name: 'Mine' }))
   await waitFor(() => expect(titles()).toEqual(['Stew']))
   expect(window.location.search).toBe('')
-})
-
-test('a visitor who opens /recipes sees what CEPI is', async () => {
-  serve(VISITOR)
-  open('/recipes')
-  expect(await screen.findByRole('heading', { level: 1, name: 'Cook what you like' })).toBeInTheDocument()
 })

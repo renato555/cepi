@@ -1,20 +1,25 @@
 import { LANGUAGE_NAMES, LANGUAGES, setLanguage, useLanguage } from './language'
+import { useTexts } from './texts'
 
-/** For visitors: shows everything in the other language. It says so in that language. */
+/** For visitors, at the top of every page: a flag for each language. */
 export default function LanguageSwitch() {
+  const t = useTexts()
   const language = useLanguage()
-  const other = LANGUAGES.find((each) => each !== language)!
   return (
-    <button
-      type="button"
-      className="language-switch"
-      lang={other}
-      aria-label={LANGUAGE_NAMES[other]}
-      onClick={() => setLanguage(other)}
-    >
-      {/* One of the two, by the width of the page (CSS). */}
-      <span className="language-code">{other.toUpperCase()}</span>
-      <span className="language-name">{LANGUAGE_NAMES[other]}</span>
-    </button>
+    <div className="language-switch" role="group" aria-label={t.settings.language}>
+      {LANGUAGES.map((each) => (
+        <button
+          key={each}
+          type="button"
+          lang={each}
+          title={LANGUAGE_NAMES[each]}
+          aria-label={LANGUAGE_NAMES[each]}
+          aria-pressed={each === language}
+          onClick={() => setLanguage(each)}
+        >
+          <img src={`/flags/${each}.svg`} alt="" />
+        </button>
+      ))}
+    </div>
   )
 }

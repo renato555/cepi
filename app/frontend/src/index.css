@@ -957,43 +957,6 @@ section.empty::before {
   gap: 0.6rem;
 }
 
-.visitor-nav a {
-  display: flex;
-  align-items: center;
-  min-height: 2.75rem;
-  padding: 0 0.9rem;
-  border-radius: 1.4rem;
-  color: inherit;
-  font-weight: 650;
-  text-decoration: none;
-}
-
-.visitor-nav a:hover {
-  background: var(--sunken);
-}
-
-.visitor-nav a[aria-current='page'] {
-  background: var(--tint);
-  color: var(--tint-ink);
-}
-
-.language-switch {
-  min-height: 2.75rem;
-  padding: 0 0.8rem;
-  border-radius: 1.4rem;
-  background: none;
-  color: inherit;
-  font-weight: 650;
-}
-
-.language-switch:hover {
-  background: var(--sunken);
-}
-
-.language-code {
-  display: none;
-}
-
 .site-nav {
   display: flex;
   gap: 0.15rem;
@@ -1081,32 +1044,6 @@ section.empty::before {
     padding: 0.6rem 1rem 0.2rem;
     background: none;
     box-shadow: none;
-  }
-
-  .language-code {
-    display: inline;
-  }
-
-  .language-name {
-    display: none;
-  }
-
-  /* So that it fits 360 px in Croatian. */
-  .visitor {
-    gap: 0.1rem;
-  }
-
-  .visitor-nav a,
-  .language-switch {
-    padding: 0 0.7rem;
-  }
-
-  .visitor .button {
-    padding: 0 1.1rem;
-  }
-
-  .brand {
-    padding-left: 0.4rem;
   }
 
   .avatar {
@@ -1723,13 +1660,6 @@ section.empty::before {
 }
 
 /* Under the title of a page or a section. */
-.page-lead {
-  max-width: 34em;
-  margin: 0 0 1.5rem;
-  color: var(--muted);
-  font-size: 1.1rem;
-}
-
 .public-sample > h2 {
   margin: 0 0 1rem;
 }
@@ -2542,6 +2472,66 @@ summary {
 
 /* --- For visitors ------------------------------------------------------------------------------- */
 
+.home-header {
+  position: absolute;
+  z-index: 9;
+  top: 1.5rem;
+  right: 5vw;
+  left: 5vw;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--tint-ink);
+}
+
+.home-header .brand {
+  display: block;
+  padding-left: 0;
+}
+
+.language-switch {
+  display: flex;
+}
+
+.language-switch button {
+  display: grid;
+  place-items: center;
+  width: 2.6rem;
+  min-height: 2.75rem;
+  padding: 0;
+  border-radius: 1rem;
+  background: none;
+}
+
+.language-switch img {
+  display: block;
+  width: 1.65rem;
+  height: 1.1rem;
+  border-radius: 0.25rem;
+  box-shadow: 0 0 0 1px var(--edge);
+}
+
+.language-switch button:hover {
+  background: var(--sunken);
+}
+
+/* The one that is on has a ring around it, with a gap; the other one steps back. */
+.language-switch button:not([aria-pressed='true'], :hover, :focus-visible) img {
+  opacity: 0.6;
+}
+
+.language-switch button[aria-pressed='true'] img {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--ink);
+}
+
+.home-header .language-switch {
+  padding: 0 0.25rem;
+  border-radius: 1.4rem;
+  background: var(--surface);
+}
+
 .visitor ~ .page {
   padding-top: 6.25rem;
 }
@@ -2769,23 +2759,6 @@ summary {
   gap: 0.6rem;
 }
 
-.landing main .landing-actions .button-quiet {
-  min-height: 3.6rem;
-  padding-inline: 1.9rem;
-  border-radius: 1.8rem;
-  font-size: 1.12rem;
-}
-
-.landing .public-sample {
-  max-width: 80rem;
-  margin: 0 auto;
-  padding: clamp(5.5rem, 11vw, 9rem) 5vw 0;
-}
-
-.landing .public-sample > h2 {
-  font-size: clamp(2.7rem, 1.2rem + 4vw, 5.2rem);
-}
-
 @media (max-width: 40rem) {
 
   .landing-list li {
@@ -2799,6 +2772,12 @@ summary {
 }
 
 @media (max-width: 60rem) {
+  .home-header {
+    top: 1rem;
+    right: 1.4rem;
+    left: 1.4rem;
+  }
+
   .landing-hero {
     padding: 6.5rem 1.4rem 1rem;
   }
@@ -2857,11 +2836,7 @@ summary {
     z-index: 1;
   }
 
-  .landing .public-sample {
-    padding-inline: 1.4rem;
-  }
-
-  .landing main .landing-actions :is(.button, .button-quiet) {
+  .landing main .landing-actions .button {
     min-height: 3.2rem;
     padding-inline: 0.9rem;
     font-size: 0.97rem;

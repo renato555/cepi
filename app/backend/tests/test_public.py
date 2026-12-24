@@ -30,34 +30,46 @@ def listed(client: TestClient) -> list[str]:
     return [card["title"] for card in response.json()]
 
 
-def test_anyone_reads_a_public_recipe_and_not_whose_it_is(ana: User, stew: Recipe) -> None:
-    visitor = TestClient(app)
+def test_everyone_with_access_reads_a_public_recipe_and_not_whose_it_is(
+    ana: User, ben: User, stew: Recipe
+) -> None:
+    reader = signed_in_client(ben)
     url = f"/api/public/{stew.address}"
-    assert listed(visitor) == []
-    assert visitor.get(url).status_code == visitor.get(f"{url}/image").status_code == 404
+    assert listed(reader) == []
+    assert reader.get(url).status_code == reader.get(f"{url}/image").status_code == 404
 
     assert sharing(ana, "PUT", stew) == {"link": None, "public": True}
-    [card] = visitor.get("/api/public").json()
-    recipe = visitor.get(url).json()
+    [card] = reader.get("/api/public").json()
+    recipe = reader.get(url).json()
     for found in (card, recipe):
         assert (found["address"], found["meals"]) == (stew.address, ["dinner"])
-        assert visitor.get(found["image_url"]).content == PHOTO[1]
+        assert reader.get(found["image_url"]).content == PHOTO[1]
         assert not {"id", "mine", "owner_name"} & found.keys()
         assert "ana" not in str(found).lower()
     assert recipe["ingredients"][0]["item"] == "bean"
     # Its own page stays the household's.
-    assert visitor.get(f"/api/recipes/{stew.address}").status_code == 401
+    assert reader.get(f"/api/recipes/{stew.address}").status_code == 404
 
     assert sharing(ana, "DELETE", stew) == {"link": None, "public": False}
-    assert listed(visitor) == []
-    assert visitor.get(url).status_code == visitor.get(f"{url}/image").status_code == 404
+    assert listed(reader) == []
+    assert reader.get(url).status_code == reader.get(f"{url}/image").status_code == 404
+
+
+def test_a_visitor_gets_no_public_recipe(ana: User, stew: Recipe) -> None:
+    sharing(ana, "PUT", stew)
+    visitor = TestClient(app)
+    # One that isn't there answers the same.
+    for path in ("", f"/{stew.address}", f"/{stew.address}/image", "/gone-k3v9x2"):
+        response = visitor.get(f"/api/public{path}")
+        assert response.status_code == 401
+        assert "Stew" not in response.text
 
 
 def test_the_newest_comes_first_and_publishing_again_changes_nothing(ana: User) -> None:
     recipes = [make_recipe(ana, name) for name in ("one", "two")]
     for recipe in [*recipes, recipes[0]]:
         sharing(ana, "PUT", recipe)
-    assert listed(TestClient(app)) == ["Two", "One"]
+    assert listed(signed_in_client(ana)) == ["Two", "One"]
 
 
 def test_only_publishers_publish_and_only_their_own(
@@ -100,4 +112,4 @@ def test_a_change_shows_at_once(ana: User, stew: Recipe) -> None:
     sharing(ana, "PUT", stew)
     with db.get_engine().begin() as c:
         c.execute(text("UPDATE recipes SET title = 'Bean stew'"))
-    assert listed(TestClient(app)) == ["Bean stew"]
+    assert listed(signed_in_client(ana)) == ["Bean stew"]

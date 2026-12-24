@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { NotFoundError, type MealLabel, type RecipeInFull } from './api'
+import { NotFoundError, SignedOutError, type MealLabel, type RecipeInFull } from './api'
 import { describeProblem } from './problems'
 import { RecipeView } from './RecipeDetail'
 import { useTexts } from './texts'
@@ -21,6 +21,8 @@ type Props = {
   ownerLine: (recipe: Readable) => string | null
   /** Why there may be nothing. */
   notFound: string
+  /** Called when the API says the session has ended, for a recipe that needs one. */
+  onSignedOut?: () => void
   /** Something to say above the recipe, such as why signing in didn't work. */
   notice?: ReactNode
   /** Above everything. */
@@ -29,8 +31,8 @@ type Props = {
   children: ReactNode
 }
 
-/** The page of a recipe that anyone can read. */
-export default function OpenRecipe({ which, fetchIt, ownerLine, notFound, notice, top, children }: Props) {
+/** The page of a recipe from outside the household: a public one, or one behind its link. */
+export default function OpenRecipe({ which, fetchIt, ownerLine, notFound, onSignedOut, notice, top, children }: Props) {
   const t = useTexts()
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
 
@@ -41,13 +43,14 @@ export default function OpenRecipe({ which, fetchIt, ownerLine, notFound, notice
       .then((recipe) => active && setLoad({ kind: 'loaded', recipe }))
       .catch((error: unknown) => {
         if (!active) return
-        if (error instanceof NotFoundError) setLoad({ kind: 'not-found' })
+        if (error instanceof SignedOutError && onSignedOut) onSignedOut()
+        else if (error instanceof NotFoundError) setLoad({ kind: 'not-found' })
         else setLoad({ kind: 'error', error })
       })
     return () => {
       active = false
     }
-  }, [which, fetchIt])
+  }, [which, fetchIt, onSignedOut])
 
   useTitle(load.kind === 'loaded' ? load.recipe.title : null)
 

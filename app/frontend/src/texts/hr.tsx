@@ -188,7 +188,6 @@ export const hr: Texts = {
     title: 'Kuhaj što voliš',
     lead: 'CEPI čuva tvoje recepte i pamti što uvijek kupuješ. Reci Claudeu što ti se jede i za nekoliko minuta sve što ti treba bit će na popisu.',
     signIn: 'Prijavi se putem Googlea',
-    browse: 'Pogledaj recepte',
     feelLike: 'Što ti se jede?',
     dishes: {
       lemon: { name: 'Limun', dish: 'Piletina s limunom i orzom' },
@@ -211,10 +210,6 @@ export const hr: Texts = {
       online: 'Radije naručuješ online? Poveži svoju trgovinu, Claude će pronaći proizvode i napuniti košaricu, a ti dovrši narudžbu.',
       label: 'Primjer popisa',
       items: { lemon: 'limun', dill: 'kopar', chicken: 'pileći zabatak', milk: 'mlijeko', coffee: 'kava' },
-    },
-    sample: {
-      title: 'Kreni od dobrog recepta',
-      lead: 'Pregledaj recepte bez prijave, a one koji ti se svide spremi među svoje.',
     },
     more: 'Više',
     kitchen: {
@@ -269,7 +264,7 @@ export const hr: Texts = {
     from: (name) => `Dijeli: ${name}`,
     estimate: 'Procjena po porciji: ',
     noPublic: 'Još nema javnih recepata',
-    noPublicText: 'Ovdje će se pojaviti recepti koje može isprobati svatko.',
+    noPublicText: 'Ovdje će se pojaviti recepti koje mogu isprobati svi u CEPI-ju.',
     allPublic: 'Pogledaj sve javne recepte',
   },
 
@@ -315,7 +310,7 @@ export const hr: Texts = {
     off: 'S poveznicom svatko može čitati recept bez prijave i vidi tvoje ime. Tko koristi CEPI, može spremiti kopiju. Tvoje kućanstvo recept vidi i bez nje.',
     create: 'Izradi poveznicu',
     public: 'Objavi kao javni recept',
-    publicText: 'Svatko ga može pronaći među javnim receptima, zajedno s bilješkama, ali bez tvog imena.',
+    publicText: 'Svatko tko koristi CEPI može ga pronaći među javnim receptima, zajedno s bilješkama, ali bez tvog imena.',
   },
 
   photo: {

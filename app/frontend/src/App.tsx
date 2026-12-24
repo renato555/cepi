@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { createBrowserRouter, Link, Navigate, Outlet, useLocation, useSearchParams } from 'react-router'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { createBrowserRouter, Link, Navigate, Outlet, useLocation } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
-import { fetchMe, PUBLIC_LIST, signInUrl, signOut, type User } from './api'
+import { fetchMe, signInUrl, signOut, type User } from './api'
 import Brand from './Brand'
 import ConnectApp from './ConnectApp'
 import Gallery from './Gallery'
@@ -15,7 +15,7 @@ import LanguageSwitch from './LanguageSwitch'
 import { UnsavedChanges } from './leave-warning'
 import LeaveQuestion from './LeaveQuestion'
 import { describeAuthError, describeProblem } from './problems'
-import PublicRecipes, { PublicRecipe } from './PublicRecipes'
+import { PublicRecipe } from './PublicRecipes'
 import RecipeDetail from './RecipeDetail'
 import { EditRecipe } from './RecipeForm'
 import Settings from './Settings'
@@ -96,7 +96,8 @@ function AuthError({ code }: { code: string | null }) {
   )
 }
 
-/** The pages for someone who isn't signed in. Any other address shows what CEPI is, and signing in leads there. */
+/** Someone who isn't signed in sees only the home page, at any address, and signing in leads to that address. The
+    exceptions are links that someone sent them. */
 function Visitor({ authError }: { authError: string | null }) {
   const notice = <AuthError code={authError} />
   const [router] = useState(() =>
@@ -104,51 +105,30 @@ function Visitor({ authError }: { authError: string | null }) {
       {
         element: <VisitorLayout />,
         children: [
-          { path: '/recipes', element: <VisitorRecipes notice={notice} /> },
-          { path: '/recipes/public/:address', element: <PublicRecipe notice={notice} /> },
           { path: '/shared/:token', element: <SharedRecipe notice={notice} /> },
           { path: '/invite', element: <InvitePage notice={notice} /> },
-          { path: '*', element: <Landing notice={notice} /> },
         ],
       },
+      { element: <VisitorLayout home />, children: [{ path: '*', element: <Landing notice={notice} /> }] },
     ]),
   )
   return <RouterProvider router={router} />
 }
 
-/** The public recipes, at the address they also have when signed in. */
-function VisitorRecipes({ notice }: { notice: ReactNode }) {
-  const t = useTexts()
-  const [params] = useSearchParams()
-  if (!params.has('public')) return <Landing notice={notice} />
-  return (
-    <main className="page gallery">
-      {notice}
-      <h1>{t.recipes}</h1>
-      <PublicRecipes />
-    </main>
-  )
-}
-
-function VisitorLayout() {
+/** `home` has only the logo and the languages at the top: its own buttons sign in. */
+function VisitorLayout({ home = false }: { home?: boolean }) {
   const t = useTexts()
   // Read on every page, also so that signing in comes back to the one that is open.
-  const { pathname, search } = useLocation()
-  const onList = pathname === '/recipes' && new URLSearchParams(search).has('public')
+  const { pathname } = useLocation()
   return (
     <>
-      <header className="site-header visitor">
+      <header className={home ? 'home-header' : 'site-header visitor'}>
         <Link className="brand" to="/">
           <Brand />
         </Link>
-        <nav className="visitor-nav" aria-label={t.pages}>
-          <Link to={PUBLIC_LIST} aria-current={onList || pathname.startsWith('/recipes/public/') ? 'page' : undefined}>
-            {t.recipes}
-          </Link>
-        </nav>
         <LanguageSwitch />
         {/* On an invite link's page, only its own button brings the link along. */}
-        {pathname !== '/invite' && (
+        {!home && pathname !== '/invite' && (
           <a className="button" href={signInUrl()}>
             {t.signIn}
           </a>

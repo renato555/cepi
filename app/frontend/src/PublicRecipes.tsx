@@ -1,19 +1,24 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { useParams } from 'react-router'
-import { copyPublicRecipe, fetchPublic, fetchPublicRecipe, PUBLIC_LIST, publicPage, type PublicCard } from './api'
+import { copyPublicRecipe, fetchPublic, fetchPublicRecipe, PUBLIC_LIST, publicPage, SignedOutError, type PublicCard } from './api'
 import BackLink from './BackLink'
 import { useLanguage } from './language'
 import OpenRecipe from './OpenRecipe'
 import { describeProblem } from './problems'
 import { byLanguage } from './recipe-filters'
 import RecipeGrid from './RecipeGrid'
-import SaveCopy, { SignInToSave } from './SaveCopy'
+import SaveCopy from './SaveCopy'
 import { useTexts } from './texts'
 
 type Load = { kind: 'loading' } | { kind: 'error'; error: unknown } | { kind: 'loaded'; recipes: PublicCard[] }
 
-/** The public recipes, on the Recipes page of anyone, signed in or not. */
-export default function PublicRecipes() {
+type Props = {
+  /** Called when the API says the session has ended. */
+  onSignedOut: () => void
+}
+
+/** The public recipes, on the Recipes page. */
+export default function PublicRecipes({ onSignedOut }: Props) {
   const t = useTexts()
   const language = useLanguage()
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
@@ -22,11 +27,15 @@ export default function PublicRecipes() {
     let current = true
     fetchPublic()
       .then((recipes) => current && setLoad({ kind: 'loaded', recipes }))
-      .catch((error: unknown) => current && setLoad({ kind: 'error', error }))
+      .catch((error: unknown) => {
+        if (!current) return
+        if (error instanceof SignedOutError) onSignedOut()
+        else setLoad({ kind: 'error', error })
+      })
     return () => {
       current = false
     }
-  }, [])
+  }, [onSignedOut])
 
   switch (load.kind) {
     case 'loading':
@@ -44,15 +53,8 @@ export default function PublicRecipes() {
   }
 }
 
-type PageProps = {
-  /** Called when the API says the session has ended; missing for someone who isn't signed in. */
-  onSignedOut?: () => void
-  /** Something to say above the recipe, such as why signing in didn't work. */
-  notice?: ReactNode
-}
-
 /** `/recipes/public/:address`: one of them. */
-export function PublicRecipe({ onSignedOut, notice }: PageProps) {
+export function PublicRecipe({ onSignedOut }: Props) {
   const t = useTexts()
   const { address = '' } = useParams()
   return (
@@ -60,8 +62,8 @@ export function PublicRecipe({ onSignedOut, notice }: PageProps) {
       key={address}
       which={address}
       fetchIt={fetchPublicRecipe}
+      onSignedOut={onSignedOut}
       ownerLine={() => t.recipe.from('CEPI')}
-      notice={notice}
       notFound={t.recipe.notPublic}
       top={
         <BackLink to={PUBLIC_LIST} from="gallery">
@@ -69,7 +71,7 @@ export function PublicRecipe({ onSignedOut, notice }: PageProps) {
         </BackLink>
       }
     >
-      {onSignedOut ? <SaveCopy save={() => copyPublicRecipe(address)} onSignedOut={onSignedOut} /> : <SignInToSave />}
+      <SaveCopy save={() => copyPublicRecipe(address)} onSignedOut={onSignedOut} />
     </OpenRecipe>
   )
 }

@@ -1,4 +1,4 @@
-"""Public recipes: anyone can read them, signed in or not, and save a copy.
+"""Public recipes: everyone who uses CEPI can read them and save a copy. Visitors can't.
 
 Who runs CEPI publishes some of their own (`sharing.publish`, `Settings.recipe_publishers`) to show
 what is possible. Nothing here says whose they are.
@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from cepi_api import saving
 from cepi_api.addresses import code_in
-from cepi_api.auth import CurrentUser
+from cepi_api.auth import CurrentUser, current_user
 from cepi_api.db import get_session
 from cepi_api.meals import MealName
 from cepi_api.models import Recipe, RecipeImage
@@ -31,7 +31,7 @@ from cepi_api.recipes import (
 )
 from cepi_api.saving import RecipeNotFound
 
-router = APIRouter(prefix="/api/public")
+router = APIRouter(prefix="/api/public", dependencies=[Depends(current_user)])
 
 DbSession = Annotated[Session, Depends(get_session)]
 

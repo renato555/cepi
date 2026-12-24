@@ -27,15 +27,18 @@ recipe's page. It has no way to add one; that is what the CEPI MCP is for.
 A recipe belongs to one person, and only they change it. Their household reads it, and with **Share** anyone
 can, by a public link that can be turned off. A reader who is signed in can **save a copy**, which is their
 own recipe from then on. Every way to read a recipe or its photo goes through `can_read` in
-`cepi_api/recipes.py`, a link's token in `cepi_api/sharing.py`, or being public.
+`cepi_api/recipes.py`, a link's token in `cepi_api/sharing.py`, or being public to everyone who uses CEPI.
 
-**Public recipes** (`cepi_api/public.py`) are those that anyone can read, signed in or not, and save a copy
-of. They are how people see what is possible; new accounts start empty, because Claude takes what is in them
-as their taste. They are on the same Recipes page: a switch shows the household's, just one's own (the same
-for someone who lives alone) or the public ones (`/recipes?public`, which visitors can open too). Only the
-people in the `RECIPE_PUBLISHERS` setting publish, their own recipes, in the **Share** dialog. A public recipe
-never says whose it is, and a change to it shows at once. The landing page and an empty Recipes page show the
-newest few.
+**Public recipes** (`cepi_api/public.py`) are those that everyone who uses CEPI can read and save a copy of;
+visitors can't. They are how people see what is possible; new accounts start empty, because Claude takes what is in
+them as their taste. They are on the same Recipes page: a switch shows the household's, just one's own (the same for
+someone who lives alone) or the public ones (`/recipes?public`). Only the people in the `RECIPE_PUBLISHERS` setting
+publish, their own recipes, in the **Share** dialog. A public recipe never says whose it is, and a change to it shows
+at once. An empty Recipes page shows the newest few.
+
+**Visitors**, who aren't signed in, see only the home page, at every address, and signing in leads to that address.
+Only what someone sent them opens too: an invite link, and a recipe behind its link. Nothing leads them to a page they
+can't open.
 
 People who cook together form a **household**: one sends the other an invite link from the Groceries page (see
 **Who gets in**), and they accept in the app. That page shows who is in it, and there members are added, removed or leave. Its members read all
@@ -56,7 +59,7 @@ someone who is signed in already and asks for the household's invitation; openin
 can't be shown again. Whether a link was used, cancelled, too old or never there is not told.
 
 **Languages:** the app is in English and Croatian. `users.language` says which for an account, a cookie for a
-visitor who chose, else the browser; the switch is in Settings and on the visitors' pages, and a new account gets the
+visitor who chose, else the browser; the switch is in Settings and, as flags, at the top of the visitors' pages, and a new account gets the
 one its sign-in page was in. A recipe has its own `language`: its title, items, notes and steps are in it, and its lines
 are written the way that language does ("200 g flour", "Brašno, 200 g"). Claude writes new recipes and grocery names in
 the person's language unless they ask for another. Nothing is translated by CEPI, and "onion" and "luk" are two items.

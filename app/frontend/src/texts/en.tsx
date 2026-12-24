@@ -189,7 +189,6 @@ export const en = {
     title: 'Cook what you like',
     lead: 'CEPI keeps your recipes and what you always buy. Tell Claude what you feel like, and the groceries for it are on your list in a few minutes.',
     signIn: 'Sign in with Google',
-    browse: 'Browse recipes',
     feelLike: 'What do you feel like?',
     /** By the photo's name. */
     dishes: {
@@ -213,10 +212,6 @@ export const en = {
       online: 'Rather order online? Connect your shop, let Claude find the products and fill the cart, and check out yourself.',
       label: 'A sample list',
       items: { lemon: 'lemon', dill: 'dill', chicken: 'chicken thigh', milk: 'milk', coffee: 'coffee' },
-    },
-    sample: {
-      title: 'Start with a good one',
-      lead: 'Browse recipes without signing in, and save the ones you like as your own.',
     },
     more: 'More',
     kitchen: {
@@ -272,7 +267,7 @@ export const en = {
     from: (name: string) => `From ${name}`,
     estimate: 'Estimate per serving: ',
     noPublic: 'No public recipes yet',
-    noPublicText: 'Recipes that anyone can try will show up here.',
+    noPublicText: 'Recipes that everyone in CEPI can try will show up here.',
     allPublic: 'See all public recipes',
   },
 
@@ -318,7 +313,7 @@ export const en = {
     off: 'With a link, anyone can read the recipe without signing in, and sees your name. Whoever uses CEPI can save a copy. Your household reads it anyway.',
     create: 'Create a link',
     public: 'Make it public',
-    publicText: 'Anyone finds it under Public on the Recipes page, notes included, without your name.',
+    publicText: 'Everyone who uses CEPI finds it under Public on the Recipes page, notes included, without your name.',
   },
 
   photo: {

@@ -8,10 +8,10 @@ import { useTexts } from './texts'
 
 const SHOWN = 4
 
-type Props = { title: string; lead?: string }
+type Props = { title: string }
 
 /** A few of the public recipes; nothing while there are none. */
-export default function PublicSample({ title, lead }: Props) {
+export default function PublicSample({ title }: Props) {
   const t = useTexts()
   const language = useLanguage()
   const headingId = useId()
@@ -32,7 +32,6 @@ export default function PublicSample({ title, lead }: Props) {
   return (
     <section className="public-sample" aria-labelledby={headingId}>
       <h2 id={headingId}>{title}</h2>
-      {lead && <p className="page-lead">{lead}</p>}
       <ul className="recipe-grid">
         {byLanguage(recipes, language).slice(0, SHOWN).map((recipe) => (
           <li key={recipe.address}>
