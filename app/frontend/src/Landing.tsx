@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { signInUrl } from './api'
 import Film from './Film'
@@ -9,13 +9,24 @@ import { useAppTint, useTint, weekdayTint } from './tint'
 
 const dishPhoto = (index: number) => `/art/dish-${SAMPLE_DISHES[index].photo}.webp`
 
-/** What a signed-out visitor sees. A plain link: the backend redirects on to Google. */
-export default function Landing({ notice }: { notice?: ReactNode }) {
+type Props = {
+  notice?: ReactNode
+  /** Then the buttons lead to the recipes, not to signing in. */
+  signedIn?: boolean
+}
+
+/** The home page: all that a visitor sees, and what the logo leads to for someone who is signed in. */
+export default function Landing({ notice, signedIn = false }: Props) {
   const t = useTexts()
   const [chosen, setChosen] = useState(1)
   const { photo, minutes, protein } = SAMPLE_DISHES[chosen]
   const { dishes, recipes, talk, list, pickUp, steps } = t.landing
   useAppTint(useTint(dishPhoto(chosen), weekdayTint(chosen)))
+
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [])
+
   return (
     <div className="landing">
       <main>
@@ -28,11 +39,9 @@ export default function Landing({ notice }: { notice?: ReactNode }) {
               {t.landing.lead}
             </p>
             <div className="landing-actions">
-              <a className="button" href={signInUrl()}>
-                {t.landing.signIn}
-              </a>
+              <StartButton signedIn={signedIn}>{t.landing.signIn}</StartButton>
             </div>
-            <p className="landing-note">{t.landing.invitation}</p>
+            {!signedIn && <p className="landing-note">{t.landing.invitation}</p>}
           </div>
           <div className="landing-dishes" role="group" aria-label={t.landing.feelLike}>
             {SAMPLE_DISHES.map((each, index) => (
@@ -111,16 +120,32 @@ export default function Landing({ notice }: { notice?: ReactNode }) {
 
       <footer className="landing-end tinted">
         <h2>{t.landing.tonight}</h2>
-        <a className="button" href={signInUrl()}>
-          {t.landing.start}
-        </a>
-        <p>{t.landing.invitation}</p>
+        <StartButton signedIn={signedIn}>{t.landing.start}</StartButton>
+        {!signedIn && <p>{t.landing.invitation}</p>}
         <p>
           <Link to="/privacy">{t.privacy.page}</Link>
         </p>
         <img src="/art/bag.webp" alt="" loading="lazy" />
       </footer>
     </div>
+  )
+}
+
+/** Signs a visitor in, with `children` as its text; leads someone who is signed in to their recipes. */
+function StartButton({ signedIn, children }: { signedIn: boolean; children: ReactNode }) {
+  const t = useTexts()
+  if (signedIn) {
+    return (
+      <Link className="button" to="/recipes">
+        {t.goToRecipes}
+      </Link>
+    )
+  }
+  // A plain link: the backend redirects on to Google.
+  return (
+    <a className="button" href={signInUrl()}>
+      {children}
+    </a>
   )
 }
 

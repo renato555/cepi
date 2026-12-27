@@ -3198,6 +3198,22 @@ summary {
   }
 }
 
+/* The home page of someone who is signed in, on a phone: the header is on the picture, the pages are at the bottom. */
+@media (max-width: 48rem) {
+  .site-header:not(.visitor):has(~ .landing) {
+    position: absolute;
+    color: var(--tint-ink);
+  }
+
+  .site-header:not(.visitor) ~ .landing .landing-end {
+    margin-bottom: calc(1.5rem + var(--bar-bottom));
+  }
+
+  .site-header:has(~ .landing) .site-nav {
+    color: var(--ink);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

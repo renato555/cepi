@@ -210,6 +210,33 @@ test('signed in, the start page is the recipes, and groceries are the only other
   expect(pages.map((each) => each.textContent)).toEqual(['Recipes', 'Groceries'])
 })
 
+test('signed in, the logo opens the home page, whose buttons lead to the recipes', async () => {
+  fakeApi(ana, [LINGUINE])
+  render(<App />)
+  await screen.findByRole('link', { name: LINGUINE.title })
+  fireEvent.click(screen.getByRole('link', { name: 'CEPI' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Cook what you like' })).toBeInTheDocument()
+  expect(window.location.pathname).toBe('/home')
+  expect(screen.getByText('Ana Kovač')).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Sign in with Google' })).not.toBeInTheDocument()
+  expect(screen.queryByText(/invitation/)).not.toBeInTheDocument()
+
+  const buttons = screen.getAllByRole('link', { name: 'Go to your recipes' })
+  expect(buttons).toHaveLength(2)
+  fireEvent.click(buttons[0])
+  expect(await screen.findByRole('link', { name: LINGUINE.title })).toBeInTheDocument()
+})
+
+test("signed out at the home page's own address: signing in leads to the recipes", async () => {
+  window.history.replaceState(null, '', '/home')
+  fakeApi(null)
+  render(<App />)
+  expect(await screen.findByRole('link', { name: 'Sign in with Google' })).toHaveAttribute(
+    'href',
+    '/api/auth/google/login',
+  )
+})
+
 test('a card opens the recipe, and Back returns to the gallery', async () => {
   window.history.replaceState(null, '', '/recipes')
   fakeApi(ana, [LINGUINE])
@@ -230,7 +257,7 @@ test('a direct link to a recipe opens it once signed in', async () => {
   render(<App />)
   expect(await screen.findByRole('heading', { level: 1, name: LINGUINE.title })).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/recipes')
-  expect(screen.getByRole('link', { name: 'CEPI' })).toHaveAttribute('href', '/')
+  expect(screen.getByRole('link', { name: 'CEPI' })).toHaveAttribute('href', '/home')
 })
 
 test('an unknown address says the page was not found', async () => {

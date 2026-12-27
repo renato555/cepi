@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createBrowserRouter, Link, Navigate, Outlet, useLocation } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
-import { fetchMe, signInUrl, signOut, type User } from './api'
+import { fetchMe, HOME_PAGE, signInUrl, signOut, type User } from './api'
 import Brand from './Brand'
 import ConnectApp from './ConnectApp'
 import Gallery from './Gallery'
@@ -157,6 +157,7 @@ function SignedIn({ user, onSignOut, onSignedOut }: SignedInProps) {
         element: <Layout user={user} onSignOut={onSignOut} />,
         children: [
           { path: '/', element: <Navigate to="/recipes" replace /> },
+          { path: HOME_PAGE, element: <Landing signedIn /> },
           { path: '/recipes', element: <Gallery onSignedOut={onSignedOut} /> },
           { path: '/recipes/:address', element: <RecipeDetail onSignedOut={onSignedOut} /> },
           { path: '/recipes/:address/edit', element: <EditRecipe onSignedOut={onSignedOut} /> },

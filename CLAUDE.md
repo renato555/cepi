@@ -46,6 +46,7 @@ Only who runs CEPI writes public recipes, with the command `python -m cepi_api.c
 differ in more than words. Photos of them are generated with it too (`generate-photos`), one for both versions. The steps for the server are in `deploy/README.md`.
 
 **Visitors**, who aren't signed in, see only the home page, at every address, and signing in leads to that address.
+Whoever is signed in opens it with the logo, at `/home`; `/` leads them to their recipes.
 Only the privacy page opens too, and what someone sent them: an invite link, and a recipe behind its link. Nothing leads them to a page they
 can't open.
 

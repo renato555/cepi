@@ -13,11 +13,14 @@ export type User = {
 
 export const SIGN_IN_URL = '/api/auth/google/login'
 
-/** The sign-in that comes back to the page that is open now. A new account gets the language the page is in. */
+/** The home page's own address, for someone who is signed in: `/` leads them to their recipes. */
+export const HOME_PAGE = '/home'
+
+/** The sign-in that comes back to the page that is open now; from the home page it leads to the recipes. A new account gets the language the page is in. */
 export function signInUrl(): string {
   const params = new URLSearchParams()
   const page = window.location.pathname + window.location.search
-  if (page !== '/') params.set('next', page)
+  if (page !== '/' && window.location.pathname !== HOME_PAGE) params.set('next', page)
   if (currentLanguage() !== 'en') params.set('language', currentLanguage())
   return params.size > 0 ? `${SIGN_IN_URL}?${params}` : SIGN_IN_URL
 }

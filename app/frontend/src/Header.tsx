@@ -1,5 +1,5 @@
 import { Link, NavLink } from 'react-router'
-import type { User } from './api'
+import { HOME_PAGE, type User } from './api'
 import Avatar from './Avatar'
 import Brand from './Brand'
 import Icon, { type IconName } from './Icon'
@@ -18,7 +18,7 @@ export default function Header({ user, onSignOut }: Props) {
   const displayName = user.name || user.email
   return (
     <header className="site-header">
-      <Link className="brand" to="/">
+      <Link className="brand" to={HOME_PAGE}>
         <Brand />
       </Link>
       {/* On a phone these are at the bottom, under the thumb (CSS). */}
