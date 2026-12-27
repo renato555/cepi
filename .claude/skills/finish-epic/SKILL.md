@@ -36,8 +36,8 @@ git reset --soft "$(git merge-base master HEAD)"
 git commit -m "<Epic title>"
 ```
 
-One line, the epic's title as in earlier epics ("Recipe sharing"): no body, no trailer, the repository's
-own git author. `git diff --stat <old tip> HEAD` must show the plan's status line and nothing else.
+One line, the epic's title as in earlier epics ("Recipe sharing"): no body, no trailer, the git
+identity that is configured. `git diff --stat <old tip> HEAD` must show the plan's status line and nothing else.
 Something that isn't part of the epic (like a new skill) stays a commit of its own.
 
 Squash before rebasing: then each conflict comes up once.

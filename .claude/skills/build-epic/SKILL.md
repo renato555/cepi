@@ -19,7 +19,7 @@ start the next one. The user tests and approves the whole epic at the end.
   `epic/<slug>`, and makes one commit there. Nothing is pushed and no other branches or worktrees are
   made. The task can check its work against the environment's running app and database.
 - While a task session runs, nobody else edits this worktree (you only wait).
-- Commits use the repository's git author, never the user's name or email, and a one-line message
+- Commits use the git identity that is configured, and a one-line message
   of at most ~50 characters with no body or trailer (see CLAUDE.md).
 - This skill never moves `master`. `/finish-epic` does, once the user approved the epic.
 
@@ -91,8 +91,8 @@ earlier tasks already committed. Its app is running: web <web URL>, API <API URL
    know. If the plan's Status is `ready`, set it to `building`.
 5. Make one commit on `epic/<slug>` with the code and the plan together. The message is one line
    of at most ~50 characters, "T<n>: <short task title>" (e.g. "T2: Recipe tables and import"),
-   with no body and no Co-Authored-By trailer. Use the repository's git author (never a personal
-   name or email).
+   with no body and no Co-Authored-By trailer. Use the git identity that
+   is configured.
    Leave the worktree clean. Don't push, don't switch branches, don't create branches or worktrees.
 6. End your reply with `DONE T<n>` and a two-line summary.
 ```

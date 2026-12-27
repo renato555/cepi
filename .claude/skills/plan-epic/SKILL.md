@@ -77,7 +77,7 @@ written. A reader should understand the whole design in a few minutes.
 ## Phase 3 — Commit
 
 Commit only the plan file, on `epic/<slug>` (check again that it is the current branch), with the
-repository's own git author (never the user's personal name or email):
+git identity that is configured:
 
 ```bash
 git add docs/plans/<slug>.md
